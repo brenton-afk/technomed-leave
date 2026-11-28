@@ -14,6 +14,19 @@ import { contractFor } from '../src/timesheetRules.js'
 import { paidOnCall, paysCallIns } from '../src/clinicalPlan/onCall.js'
 import { earnsToil } from '../src/timesheetLeave.js'
 
+/**
+ * What belongs on a Xero pay template: ordinary hours, and call-ins and
+ * on-call for the people paid them (Brent, 29 Nov 2026), with no units — the
+ * timesheet brings the numbers. Pure, exported for tests.
+ */
+export const TEMPLATE_ALLOWANCES = ['call_in', 'on_call']
+export function onTemplate(key, email) {
+  if (/^ordinary/.test(key)) return true
+  if (key === 'call_in') return paysCallIns(email)
+  if (key === 'on_call') return paidOnCall(email)
+  return false
+}
+
 const idOf = r => r?.EarningsRateID || r?.earningsRateID
 const nameOf = r => r?.Name || r?.name || ''
 
@@ -37,9 +50,12 @@ export function comparePerson({ person, rates, templateIds }) {
   // Since 15 Nov 2026 only ordinary hours belong on the template; the rest
   // come in on the timesheet.
   if (templateIds) {
-    for (const key of wanted.filter(k => /^ordinary/.test(k))) {
+    // Call-ins and on-call too (Brent, 29 Nov 2026): Xero refuses a timesheet
+    // line whose earnings rate is not on the person's template ("Earnings
+    // Rate "Call in" does not exist or is not valid for timesheets").
+    for (const key of wanted.filter(k => onTemplate(k, person.email))) {
       if (!templateKeys.has(key) && rates.some(r => classify(nameOf(r))?.key === key)) {
-        problems.push(`${PAY_ITEMS[key]} is not on their Xero pay template — it should be (the timesheet's hours link to it).`)
+        problems.push(`${PAY_ITEMS[key]} is not on their Xero pay template — it should be (Xero only takes a timesheet line for a pay item on the template).`)
       }
     }
   }
@@ -50,8 +66,8 @@ export function comparePerson({ person, rates, templateIds }) {
       } else problems.push(`"${name}" is on their Xero template; the portal does not know what it is.`)
       continue
     }
-    if (/^ordinary/.test(key)) {
-      if (!wanted.includes(key)) problems.push(`"${name}" is on their Xero template but not in their contract.`)
+    if (/^ordinary/.test(key) || TEMPLATE_ALLOWANCES.includes(key)) {
+      if (!wanted.includes(key) || !onTemplate(key, person.email)) problems.push(`"${name}" is on their Xero template but not in their contract.`)
       continue
     }
     problems.push(`"${name}" is on their pay template — remove it. The timesheet brings it into the pay run; on the template it adds a second line every pay run${key === 'on_call' ? ' (and a fixed number of hours there is paid whether or not they were on call)' : ''}.`)

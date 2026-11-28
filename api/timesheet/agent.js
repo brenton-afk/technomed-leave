@@ -76,6 +76,13 @@ export default async function handler(req, res) {
       if (!admin) return
       return res.status(200).json(await payrollCheck())
     }
+    // Every timesheet post to Xero and its answer (Brent, 29 Nov 2026). Admins.
+    if (action === 'xerolog') {
+      const admin = await requireAdmin(req, res)
+      if (!admin) return
+      const rows = await redis('lrange', 'timesheet:xerolog', '0', '49').catch(() => [])
+      return res.status(200).json({ attempts: (rows || []).map(r => { try { return JSON.parse(r) } catch { return null } }).filter(Boolean) })
+    }
     if (action === 'toil') return await handleToil(req, res, subject)
     if (action === 'toilopening') return await handleToilOpening(req, res)
     if (action === 'toilmatch') return await handleToilMatch(req, res)
@@ -1199,8 +1206,17 @@ async function handleDecide(req, res) {
 
   // Push the approval to Xero before recording it, so an approved record always
   // means Xero agrees.
+  const refusedAtSubmit = approvedRecord.xero?.refusedRateIds || []
   const xeroResult = await approveTimesheetInXero(approvedRecord, categories)
   approvedRecord.xero = { ...approvedRecord.xero, ...xeroResult }
+  // A pay item refused at submit and taken now (a pay template put right
+  // since) is said, so the submit's "add it in the pay run" is not followed.
+  const takenNow = refusedAtSubmit.filter(id => !(xeroResult.refusedRateIds || []).includes(id))
+  if (takenNow.length) {
+    const names = takenNow.map(id => categories.find(c => c.earningsRateID === id)?.xeroName || id)
+    approvedRecord.warnings = [...(approvedRecord.warnings || []),
+      `${names.join(', ')}: refused at submit, accepted by Xero on approval — already on the timesheet, do not add it in the pay run`]
+  }
 
   // Then the TOIL taken, as TOIL leave in Xero. A failure does not undo the
   // approval: it is said on the timesheet with Try again.

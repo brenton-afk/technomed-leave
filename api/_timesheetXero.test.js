@@ -101,3 +101,16 @@ describe('banked TOIL to add in the pay run (15 Nov 2026)', () => {
     expect(toilToAccrue({ ordinary: { a: 8 } })).toEqual([])
   })
 })
+
+
+import { xeroAttempt } from './_timesheetXero.js'
+
+describe('what was sent to Xero is kept (29 Nov 2026)', () => {
+  it('names each pay item with its units per day, and Xero\'s answer', () => {
+    const cats = [{ earningsRateID: 'r1', xeroName: 'Call in' }]
+    const entry = xeroAttempt({ EmployeeID: 'e1', StartDate: 's', EndDate: 'e', Status: 'DRAFT', TimesheetLines: [{ EarningsRateID: 'r1', NumberOfUnits: [0, 2] }] },
+      cats, { ok: false, error: 'Earnings Rate "Call in" does not exist' })
+    expect(entry).toMatchObject({ employeeID: 'e1', status: 'DRAFT', update: false, ok: false, lines: [{ payItem: 'Call in', units: [0, 2] }] })
+    expect(entry.error).toMatch(/Call in/)
+  })
+})

@@ -3749,6 +3749,20 @@ on the timesheet (on the template they added a second line every pay run —
 Mat's carried a fixed 62h on-call), and commissions only in the monthly
 unscheduled pay run. `comparePerson` now flags any of those still on a
 template, and Ordinary Hours missing from one.
+**Except call-ins and on-call** (Brent, 29 Nov 2026, after Mat's submit was
+refused: `Earnings Rate "Call in" does not exist or is not valid for
+timesheets`): Xero takes a timesheet line only for a pay item on the person's
+template, so "Call in" and "On Call Hourly Rate" go on the template (no units)
+of everyone paid them (`onTemplate` / `TEMPLATE_ALLOWANCES` in
+`_payrollCheck.js`, from `paysCallIns` / `paidOnCall`); the check flags them
+missing and no longer says to remove them. TOIL, overtime and commission stay
+off. **Approval tries every line again** — a pay item refused at submit is
+sent on approval, dropped only if Xero refuses it again (`refusedRateIds` is
+then the approval's), and a note says when one refused at submit was taken.
+**Every timesheet post is logged** (`xeroAttempt`, Redis `timesheet:xerolog`,
+last 200: pay item names, units per day, update or new, Xero's answer — off
+under vitest unless `XERO_LOG=on`), read by admins at
+`/api/timesheet/agent?action=xerolog`.
 **From Claude in Chrome's audit of Xero (15 Nov 2026):** rates are matched by
 Xero's **exact names** first (`EXACT_RATE_NAMES` in `_payItems.js`) and
 **archived rates are never used** (an archived "Double time" was 1×, "Call in

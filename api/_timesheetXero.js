@@ -2,6 +2,7 @@
 import { getXeroToken, findEmployee } from './_xeroClient.js'
 import { xeroDate, FORTNIGHT_DAYS } from './_fortnight.js'
 import { readXero } from './_xeroResponse.js'
+import { redis } from './_redis.js'
 
 const XERO_API_BASE = 'https://api.xero.com/payroll.xro/1.0'
 
@@ -111,7 +112,42 @@ export function buildTimesheetPayload({ employeeID, timesheetID, start, end, lin
   return payload
 }
 
-async function postTimesheet(payload) {
+/**
+ * Every timesheet post and Xero's answer, kept short (Brent, 29 Nov 2026: a
+ * refused submit left no trace of what was sent). Pay item names and units
+ * per day — no patient data is ever on a timesheet. `timesheet:xerolog`, last
+ * 200. Off under vitest unless XERO_LOG=on; a log that cannot be written
+ * never stops the post.
+ */
+export function xeroAttempt(payload, categories = [], outcome = {}) {
+  const byId = new Map((categories || []).map(c => [c.earningsRateID, c.xeroName || c.label]))
+  return {
+    at: new Date().toISOString(),
+    employeeID: payload.EmployeeID,
+    start: payload.StartDate,
+    end: payload.EndDate,
+    status: payload.Status,
+    update: Boolean(payload.TimesheetID),
+    lines: (payload.TimesheetLines || []).map(l => ({
+      payItem: byId.get(l.EarningsRateID) || l.EarningsRateID,
+      id: l.EarningsRateID,
+      units: l.NumberOfUnits
+    })),
+    ok: Boolean(outcome.ok),
+    ...(outcome.error ? { error: String(outcome.error).slice(0, 500) } : {}),
+    ...(outcome.timesheetID ? { timesheetID: outcome.timesheetID } : {})
+  }
+}
+
+async function logAttempt(entry) {
+  if (process.env.VITEST && process.env.XERO_LOG !== 'on') return
+  try {
+    await redis('lpush', 'timesheet:xerolog', JSON.stringify(entry))
+    await redis('ltrim', 'timesheet:xerolog', '0', '199')
+  } catch { /* the post matters, the log does not */ }
+}
+
+async function postTimesheet(payload, categories = []) {
   const { token, tenantId } = await getXeroToken()
   const res = await fetch(`${XERO_API_BASE}/Timesheets`, {
     method: 'POST',
@@ -139,7 +175,13 @@ async function postTimesheet(payload) {
   // threw on the angle bracket — replacing the real message with a parse
   // error that told a staff member nothing at all.
   const { ok, data, error } = await readXero(res, 'Xero timesheet')
-  if (!ok) throw new Error(error)
+  if (!ok) {
+    await logAttempt(xeroAttempt(payload, categories, { ok: false, error }))
+    throw new Error(error)
+  }
+  await logAttempt(xeroAttempt(payload, categories, {
+    ok: true, timesheetID: (Array.isArray(data) ? data[0] : data?.Timesheets?.[0])?.TimesheetID
+  }))
   // The request takes a bare array and the response comes back wrapped, so
   // both shapes are accepted rather than assuming the one we happened to see.
   const created = Array.isArray(data) ? data[0] : data.Timesheets?.[0]
@@ -241,7 +283,7 @@ export async function submitTimesheetToXero({ staffName, start, end, entries, ca
       end,
       lines: sendLines,
       status: 'DRAFT'
-    })), lines, categories)
+    }), categories), lines, categories)
   } catch (err) {
     // A timesheet the person made themselves in Xero (Xero Me) cannot be
     // changed by anyone else (Brent's test of Mat's, 15 Nov 2026).
@@ -279,17 +321,19 @@ export async function approveTimesheetInXero(record, categories) {
     throw new Error('This timesheet has no Xero timesheet ID — it was never submitted to Xero')
   }
   const days = record.days || []
-  const skip = new Set(record.xero?.refusedRateIds || [])
-  const lines = buildTimesheetLines(record.entries, categories, days, { salaried: Boolean(record.xero?.salaried) }).filter(l => !skip.has(l.EarningsRateID))
-  const { result } = await postDroppingRefused(sendLines => postTimesheet(buildTimesheetPayload({
+  // Every line is tried again, including any Xero refused at submit (Brent,
+  // 29 Nov 2026: "Call in" was refused until it was put back on the pay
+  // templates). One still refused is dropped and named, as at submit.
+  const lines = buildTimesheetLines(record.entries, categories, days, { salaried: Boolean(record.xero?.salaried) })
+  const { result, refused } = await postDroppingRefused(sendLines => postTimesheet(buildTimesheetPayload({
     employeeID: record.xero.employeeID,
     timesheetID: record.xero.timesheetID,
     start: record.periodStart,
     end: record.periodEnd,
     lines: sendLines,
     status: 'APPROVED'
-  })), lines, categories)
-  return result
+  }), categories), lines, categories)
+  return { ...result, refusedRateIds: refused }
 }
 
 export { FORTNIGHT_DAYS }

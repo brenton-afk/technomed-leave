@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { comparePerson } from './_payrollCheck.js'
+import { comparePerson, onTemplate } from './_payrollCheck.js'
 import { STAFF } from '../src/staffConfig.js'
 
 const rate = (id, Name, extra = {}) => ({ EarningsRateID: id, Name, RateType: 'RATEPERUNIT', TypeOfUnits: 'Hours', ...extra })
@@ -11,17 +11,29 @@ const RATES = [
 const ben = STAFF.find(s => s.firstName === 'Ben')
 
 describe('payroll check (read-only, 14 Nov 2026; tidy templates 15 Nov)', () => {
-  it('is clear when the template carries only ordinary hours', () => {
-    const out = comparePerson({ person: ben, rates: RATES, templateIds: ['ord'] })
+  it('is clear when the template carries ordinary hours, call-ins and on-call (29 Nov 2026)', () => {
+    const out = comparePerson({ person: ben, rates: RATES, templateIds: ['ord', 'call', 'oc'] })
     expect(out.problems).toEqual([])
     expect(out.willSee).toEqual(expect.arrayContaining(['Ordinary Hours', 'Call-in', 'On-call (roster)']))
     expect(out.contract).toMatchObject({ fortnightHours: 76, paidOnCall: true, paidCallIns: true })
   })
-  it('says to take on-call, call-ins and commission off the template', () => {
+  it('wants call-ins and on-call on the template of those paid them — Xero refuses the line otherwise', () => {
+    const out = comparePerson({ person: ben, rates: RATES, templateIds: ['ord'] }).problems.join('\n')
+    expect(out).toMatch(/Call-in is not on their Xero pay template — it should be/)
+    expect(out).toMatch(/On-call.* is not on their Xero pay template — it should be/)
+  })
+  it('never for someone not paid them', () => {
+    const brent = STAFF.find(s => s.firstName === 'Brent')
+    expect(onTemplate('call_in', brent.email)).toBe(false)
+    expect(onTemplate('on_call', brent.email)).toBe(false)
+    expect(onTemplate('call_in', ben.email)).toBe(true)
+  })
+  it('says to take TOIL, overtime and commission off the template', () => {
     const rates = [...RATES, rate('comm', 'Commissions Spine', { TypeOfUnits: 'Sales Dollars' })]
-    const out = comparePerson({ person: ben, rates, templateIds: ['ord', 'oc', 'call', 'comm'] }).problems.join('\n')
-    expect(out).toMatch(/On Call Allowance" is on their pay template — remove it.*whether or not they were on call/)
-    expect(out).toMatch(/Call In Allowance" is on their pay template — remove it/)
+    const out = comparePerson({ person: ben, rates, templateIds: ['ord', 'oc', 'call', 'toil', 'comm'] }).problems.join('\n')
+    expect(out).toMatch(/TOIL Accrued" is on their pay template — remove it/)
+    expect(out).not.toMatch(/Call In Allowance" is on their pay template/)
+    expect(out).not.toMatch(/On Call Allowance" is on their pay template/)
     expect(out).toMatch(/Commissions Spine" is on their pay template — it belongs only in the monthly commission pay run/)
   })
   it('wants ordinary hours on the template', () => {
