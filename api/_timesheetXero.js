@@ -52,7 +52,7 @@ const REFUSED_RATE = /Earnings Rate ([0-9a-f-]{36}) does not exist or is not val
  * Xero gives no detail on. The refused items come back so the portal keeps
  * them for the pay run. Never drops the last line.
  */
-export async function postDroppingRefused(post, lines, categories = []) {
+export async function postDroppingRefused(post, lines, categories = [], { allowEmpty = false } = {}) {
   let remaining = [...lines]
   const refused = []
   for (;;) {
@@ -61,9 +61,16 @@ export async function postDroppingRefused(post, lines, categories = []) {
     } catch (err) {
       const id = refusedRateId(err.message, categories)
       const left = remaining.filter(l => l.EarningsRateID !== id)
+      // Every line refused (a salaried person with only call-ins): no Xero
+      // timesheet at all — the refused items go on the payslip at approval.
+      if (id && left.length === 0 && allowEmpty) return { result: null, refused: [...refused, id], empty: true }
       if (!id || left.length === remaining.length || left.length === 0) {
         throw new Error(namedXeroError(err.message, categories))
       }
+      // A line typed in Xero's own screen for a rate the API refuses (Aimee's
+      // call-in, 29 Nov 2026) is dropped here too — an update replaces every
+      // line — and goes onto the payslip at approval instead
+      // (addEarningsToPayslip), so nothing is lost.
       refused.push(id)
       remaining = left
     }
@@ -283,7 +290,7 @@ export async function submitTimesheetToXero({ staffName, start, end, entries, ca
       end,
       lines: sendLines,
       status: 'DRAFT'
-    }), categories), lines, categories)
+    }), categories), lines, categories, { allowEmpty: Boolean(salaried) && !already })
   } catch (err) {
     // A timesheet the person made themselves in Xero (Xero Me) cannot be
     // changed by anyone else (Brent's test of Mat's, 15 Nov 2026).
@@ -293,6 +300,13 @@ export async function submitTimesheetToXero({ staffName, start, end, entries, ca
     throw err
   }
   const { result, refused } = posted
+  if (posted.empty) {
+    return {
+      skipped: true, salaried: true, employeeID: employee.EmployeeID,
+      employeeName: `${employee.FirstName} ${employee.LastName}`,
+      refusedRateIds: refused, existingDraft: null
+    }
+  }
   const refusedCats = categories.filter(c => refused.includes(c.earningsRateID))
     .map(c => ({ ...c, timesheetOk: false }))
 
@@ -316,7 +330,7 @@ export async function submitTimesheetToXero({ staffName, start, end, entries, ca
 // up by the pay run.
 export async function approveTimesheetInXero(record, categories) {
   // Salaried with nothing on top of the salary: there is no Xero timesheet.
-  if (record.xero?.skipped) return { status: 'NONE', skipped: true }
+  if (record.xero?.skipped) return { status: 'NONE', skipped: true, refusedRateIds: record.xero?.refusedRateIds || [] }
   if (!record.xero?.timesheetID) {
     throw new Error('This timesheet has no Xero timesheet ID — it was never submitted to Xero')
   }
@@ -332,7 +346,8 @@ export async function approveTimesheetInXero(record, categories) {
     end: record.periodEnd,
     lines: sendLines,
     status: 'APPROVED'
-  }), categories), lines, categories)
+  }), categories), lines, categories, { allowEmpty: true })
+  if (!result) return { status: 'NONE', refusedRateIds: refused, emptyAtApproval: true }
   return { ...result, refusedRateIds: refused }
 }
 
@@ -491,4 +506,66 @@ export async function checkToilBalance({ employeeID, payRunID, lines, takenByTyp
   const after = await balancesByName(employeeID)
   const mismatches = toilBalanceMismatches(lines, after, takenByType)
   return { status: mismatches.length ? 'mismatch' : 'ok', mismatches, checkedAt: new Date().toISOString() }
+}
+
+
+// ─── Pay items Xero's API refuses on a timesheet go on the payslip ───────────
+// (Brent, 29 Nov 2026.) Xero's own timesheet screen takes "Call in", its API
+// refuses it — a rate Xero converted from the old overtime "Call in Spinal"
+// to an allowance. Rather than leave a note to add it in the pay run, approval
+// puts it on the person's draft payslip as an earnings line, the way banked
+// TOIL goes on as a leave accrual.
+
+/**
+ * What to post to the payslip's earnings lines. Pure. Keeps every line already
+ * there and adds one per item — unless that rate already has units there
+ * (added by hand, or by an earlier try), which is left alone and reported.
+ */
+export function earningsLinesFor(existing, items) {
+  const lines = (existing || []).map(l => {
+    const keep = { EarningsRateID: l.EarningsRateID }
+    for (const k of ['NumberOfUnits', 'RatePerUnit', 'FixedAmount', 'Amount']) if (l[k] !== undefined && l[k] !== null) keep[k] = l[k]
+    return keep
+  })
+  const added = []
+  const already = []
+  for (const it of items) {
+    const there = lines.find(l => l.EarningsRateID === it.earningsRateID)
+    if (there && (Number(there.NumberOfUnits) > 0 || Number(there.FixedAmount) > 0)) { already.push({ ...it, onPayslip: Number(there.NumberOfUnits) || 0 }); continue }
+    if (there) there.NumberOfUnits = it.units
+    else lines.push({ EarningsRateID: it.earningsRateID, NumberOfUnits: it.units })
+    added.push(it)
+  }
+  return { lines, added, already }
+}
+
+/** Puts the items on the person's payslip in the draft pay run for the period. */
+export async function addEarningsToPayslip({ employeeID, periodStart, items }) {
+  const run = await draftPayRunFor(periodStart)
+  if (!run) return { status: 'no-draft' }
+  const runData = await xeroCall('GET', `/PayRuns/${run.id}`)
+  const slip = ((runData.PayRuns || [])[0]?.Payslips || []).find(p => p.EmployeeID === employeeID)
+  if (!slip) return { status: 'not-on-payslip', payRunID: run.id }
+  const slipData = await xeroCall('GET', `/Payslip/${slip.PayslipID}`)
+  const { lines, added, already } = earningsLinesFor(slipData.Payslip?.EarningsLines, items)
+  if (added.length) await xeroCall('POST', `/Payslip/${slip.PayslipID}`, [{ EarningsLines: lines }])
+  const after = await xeroCall('GET', `/Payslip/${slip.PayslipID}`)
+  const onSlip = after.Payslip?.EarningsLines || []
+  const missing = added.filter(it => !onSlip.some(l => l.EarningsRateID === it.earningsRateID && Math.abs(Number(l.NumberOfUnits) - it.units) < 0.01))
+  if (missing.length) throw new Error(`Xero did not keep ${missing.map(m => m.name).join(', ')} on the payslip`)
+  return { status: already.length && !added.length ? 'already' : 'added', payRunID: run.id, payslipID: slip.PayslipID,
+    already: already.map(a => ({ name: a.name, units: a.units, onPayslip: a.onPayslip })), at: new Date().toISOString() }
+}
+
+/** The pay items to put on the payslip: refused by Xero, or never sendable. Pure. */
+export function payslipItems(record, categories, refusedIds = []) {
+  const days = record.days || []
+  const out = []
+  for (const c of categories || []) {
+    if (!(refusedIds.includes(c.earningsRateID) || c.timesheetOk === false)) continue
+    if (record.xero?.salaried && c.kind === 'ordinary') continue
+    const units = Math.round(unitsForCategory(record.entries?.[c.key], days).reduce((a, b) => a + b, 0) * 100) / 100
+    if (units > 0) out.push({ key: c.key, earningsRateID: c.earningsRateID, name: c.xeroName || c.label, units })
+  }
+  return out
 }

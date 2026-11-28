@@ -1,4 +1,4 @@
-import { flagsFor, needsDecision } from '../../timesheetFlags.js'
+import { flagsFor, needsDecision, shownWarnings } from '../../timesheetFlags.js'
 import { STAFF } from '../../staffConfig.js'
 import Timesheets from '../Timesheets.jsx'
 import React, { useState, useEffect, useMemo } from 'react'
@@ -121,14 +121,17 @@ export function rateWords(r) {
  * add banked TOIL to the balance by itself, and a draft pay run made before a
  * timesheet was approved does not include it. Both are listed here for Erin.
  */
-function PayRunChecklist({ approved, busy, onDone, onPost, onCheck }) {
+function PayRunChecklist({ approved, busy, onDone, onPost, onCheck, onExtrasPost, onExtrasDone }) {
+  // Pay items Xero's API refused on the timesheet (29 Nov 2026: "Call in")
+  // go onto the draft payslip at approval; listed only until they are there.
+  const extras = approved.filter(r => r.payslipExtras && !r.payslipExtras.done)
   // Banked TOIL goes onto the draft payslip by itself (Brent, 15 Nov 2026);
   // this lists what is still to do: no draft pay run yet, a failure, or the
   // balance to read back once the pay run is posted.
   const accruals = approved.filter(r => r.toilAccrual && (!r.toilAccrual.done
     || (r.toilAccrual.posted?.status === 'added' && r.toilAccrual.balanceCheck?.status !== 'ok' && !r.toilAccrual.doneBy)))
   const late = approved.filter(r => r.payRunDraft && !r.payRunDraft.dismissed)
-  if (!accruals.length && !late.length) return null
+  if (!accruals.length && !late.length && !extras.length) return null
   const small = { padding: '6px 10px', borderRadius: 8, border: 'none', background: TEAL, color: 'white', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', flexShrink: 0 }
   const plain = { ...small, background: 'white', color: NAVY, border: `1px solid ${BORDER}` }
   return (
@@ -140,6 +143,24 @@ function PayRunChecklist({ approved, busy, onDone, onPost, onCheck }) {
           In Xero, delete the draft pay run and create it again (or add the lines to the payslip by hand).
         </div>
       )}
+      {extras.map(r => {
+        const ex = r.payslipExtras
+        const what = ex.items.map(i => `${i.units} × ${i.name}`).join(', ')
+        const st = ex.posted?.status
+        return (
+          <div key={`x-${r.email}-${r.periodStart}`} data-payslip-extras style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: NAVY, padding: '6px 0', borderTop: '1px solid rgba(245,158,11,0.25)', flexWrap: 'wrap' }}>
+            <div style={{ flex: '1 1 220px', lineHeight: 1.45 }}><strong>{r.staffName}</strong>: {what}. {
+              ex.error ? <span style={{ color: '#b42318' }}>Could not add it to the payslip: {ex.error}</span>
+                : st === 'not-on-payslip' ? 'They are not on the draft pay run — add them, then try again.'
+                : 'It goes on their payslip once the draft pay run is made in Xero.'
+            }</div>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button data-extras-post onClick={() => onExtrasPost(r)} disabled={busy} style={small}>Add to payslip</button>
+              <button onClick={() => onExtrasDone(r)} disabled={busy} style={plain}>Added by hand ✓</button>
+            </div>
+          </div>
+        )
+      })}
       {accruals.map(r => {
         const acc = r.toilAccrual
         const what = acc.lines.map(l => `${l.hours}h (${l.leaveType})`).join(' and ')
@@ -399,7 +420,9 @@ export default function TimesheetApprovals({ user }) {
       <PayRunChecklist approved={data.approved || []} busy={busy === 'accrual'}
         onDone={record => accrualStep('toilaccrued', record)}
         onPost={record => accrualStep('toilaccrual-post', record)}
-        onCheck={record => accrualStep('toilaccrual-check', record)} />
+        onCheck={record => accrualStep('toilaccrual-check', record)}
+        onExtrasPost={record => accrualStep('payslipextras-post', record)}
+        onExtrasDone={record => accrualStep('payslipextras-done', record)} />
 
       {/* "Try it as…" (Brent, 15 Nov 2026): open anyone's timesheet exactly as
           they see it — dry run, or file it for them. */}
@@ -546,9 +569,9 @@ export default function TimesheetApprovals({ user }) {
                 <OvertimeBlock record={record} choice={otChoice[key]} onChoose={c => setOtChoice(prev => ({ ...prev, [key]: c }))} />
                 <LeaveBlock record={record} live={liveLeave[key]} busy={busy === record.email + 'toil'} onRetry={() => retryToil(record)} />
 
-                {record.warnings?.length > 0 && (
+                {shownWarnings(record).length > 0 && (
                   <div style={{ background: '#fff8e6', color: '#8a5a00', borderRadius: 8, padding: 10, fontSize: 11.5, lineHeight: 1.5, marginBottom: 10 }}>
-                    {record.warnings.map((w, i) => <div key={i}>· {w}</div>)}
+                    {shownWarnings(record).map((w, i) => <div key={i}>· {w}</div>)}
                   </div>
                 )}
 

@@ -3763,6 +3763,25 @@ then the approval's), and a note says when one refused at submit was taken.
 last 200: pay item names, units per day, update or new, Xero's answer — off
 under vitest unless `XERO_LOG=on`), read by admins at
 `/api/timesheet/agent?action=xerolog`.
+**What Xero's API refuses goes on the payslip** (Brent, 29 Nov 2026: "I
+don't want these alerts coming up it should work seamlessly"). Claude in
+Chrome found the cause: the live "Call in" (`bdee0ebc-…`, Allowance, $250 per
+"Call ins") is a rate Xero converted from the old overtime "Call in Spinal"
+(internal flag `hasEarningsRateTransitioned`), and the payroll 1.0 API refuses
+it on a timesheet although Xero's own screen takes it (a call-in typed there on
+Aimee's 16–29 Nov draft saved). So at approval every pay item still refused,
+or never sendable (`timesheetOk` false), is put on the person's **draft
+payslip** as an earnings line (`payslipItems` → `addEarningsToPayslip` /
+`earningsLinesFor` in `_timesheetXero.js`: Xero's lines kept, never a second
+line for a rate already there, read back after posting), recorded as
+`payslipExtras`; with no draft pay run yet Admin → Timesheets' pay-run
+checklist offers **Add to payslip** / **Added by hand ✓**
+(`action=payslipextras-post|-done`). A salaried person whose only lines are
+refused (Mat with call-ins only) gets no Xero timesheet (`allowEmpty`,
+`xero.skipped` with `refusedRateIds`). The old "… add it in the pay run" note
+is no longer written, and older records' copies are hidden (`shownWarnings` in
+`src/timesheetFlags.js`). A line typed by hand in Xero for a refused rate is
+dropped from the timesheet by the update and goes on the payslip instead.
 **From Claude in Chrome's audit of Xero (15 Nov 2026):** rates are matched by
 Xero's **exact names** first (`EXACT_RATE_NAMES` in `_payItems.js`) and
 **archived rates are never used** (an archived "Double time" was 1×, "Call in

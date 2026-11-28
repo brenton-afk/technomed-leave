@@ -121,6 +121,8 @@ vi.mock('./_timesheetXero.js', async importOriginal => ({
   buildTimesheetLines: (await importOriginal()).buildTimesheetLines,
   notOnTimesheet: (await importOriginal()).notOnTimesheet,
   toilToAccrue: (await importOriginal()).toilToAccrue,
+  payslipItems: (await importOriginal()).payslipItems,
+  addEarningsToPayslip: vi.fn(async () => ({ status: 'no-draft' })),
   draftPayRunFor: vi.fn(async () => null),
   submitTimesheetToXero: vi.fn(async args => { xeroCalls.timesheets.push(args); return { timesheetID: 'ts1', status: 'DRAFT' } }),
   approveTimesheetInXero: vi.fn(async () => ({ status: 'APPROVED' }))

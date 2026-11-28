@@ -11,7 +11,8 @@ import {
   demoCategories, isDemo
 } from '../_payItems.js'
 import { payItemsFor, isReviewed, PAY_ITEMS } from '../../src/payOptions.js'
-import { submitTimesheetToXero, approveTimesheetInXero, buildTimesheetLines, notOnTimesheet, draftPayRunFor, toilToAccrue, addToilToPayslip, checkToilBalance } from '../_timesheetXero.js'
+import { shownWarnings } from '../../src/timesheetFlags.js'
+import { submitTimesheetToXero, approveTimesheetInXero, buildTimesheetLines, notOnTimesheet, draftPayRunFor, toilToAccrue, addToilToPayslip, checkToilBalance, payslipItems, addEarningsToPayslip } from '../_timesheetXero.js'
 import {
   getXeroToken, findEmployee, matchEmployee, leaveBalances, listEmployees,
   overlappingXeroLeave, submitToXero, listLeaveTypes, getEmployee, FALLBACK_LEAVE_TYPE_IDS
@@ -90,6 +91,8 @@ export default async function handler(req, res) {
     if (action === 'balances') return await handleBalances(req, res, subject)
     if (action === 'toilretry') return await handleToilRetry(req, res)
     if (action === 'toilaccrued') return await handleToilAccrued(req, res)
+    if (action === 'payslipextras-post') return await handlePayslipExtras(req, res, 'portal')
+    if (action === 'payslipextras-done') return await handlePayslipExtras(req, res, 'hand')
     if (action === 'toilaccrual-post') return await handleToilAccrualPost(req, res)
     if (action === 'toilaccrual-check') return await handleToilAccrualCheck(req, res)
     return res.status(400).json({ error: 'Unknown or missing action' })
@@ -404,7 +407,8 @@ async function handleSubmit(req, res, session) {
         ? `Xero already has a ${String(xero.existingDraft.status || 'draft').toLowerCase()} timesheet for ${staff.name} this fortnight — delete it in Xero so the salary is paid as normal`
         : 'Salaried — nothing on top of the salary this fortnight, so no Xero timesheet was needed'] : []),
       // Kept on the record, not sent: Xero takes these only in the pay run.
-      ...(xero.notOnTimesheet || []).map(n => `${n.label}: ${n.total} — Xero cannot take this pay item on a timesheet, so it was not sent; add it in the pay run`),
+      // Pay items Xero refuses on a timesheet go onto the payslip at approval
+      // (addEarningsToPayslip) — no note to add them by hand (29 Nov 2026).
       ...(overflow.excess > 0 && !overflow.toilKey
         ? [`${overflow.excess}h over the ${overflow.limit}h fortnight, but there is no TOIL pay item to bank it in — check with Brent`] : [])
     ],
@@ -1211,6 +1215,7 @@ async function handleDecide(req, res) {
   approvedRecord.xero = { ...approvedRecord.xero, ...xeroResult }
   // A pay item refused at submit and taken now (a pay template put right
   // since) is said, so the submit's "add it in the pay run" is not followed.
+  approvedRecord.warnings = shownWarnings(approvedRecord)
   const takenNow = refusedAtSubmit.filter(id => !(xeroResult.refusedRateIds || []).includes(id))
   if (takenNow.length) {
     const names = takenNow.map(id => categories.find(c => c.earningsRateID === id)?.xeroName || id)
@@ -1228,6 +1233,13 @@ async function handleDecide(req, res) {
   // A draft pay run made before this approval will not include it.
   const draft = await draftPayRunFor(record.periodStart)
   if (draft) approvedRecord.payRunDraft = { ...draft, seenAt: new Date().toISOString() }
+  // Pay items Xero's API would not take on the timesheet — "Call in" (29 Nov
+  // 2026) — go onto the draft payslip as earnings lines, by themselves.
+  const extras = payslipItems(approvedRecord, categories, xeroResult.refusedRateIds || [])
+  if (extras.length) {
+    approvedRecord.payslipExtras = { items: extras, done: false }
+    if (draft && approvedRecord.xero?.employeeID) approvedRecord.payslipExtras = await postExtras(approvedRecord)
+  }
   // Banked TOIL goes onto the draft payslip as a leave accrual (Brent,
   // 15 Nov 2026). No draft pay run yet: Admin → Timesheets offers it again.
   if (accrue.length) {
@@ -1253,6 +1265,36 @@ async function postAccrual(record) {
   } catch (err) {
     return { ...acc, error: err.message }
   }
+}
+
+async function postExtras(record) {
+  const ex = record.payslipExtras
+  try {
+    const result = await addEarningsToPayslip({ employeeID: record.xero?.employeeID, periodStart: record.periodStart, items: ex.items })
+    return { ...ex, posted: result, done: result.status === 'added' || result.status === 'already', error: null }
+  } catch (err) {
+    return { ...ex, error: err.message }
+  }
+}
+
+/** Try again to put refused pay items on the payslip, or mark them added by hand. */
+async function handlePayslipExtras(req, res, by) {
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+  const admin = await requireAdmin(req, res)
+  if (!admin) return
+  const { email, periodStart } = req.body || {}
+  const record = await getTimesheet('approved', email, periodStart)
+  if (!record?.payslipExtras) return res.status(404).json({ error: 'Nothing to add to the payslip on this timesheet' })
+  let ex
+  if (by === 'hand') ex = { ...record.payslipExtras, done: true, doneBy: admin.email, doneAt: new Date().toISOString() }
+  else {
+    if (!record.xero?.employeeID) return res.status(400).json({ error: 'This timesheet has no Xero employee — add it by hand' })
+    ex = await postExtras(record)
+  }
+  const next = { ...record, payslipExtras: ex }
+  await saveTimesheet('submitted', next)
+  await saveTimesheet('approved', next)
+  return res.status(200).json({ record: next })
 }
 
 /** TOIL taken on the timesheet, per Xero leave type, for the balance check. */

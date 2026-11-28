@@ -8,6 +8,13 @@
 const sum = row => Object.values(row || {}).reduce((s, v) => s + Number(v || 0), 0)
 const r2 = n => Math.round(n * 100) / 100
 
+/**
+ * The warnings worth showing. "Xero cannot take this pay item on a timesheet
+ * … add it in the pay run" is no longer anyone's job: approval puts it on the
+ * payslip itself (29 Nov 2026), so records saved before then drop it too.
+ */
+export const shownWarnings = record => (record?.warnings || []).filter(w => !/Xero cannot take this pay item on a timesheet/.test(w))
+
 /** [{ kind, text, tone }] for one timesheet record. */
 export function flagsFor(record) {
   const out = []
@@ -24,7 +31,7 @@ export function flagsFor(record) {
   if (leave) out.push({ kind: 'leave', text: `${r2(leave)}h leave`, tone: 'info' })
   const notInXero = (record?.leave?.rows || []).some(r => r.inXero === false)
   if (notInXero) out.push({ kind: 'leave-xero', text: 'Leave not in Xero', tone: 'warn' })
-  for (const w of record?.warnings || []) {
+  for (const w of shownWarnings(record)) {
     if (/claimed as overtime|banked as TOIL/.test(w)) continue // already a chip
     out.push({ kind: 'warning', text: w, tone: 'warn' })
   }
