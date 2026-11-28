@@ -853,3 +853,42 @@ export async function sendUsageReminderEmail({ to, firstName, lines, escalation 
     html, text
   })
 }
+
+// ─── The draft pay run (Brent, 29 Nov 2026) ──────────────────────────────────
+// One email to Brent when the portal has made the draft pay run, one if it
+// could not, and one only if a banked TOIL balance does not match after he
+// posts it. No pay amounts, no patients.
+const PAY_RUN_TO = String(process.env.PAY_RUN_EMAIL || 'brenton@technomed.com.au').trim()
+
+export async function sendPayRunEmail({ kind, start, end, missing = [], filled = {}, error, mismatches = [] }) {
+  const range = end ? `${start} to ${end}` : `the fortnight from ${start}`
+  let label, subject, title, tone, lines
+  if (kind === 'ready') {
+    label = 'Pay run ready'; tone = 'success'
+    subject = `Draft pay run ready in Xero — ${range}`
+    title = 'The draft pay run is in Xero, ready for you to approve and post.'
+    lines = [
+      ...(filled.done?.length ? [`Added to payslips: ${filled.done.join('; ')}`] : []),
+      ...(filled.failed?.length ? [`Could not add yet (the portal keeps trying while the pay run is a draft): ${filled.failed.join('; ')}`] : []),
+      ...(missing.length ? [`No timesheet from: ${missing.join(', ')} — salaried pay goes as normal; anything else for them is not in this pay run.`] : ['Every timesheet is in it.'])
+    ]
+  } else if (kind === 'error') {
+    label = 'Pay run'; tone = 'danger'
+    subject = `Draft pay run not made — ${range}`
+    title = 'The portal could not make the draft pay run.'
+    lines = [String(error || ''), 'Make it in Xero (Payroll → Pay runs → Add pay run); the portal will find it and add the TOIL and payslip items to it within the hour.']
+  } else {
+    label = 'Pay run'; tone = 'danger'
+    subject = `TOIL balance to check — ${range}`
+    title = 'After the pay run was posted, a TOIL balance does not match.'
+    lines = mismatches
+  }
+  return send({
+    to: [PAY_RUN_TO],
+    kind: 'notification',
+    label: subject,
+    subject,
+    html: emailShell({ label, banner: { tone, title }, body: [bullets(lines), signoff()].join('\n') }),
+    text: `${title}\n\n${lines.map(l => `- ${l}`).join('\n')}`
+  })
+}

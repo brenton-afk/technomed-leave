@@ -397,7 +397,7 @@ export function toilToAccrue(entries) {
 // employee's payslip in the DRAFT pay run against the matching leave type …
 // After posting, read the balance back and flag any mismatch."
 
-async function xeroCall(method, path, body) {
+export async function xeroCall(method, path, body) {
   const { token, tenantId } = await getXeroToken()
   const res = await fetch(`${XERO_API_BASE}${path}`, {
     method,

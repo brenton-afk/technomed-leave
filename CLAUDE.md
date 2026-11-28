@@ -3790,6 +3790,26 @@ Mat's and April's templates in its place. The portal finds it by name, so
 nothing in code names either ID; approval reads the pay items fresh, and its
 update replaces every line, so a hand-typed old-rate line on a draft goes. The
 payslip route stays as the backstop.
+**The portal makes the draft pay run** (Brent, 29 Nov 2026: "Staff submit,
+Erin approves, Draft pay run written and submitted from timesheet upload,
+Brent approves draft pay run and executes pays"; due Monday 12pm, paid
+Tuesday). `api/_payRun.js` `advancePayRun(periodStart)`, run after every
+approval and by the hourly cron (`job=payrun`, `12 * * * *`, for the fortnight
+most recently ended and the current one), state in `payrun:{start}`:
+**waiting** — until every `hasTimesheets` person's record is approved or
+cleared (`readiness`), or the deadline has passed with nothing left waiting for
+Erin (anyone missing is named); **made** — a DRAFT pay run already in Xero for
+that period is adopted, else `POST /PayRuns` on the pay calendar of an approved
+person's employee record, refused (and Brent emailed once) if Xero makes it for
+another period; then every approved record's banked TOIL accrual and
+`payslipExtras` go on the payslips; **told** — Brent emailed "Draft pay run
+ready in Xero" (`sendPayRunEmail`, `PAY_RUN_EMAIL`, no pay amounts); while it
+is a DRAFT anything not yet written is tried again hourly; **finished** — once
+he has POSTED it, every banked TOIL balance is read back
+(`checkToilBalance`) and he is emailed only on a mismatch. The portal never
+posts or pays. Approving every timesheet before the pay run is made is what
+puts them in it — the portal makes it only after. Off under vitest from the
+approval path unless `PAYRUN=on`. `api/payRun.test.js`.
 **From Claude in Chrome's audit of Xero (15 Nov 2026):** rates are matched by
 Xero's **exact names** first (`EXACT_RATE_NAMES` in `_payItems.js`) and
 **archived rates are never used** (an archived "Double time" was 1×, "Call in

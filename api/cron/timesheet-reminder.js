@@ -1,3 +1,6 @@
+import { advancePayRun, payPeriodNow } from '../_payRun.js'
+import { sendPayRunEmail } from '../_email.js'
+import { periodFor as periodForDay } from '../_fortnight.js'
 import { commissionsDue } from '../_commissions.js'
 import { STAFF } from '../../src/staffConfig.js'
 import { getAllTimesheets } from '../_redis.js'
@@ -94,6 +97,20 @@ export default async function handler(req, res) {
   }
 
   const job = String(req.query?.job || '')
+
+  // The draft pay run, hourly (Brent, 29 Nov 2026): made once the fortnight's
+  // timesheets are approved, payslips filled, Brent told; balances checked
+  // after he posts it. See api/_payRun.js.
+  if (job === 'payrun') {
+    const today = hobartToday()
+    const periods = [...new Set([payPeriodNow(today).start, periodForDay(today).start])]
+    const out = {}
+    for (const start of periods) {
+      try { out[start] = (await advancePayRun(start, { notify: sendPayRunEmail })).step }
+      catch (err) { console.error('pay run failed:', err.message); out[start] = { error: err.message } }
+    }
+    return res.status(200).json({ ran: 'payrun', periods: out })
+  }
 
   // Overnight (Vercel Pro, Brent 6 Nov 2026): yesterday's chat to the Dropbox
   // archive, with its photos and files.

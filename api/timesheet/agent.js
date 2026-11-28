@@ -12,6 +12,8 @@ import {
 } from '../_payItems.js'
 import { payItemsFor, isReviewed, PAY_ITEMS } from '../../src/payOptions.js'
 import { shownWarnings } from '../../src/timesheetFlags.js'
+import { advancePayRun } from '../_payRun.js'
+import { sendPayRunEmail } from '../_email.js'
 import { submitTimesheetToXero, approveTimesheetInXero, buildTimesheetLines, notOnTimesheet, draftPayRunFor, toilToAccrue, addToilToPayslip, checkToilBalance, payslipItems, addEarningsToPayslip } from '../_timesheetXero.js'
 import {
   getXeroToken, findEmployee, matchEmployee, leaveBalances, listEmployees,
@@ -1249,6 +1251,9 @@ async function handleDecide(req, res) {
 
   await saveTimesheet('submitted', approvedRecord)
   await saveTimesheet('approved', approvedRecord)
+  // Every timesheet of the fortnight approved: the portal makes the draft pay
+  // run now (29 Nov 2026). Never stops the approval.
+  if (!process.env.VITEST || process.env.PAYRUN === 'on') try { await advancePayRun(record.periodStart, { notify: sendPayRunEmail }) } catch (err) { console.error('pay run after approval:', err.message) }
 
   let emailError = null
   try { await sendTimesheetDecisionEmail(approvedRecord, 'approved') } catch (err) { emailError = err.message }
