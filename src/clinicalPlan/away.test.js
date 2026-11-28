@@ -93,3 +93,16 @@ describe('Not working is a portal status, never the leave calendar', () => {
     expect(clean).toMatchObject({ kind: 'notworking', from: '2026-11-27', to: '2026-11-27' })
   })
 })
+
+describe('a timed status entry is never a case (Brent, 28 Nov 2026)', () => {
+  it('reads "Brent — Away · Appointment 12:45–1:30pm" as away, not as a patient called Brent', () => {
+    const plan = buildWeekPlan([{ id: 'a', summary: 'Brent — Away · Appointment 12:45–1:30pm', colorId: '3',
+      start: { dateTime: '2026-12-08T12:45:00+11:00' }, end: { dateTime: '2026-12-08T13:30:00+11:00' } }],
+      weekWindowFor('2026-12-07'), { generatedAt: '2026-12-07T08:00:00+11:00' })
+    const day = plan.days.find(d => d.date === '2026-12-08')
+    expect((day.casesByHospital || []).flatMap(g => g.cases)).toEqual([])
+    const brent = plan.away.find(p => p.firstName === 'Brent')
+    expect(brent.days).toEqual(['2026-12-08'])
+    expect(brent.reason['2026-12-08']).toBe('Appointment 12:45–1:30pm')
+  })
+})

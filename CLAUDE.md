@@ -563,7 +563,12 @@ description. **Nothing goes to Xero**; the person fills in their timesheet as
 a normal day. `classifyItem` reads it as kind `leave` with label Away/RDO, so
 everything that treats leave as "not here" does the same; `whoIsAway` carries
 `why` per day and the team leader chip and sheet say "Away" / "RDO" instead of
-"On leave". `clinicalPlan/away.test.js`, `cases/AwaySheet.test.jsx`.
+"On leave". **A timed status entry is never a case** (Brent, 28 Nov 2026:
+"Brent — Away · Appointment 12:45–1:30pm" was read as a patient called Brent
+with Fowler from the Grape colour): `PORTAL_STATUS` in `parse.js`
+(`isNotACase`) — "Name — Away / RDO / Training / Leave …" is never read as a
+booking, timed or all day. Brent's own appointments go on the Staff Leave
+calendar as "Brent — Away · Appointment {time}" — the time only, never what. `clinicalPlan/away.test.js`, `cases/AwaySheet.test.jsx`.
 
 ### Cases is just cases — the Team button (option B, Brent 25 Nov 2026)
 

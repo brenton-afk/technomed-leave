@@ -1448,7 +1448,14 @@ export function plainDescription(description) {
  * a booking whatever its title says.
  */
 const SOCIAL_OR_ADMIN = /\b(christmas|xmas|party|parties|dinner|lunch|breakfast|drinks|function|celebration|farewell|birthday|bbq|barbecue|renewal|subscription|reminder|shutdown|operations resume|office closed)\b/i
+// The portal's own status entries — "Brent — Away · Appointment 12:45–1:30pm",
+// "Mat — RDO", "Aimee — Training · Melbourne", "Ben — Leave". A timed one was
+// read as a case (Brent, 28 Nov 2026: "patient Brent, surgeon Fowler" off the
+// Grape colour); they are "not here", never an operation.
+const PORTAL_STATUS = /^\s*[A-Za-z][A-Za-z'-]*\s+—\s*(?:Away|RDO|Training|Leave)\b/i
+
 export function isNotACase(title, description) {
+  if (PORTAL_STATUS.test(String(title || ''))) return true
   if (!SOCIAL_OR_ADMIN.test(String(title || ''))) return false
   const labelled = parseLabelledDescription(plainDescription(description))
   return !labelled.surgeon && !labelled.patient
