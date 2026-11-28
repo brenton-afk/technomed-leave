@@ -58,7 +58,7 @@ export async function postDroppingRefused(post, lines, categories = []) {
     try {
       return { result: await post(remaining), refused }
     } catch (err) {
-      const id = String(err.message || '').match(REFUSED_RATE)?.[1]
+      const id = refusedRateId(err.message, categories)
       const left = remaining.filter(l => l.EarningsRateID !== id)
       if (!id || left.length === remaining.length || left.length === 0) {
         throw new Error(namedXeroError(err.message, categories))
@@ -67,6 +67,23 @@ export async function postDroppingRefused(post, lines, categories = []) {
       remaining = left
     }
   }
+}
+
+const REFUSED_NAME = /Earnings Rate "([^"]+)" does not exist or is not valid for timesheets/i
+
+/**
+ * The earnings rate id Xero refused — named by id, or (Ben's call-in, 28 Nov
+ * 2026) by the rate's name in quotes, which is matched to the pay item.
+ */
+export function refusedRateId(message, categories = []) {
+  const text = String(message || '')
+  const id = text.match(REFUSED_RATE)?.[1]
+  if (id) return id
+  const name = text.match(REFUSED_NAME)?.[1]?.trim().toLowerCase()
+  if (!name) return undefined
+  const hit = categories.find(c => c.earningsRateID &&
+    [c.xeroName, c.label].some(n => String(n || '').trim().toLowerCase() === name))
+  return hit?.earningsRateID
 }
 
 /** Xero's error with any earnings rate id named as the pay item it is. */

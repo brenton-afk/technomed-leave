@@ -56,6 +56,18 @@ describe('a pay item Xero refuses for any reason', () => {
     expect(out.refused).toEqual([cats[0].earningsRateID])
   })
 
+  it('also when Xero names the rate rather than its id (28 Nov 2026)', async () => {
+    const named = [{ ...cats[0], xeroName: 'Call in' }]
+    const post = async ls => {
+      if (ls.some(l => l.EarningsRateID === cats[0].earningsRateID)) {
+        throw new Error('Xero timesheet: Earnings Rate "Call in" does not exist or is not valid for timesheets. (400)')
+      }
+      return { ok: true }
+    }
+    const out = await postDroppingRefused(post, lines, named)
+    expect(out.refused).toEqual([cats[0].earningsRateID])
+  })
+
   it('never drops the last line, and names the item when it gives up', async () => {
     const post = async () => { throw new Error(`Earnings Rate ${cats[0].earningsRateID} does not exist or is not valid for timesheets. (400)`) }
     await expect(postDroppingRefused(post, [lines[1]], cats)).rejects.toThrow(/"Call In Allowance"/)

@@ -3901,7 +3901,7 @@ The entry sheet says so under the item. Any Xero error naming an earnings rate
 id is reworded with the pay item's name (`namedXeroError`). And whatever the
 reason, a refused rate is retried without (`postDroppingRefused`, never the
 last line): the refused ids are kept on the record (`xero.refusedRateIds`) so
-approval leaves the same lines off, and they join the pay-run warning.
+approval leaves the same lines off, and they join the pay-run warning. Xero sometimes names the rate in quotes instead of by id (`Earnings Rate "Call in" …`, 28 Nov 2026) — `refusedRateId` matches that name to the pay item, so it is dropped the same way.
 
 **On-call is the roster's, not typed** (Brent, 14 Nov 2026: "should not be an
 option for staff to put in … allocated … as an hourly rate on their on call
