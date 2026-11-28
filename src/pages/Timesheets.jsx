@@ -1225,10 +1225,11 @@ export default function Timesheets({ user, onBack, actAs = null }) {
         <div style={{ flex: 1 }}>
           <div style={{ fontSize: 10.5, color: 'rgba(255,255,255,0.5)', textTransform: 'uppercase', letterSpacing: '0.6px' }}>Fortnight total</div>
           <div style={{ fontSize: 19, fontWeight: 700, color: 'white', lineHeight: 1.15 }}>
-            {totals.totalHours}h
+            {/* Worked plus leave (Brent, 29 Nov 2026: "the fortnight total should
+                INCLUDE the leave just so we have a total number of hours"). */}
+            <span data-fortnight-total>{round2(totals.totalHours + leaveTotal)}h</span>
             <span style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.5)', fontWeight: 400, marginLeft: 7 }}>
-              {totals.weekHours[0]} + {totals.weekHours[1]}
-              {leaveTotal ? ` · + ${leaveTotal}h leave` : ''}
+              {leaveTotal ? `${totals.totalHours}h worked + ${leaveTotal}h leave` : `${totals.weekHours[0]} + ${totals.weekHours[1]}`}
               {totals.callouts ? ` · ${totals.callouts} call-in${totals.callouts === 1 ? '' : 's'}` : ''}
               {totals.byCategory?.on_call ? ` · ${totals.byCategory.on_call}h on call` : ''}
             </span>
