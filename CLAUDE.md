@@ -3827,7 +3827,7 @@ row (`moveFrom`; only typing boxes are stops). On a phone the keypad has
 and each person's pay template against their contract (`comparePerson` —
 missing items, extra items, call-in paid by the hour, items Xero will not take
 on a timesheet). No per-person pay amounts. Admin → Timesheets **Check Xero
-setup** (`action=payrollcheck`) and Claude's key (`api/agent.js`
+setup** (`action=payrollcheck`) — which also lists every current pay item as Xero has it (`rateWords`: "$250 per call-in · allowance", fixed amount, by the hour, not allowed on timesheets; Brent, 28 Nov 2026) and Claude's key (`api/agent.js`
 `payroll-check`).
 
 Flow and invariants:

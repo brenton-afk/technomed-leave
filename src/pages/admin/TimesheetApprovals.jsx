@@ -82,10 +82,38 @@ function XeroSetupCheck({ authHeaders }) {
                 : p.problems.map((x, i) => <div key={i} style={{ color: '#8a5a00', marginTop: 2 }}>· {x}</div>)}
             </div>
           ))}
+          {result.earningsRates?.length > 0 && (
+            <div data-earnings-rates style={{ marginTop: 10 }}>
+              <div style={{ fontSize: 12.5, color: NAVY, fontWeight: 700, marginBottom: 2 }}>Pay items as Xero has them</div>
+              {result.earningsRates.filter(r => !r.archived).map(r => (
+                <div key={r.name} data-earnings-rate={r.name} style={{ fontSize: 12, padding: '4px 0', borderTop: `1px solid ${BORDER}` }}>
+                  <strong style={{ color: NAVY }}>{r.name}</strong>
+                  <span style={{ color: MUTED }}>
+                    {' · '}{rateWords(r)}
+                  </span>
+                  {r.onTimesheets === false && <span style={{ color: '#b42318', fontWeight: 600 }}> · not allowed on timesheets</span>}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>
   )
+}
+
+/** "$250 per call-in · Allowance", "by the hour · Ordinary earnings" — how Xero has a pay item. */
+export function rateWords(r) {
+  const TYPES = { ORDINARYTIMEEARNINGS: 'ordinary earnings', OVERTIMEEARNINGS: 'overtime', ALLOWANCE: 'allowance', EMPLOYMENTTERMINATIONPAYMENT: 'termination', LUMPSUMA: 'lump sum', LUMPSUMB: 'lump sum', LUMPSUMD: 'lump sum', LUMPSUME: 'lump sum', BONUSESANDCOMMISSIONS: 'bonus / commission', DIRECTORSFEES: "director's fees" }
+  const raw = String(r.earningsType || '')
+  const type = TYPES[raw.toUpperCase()] || raw.replace(/_/g, ' ').toLowerCase()
+  const unit = String(r.unit || '').toLowerCase()
+  let how
+  if (/fixed/i.test(r.rateType || '')) how = r.rate != null ? `fixed amount of $${r.rate}` : 'fixed amount'
+  else if (r.rate != null) how = `$${r.rate} per ${unit || 'unit'}`
+  else if (/hour/.test(unit)) how = 'by the hour'
+  else how = unit ? `per ${unit}` : String(r.rateType || '').toLowerCase()
+  return [how, type].filter(Boolean).join(' · ')
 }
 
 /**
