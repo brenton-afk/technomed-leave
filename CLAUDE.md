@@ -3782,6 +3782,14 @@ refused (Mat with call-ins only) gets no Xero timesheet (`allowEmpty`,
 is no longer written, and older records' copies are hidden (`shownWarnings` in
 `src/timesheetFlags.js`). A line typed by hand in Xero for a refused rate is
 dropped from the timesheet by the update and goes on the payslip instead.
+**Then fixed at the source** (same day, Claude in Chrome on Brent's
+approval): the converted rate was renamed "Call in (old)" and archived, and a
+fresh **"Call in"** made (`0fc0c5e4-ab6b-465e-ab40-14f3087de97f`, Allowance,
+Tasks, $250 per "Call ins", not transitioned) and put on Ben's, Aimee's,
+Mat's and April's templates in its place. The portal finds it by name, so
+nothing in code names either ID; approval reads the pay items fresh, and its
+update replaces every line, so a hand-typed old-rate line on a draft goes. The
+payslip route stays as the backstop.
 **From Claude in Chrome's audit of Xero (15 Nov 2026):** rates are matched by
 Xero's **exact names** first (`EXACT_RATE_NAMES` in `_payItems.js`) and
 **archived rates are never used** (an archived "Double time" was 1×, "Call in

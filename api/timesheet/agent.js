@@ -1218,7 +1218,7 @@ async function handleDecide(req, res) {
   approvedRecord.warnings = shownWarnings(approvedRecord)
   const takenNow = refusedAtSubmit.filter(id => !(xeroResult.refusedRateIds || []).includes(id))
   if (takenNow.length) {
-    const names = takenNow.map(id => categories.find(c => c.earningsRateID === id)?.xeroName || id)
+    const names = takenNow.map(id => categories.find(c => c.earningsRateID === id)?.xeroName || (record.categories || []).find(c => c.earningsRateID === id)?.label || 'A pay item')
     approvedRecord.warnings = [...(approvedRecord.warnings || []),
       `${names.join(', ')}: refused at submit, accepted by Xero on approval — already on the timesheet, do not add it in the pay run`]
   }
