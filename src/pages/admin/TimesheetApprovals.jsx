@@ -488,13 +488,20 @@ export default function TimesheetApprovals({ user }) {
                     )}
                   </div>
                 </div>
+                {/* One total, worked plus leave (Brent, 29 Nov 2026), with the
+                    split beneath — as the staff member's own fortnight bar. */}
                 <div style={{ textAlign: 'right' }}>
-                  <div style={{ fontSize: 16, fontWeight: 700, color: record.totals?.totalHours > 76 ? AMBER : NAVY }}>{record.totals?.totalHours ?? 0}h</div>
-                  <div style={{ fontSize: 11, color: MUTED }}>
-                    {(record.totals?.weekHours || []).map((h, i) => `Week ${i + 1}: ${h}h`).join(' · ')}
+                  <div data-approval-total style={{ fontSize: 16, fontWeight: 700, color: record.totals?.totalHours > 76 ? AMBER : NAVY }}>
+                    {Math.round(((record.totals?.totalHours || 0) + leaveTotalOf(record)) * 100) / 100}h
                   </div>
-                  {leaveTotalOf(record) > 0 && (
-                    <div data-leave-total style={{ fontSize: 11, color: PURPLE, fontWeight: 700 }}>+ {leaveTotalOf(record)}h leave</div>
+                  {leaveTotalOf(record) > 0 ? (
+                    <div data-leave-total style={{ fontSize: 11, color: MUTED }}>
+                      {record.totals?.totalHours ?? 0}h worked + <span style={{ color: PURPLE, fontWeight: 700 }}>{leaveTotalOf(record)}h leave</span>
+                    </div>
+                  ) : (
+                    <div style={{ fontSize: 11, color: MUTED }}>
+                      {(record.totals?.weekHours || []).map((h, i) => `Week ${i + 1}: ${h}h`).join(' · ')}
+                    </div>
                   )}
                 </div>
               </div>

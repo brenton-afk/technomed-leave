@@ -3930,7 +3930,7 @@ takes the type of the portal request for that day; and when the leave-type
 list cannot be read (payroll.settings), the person's own `LeaveBalances`
 name the types, then `FALLBACK_LEAVE_TYPE_IDS`. `action=leavedays` returns it (`leave`, plus `toil` room; admins may pass
 `email=`); the grid draws read-only purple rows, the footer "+ Xh leave",
-review "Worked + leave". **The fortnight total includes the leave** (Brent, 29 Nov 2026: "just so we have a total number of hours visible"): the sticky bar shows worked + leave (TOIL taken included) as the big number, "Xh worked + Yh leave" beside it (`data-fortnight-total`); validation and Xero still use worked hours only. Submit snapshots it on the record (`leave`), and
+review "Worked + leave". **The fortnight total includes the leave** (Brent, 29 Nov 2026: "just so we have a total number of hours visible"): the sticky bar shows worked + leave (TOIL taken included) as the big number, "Xh worked + Yh leave" beside it (`data-fortnight-total`); validation and Xero still use worked hours only. Admin → Timesheets' card shows the same total top right (`data-approval-total`), "Xh worked + Yh leave" under it, or the week split when there is no leave. Submit snapshots it on the record (`leave`), and
 leave + TOIL taken come off the contract for `toilOverflow`.
 **TOIL taken** (`toil_taken`, kept in the draft's entries, stripped from pay
 items by `normaliseEntries`) only for `earnsToil` in `staffConfig.js` (Ben,
