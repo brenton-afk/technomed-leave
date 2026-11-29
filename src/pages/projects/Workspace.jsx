@@ -35,7 +35,8 @@ export const DIVISION_TINT = {
   Operations: PROJECT_TINTS.navy,
   Spine: PROJECT_TINTS.teal,
   Orthopaedics: PROJECT_TINTS.plum,
-  CMF: PROJECT_TINTS.clay
+  CMF: PROJECT_TINTS.clay,
+  Engineering: PROJECT_TINTS.moss
 }
 const tintOfDivision = d => DIVISION_TINT[d] || PROJECT_TINTS.slate
 

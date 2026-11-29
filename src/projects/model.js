@@ -93,7 +93,10 @@ export const GENERAL = {
  * A project belongs to one; a task takes its project's, or failing that the
  * division of whoever has it.
  */
-export const DIVISIONS = ['Operations', 'Spine', 'Orthopaedics', 'CMF']
+export const DIVISIONS = ['Operations', 'Spine', 'Orthopaedics', 'CMF', 'Engineering']
+// Engineering (Brent, 29 Nov 2026: "an engineering/instruments section …
+// that includes the MAC Surgical projects"): instrument design, repair and
+// manufacture. Its projects keep their tasks — see divisionOf.
 
 // ─── Which division a task belongs to (Brent, 6 Nov 2026) ───────────────────
 // "The portal is confused … it assigns spine tasks inside the CMF portfolio
@@ -149,6 +152,9 @@ export function divisionFromText(...texts) {
  * them (`acrossDivisions` in staffConfig), so his name alone says nothing.
  */
 export function divisionOf(task, project, staff = []) {
+  // An instrument for a spine surgeon is still engineering work: on an
+  // Engineering project the project decides, whatever the task names.
+  if (project?.division === 'Engineering') return 'Engineering'
   const named = divisionFromText(task?.task, task?.notes)
   if (named) return named
   if (project?.division) return project.division

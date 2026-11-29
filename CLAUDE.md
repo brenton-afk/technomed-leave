@@ -1433,6 +1433,25 @@ projects page … put the recorder on and still navigate the pages"; built 1–4
 **done is shared** (`decisions:state:shared` in `api/_decisions.js`): an email
 dealt with comes off everyone's list. The other choices stay per person.
 
+**Engineering — instrument projects** (Brent, 29 Nov 2026: "an
+engineering/instruments section into the projects page that includes the MAC
+Surgical projects we discussed with Ben and put into an excel spreadsheet").
+`Engineering` is a fifth division (`DIVISIONS`, moss tint) — its chip, lane
+and filter come with it; on an Engineering project the project decides the
+division (`divisionOf`), so a CYLOX or Diplomat instrument job stays there.
+`api/_projectSeeds.js` (`applyProjectSeeds`, run from `action=board`, once per
+seed under `projects:seeded`, never over an existing project; off under vitest
+unless `PROJECT_SEEDS=on`) adds **Instrument projects (MAC Surgical & others)**
+(`prj-instruments`, owner Ben) with an instrument pipeline
+(`ENGINEERING_COLUMNS`: To scope · In design (in-house) · Waiting on maker ·
+Waiting on customer · In production · Confirm closed · Done) and the 20 Nov
+2026 Instrument Projects Register Brent sent projects@ as 28 tasks — 15 active
+(lead, others, priority, next action and history in the notes), the 10 older
+MAC jobs in Confirm closed for Ben to settle, 3 completed. **No prices and no
+outside phone numbers or emails** in the seed (public repo; quote and PO
+numbers kept) — `api/projectSeeds.test.js` checks. From then on it is an
+ordinary project.
+
 **More than one person on a task** (Brent, 29 Nov 2026: "assign a task in
 projects to more than one person"). `assignee` stays the lead — everything that
 reads one name (calendar copies, agenda lead, report, division) is unchanged —

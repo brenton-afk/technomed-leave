@@ -4,6 +4,7 @@ import { readTrayList } from '../_trayLists.js'
 import { dropboxConfigured, ensureFolder, uploadFile } from '../_dropbox.js'
 import { agendaSuggestions } from '../../src/projects/agendaSuggest.js'
 import { liveAgenda } from '../../src/projects/agendaLive.js'
+import { applyProjectSeeds } from '../_projectSeeds.js'
 import { STAFF, isSameStaff } from '../../src/staffConfig.js'
 import {
   saveMeeting, getMeeting, getAllMeetings, updateMeetingStatus,
@@ -894,6 +895,8 @@ async function handleBoard(req, res) {
   // Both at once on purpose: progress, counts and the "which column" question
   // all need the tasks and the projects together, and two round trips from a
   // phone on hospital wifi is the difference between instant and visibly slow.
+  // Projects added from a conversation (api/_projectSeeds.js), once.
+  if (!process.env.VITEST || process.env.PROJECT_SEEDS === 'on') await applyProjectSeeds()
   const [worklist, stored] = await Promise.all([getWorklist(), getProjects()])
   // The private board is left out for everyone but Brent and Erin.
   const seen = visibleTo(req.session?.email, { projects: stored.map(normaliseProject).filter(Boolean), items: worklist.items })
