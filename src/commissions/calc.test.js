@@ -33,6 +33,17 @@ describe('commissions — September 2026 reproduced (Brent\'s workbook)', () => 
     expect(mat.byPayItem).toEqual({ 'Commissions Spine': 2137.29, 'Commissions Evomed': 10151.15, 'Commission Novus Surgical': 189, 'Commissions Lateral Medical': 69 })
     expect(mat.total).toBe(12546.44)
   })
+  it('gives the total to enter in Xero and the commission for each pay item (29 Nov 2026)', () => {
+    for (const x of mat.forXero) {
+      expect(x.amount).toBe(Math.round(x.base * x.rate * 100) / 100)
+      expect(mat.byPayItem[x.payItem]).toBe(x.amount)
+      expect(x.sections.length).toBeGreaterThan(0)
+    }
+    const spine = mat.forXero.find(x => x.payItem === 'Commissions Spine')
+    expect(spine.baseKind).toBe('tm')
+    expect(spine.rate).toBe(0.015)
+    expect(mat.forXero.find(x => x.payItem === 'Commissions Evomed').baseKind).toBe('sales')
+  })
   it('pays Toni 15% of the Novus commission', () => {
     expect(out.people.find(p => p.name === 'Toni Hoppitt').total).toBe(189)
   })

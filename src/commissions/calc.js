@@ -104,12 +104,23 @@ export function commissionsFor({ salesMonth, invoices, rules, counted = new Set(
       // Worked out on each pay item's total base, as the workbooks do (spine:
       // 1.5% of TechnoMed's whole spine commission), so cents never drift.
       const g = `${rate.payItem}|${rate.rate}|${rate.base}`
-      groups.set(g, { payItem: rate.payItem, rate: rate.rate, base: r2((groups.get(g)?.base || 0) + base) })
+      const prev = groups.get(g)
+      groups.set(g, {
+        payItem: rate.payItem, rate: rate.rate, baseKind: rate.base,
+        base: r2((prev?.base || 0) + base),
+        sections: [...(prev?.sections || []), { label: rowById[rate.row]?.label || rate.row, base }]
+      })
     }
     const byPayItem = {}
     for (const g of groups.values()) byPayItem[g.payItem] = r2((byPayItem[g.payItem] || 0) + r2(g.base * g.rate))
     const total = r2(Object.values(byPayItem).reduce((a, b) => a + b, 0))
-    return { email: person.email, name: person.name, lines, byPayItem, total }
+    // What goes into Xero (Brent, 29 Nov 2026): per pay item the total the
+    // rate applies to (sales, or TechnoMed's commission), the rate, and the
+    // commission it makes — Xero multiplies the first by its own rate.
+    const forXero = [...groups.values()]
+      .map(g => ({ payItem: g.payItem, baseKind: g.baseKind, base: g.base, rate: g.rate, amount: r2(g.base * g.rate), sections: g.sections.filter(x => x.base) }))
+      .filter(x => x.base || x.amount)
+    return { email: person.email, name: person.name, lines, byPayItem, forXero, total }
   })
   return { sources, people: out, missing }
 }

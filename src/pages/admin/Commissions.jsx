@@ -126,8 +126,28 @@ export default function Commissions({ user }) {
               </div>
               <div style={{ margin: '8px 0', background: '#f6f8fb', borderRadius: 8, padding: '8px 10px' }}>
                 <div style={{ fontSize: 11, color: MUTED, fontWeight: 700, textTransform: 'uppercase', marginBottom: 4 }}>Pay run — enter these in Xero</div>
-                {Object.entries(p.byPayItem).filter(([, v]) => v).map(([item, amount]) => (
+                {/* The total to type in (sales, or TechnoMed's commission —
+                    whatever Xero's rate is applied to) and the commission it
+                    makes, per pay item (Brent, 29 Nov 2026). */}
+                {!p.forXero && Object.entries(p.byPayItem).filter(([, v]) => v).map(([item, amount]) => (
                   <div key={item} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: NAVY, padding: '2px 0' }}><span>{item}</span><strong>{money(amount)}</strong></div>
+                ))}
+                {(p.forXero || []).map((x, i) => (
+                  <div key={`${x.payItem}-${i}`} data-commission-xero={x.payItem} style={{ padding: '6px 0', borderTop: i ? `1px solid ${BORDER}` : 'none' }}>
+                    <div style={{ fontSize: 13, color: NAVY, fontWeight: 700 }}>{x.payItem}</div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '2px 8px', fontSize: 13, color: NAVY }}>
+                      <span>Enter in Xero: total {x.baseKind === 'sales' ? 'sales' : 'TechnoMed commission'}</span>
+                      <strong data-commission-base>{money(x.base)}</strong>
+                      <span style={{ color: MUTED }}>Commission at {pct(x.rate)}</span>
+                      <strong data-commission-amount style={{ color: TEAL }}>{money(x.amount)}</strong>
+                    </div>
+                    {x.sections.length > 1 && (
+                      <div style={{ fontSize: 12.5, color: MUTED, marginTop: 2 }}>
+                        {x.sections.map(sec => `${sec.label} ${money(sec.base)}`).join(' · ')}
+                      </div>
+                    )}
+                    {x.sections.length === 1 && <div style={{ fontSize: 12.5, color: MUTED, marginTop: 2 }}>{x.sections[0].label}</div>}
+                  </div>
                 ))}
                 {!Object.values(p.byPayItem).some(Boolean) && <div style={{ fontSize: 12.5, color: MUTED }}>Nothing this month.</div>}
               </div>

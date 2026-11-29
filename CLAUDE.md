@@ -3101,6 +3101,14 @@ brenton@; everyone else a plain 404, `mayUseCommissions` in
   September's Signus invoice (19 Oct) as a correction — $372k of "October"
   sales (Brent, 15 Nov 2026). `expected` rows with nothing are listed as missing.
   `calc.test.js` reproduces September 2026 exactly (Mat $12,546.44).
+- **What to type into Xero** (Brent, 29 Nov 2026: "I need the total sales
+  amounts for each section … AND the commission amount so I can enter the
+  total amount into Xero which then uses the respective rate"): each person's
+  "Pay run — enter these in Xero" box lists, per pay item (`forXero` from
+  `commissionsFor`), the total the rate applies to (sales, or TechnoMed's
+  commission — `baseKind`), the rate, the commission it makes, and the
+  sections in it (`data-commission-xero`). A run saved before this shows the
+  old amounts-only list.
 - **Approve** files each person's workbook in Dropbox as before
   (`/Admin/Accounts/Finances/Commissions/{Mat|Jeremy|Toni} Commissions/
   … {Month YYYY}.xlsx`, `keep`) and locks the month. **Nothing is written to
