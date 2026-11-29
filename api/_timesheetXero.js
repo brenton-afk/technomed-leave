@@ -21,11 +21,11 @@ export function unitsForCategory(entries, days) {
 export function buildTimesheetLines(entries, categories, days, { salaried = false } = {}) {
   const lines = []
   for (const category of categories) {
-    // A salaried person's ordinary hours stay in the portal (Claude in Chrome's
-    // audit, 15 Nov 2026): on the Xero timesheet they would replace the salary
-    // line and pay the hours at an hourly rate. Only what is on top of the
-    // salary — TOIL, overtime, call-ins, on-call — is sent.
-    if (salaried && category.kind === 'ordinary') continue
+    // Every person's hours go to Xero on the timesheet, salaried staff
+    // included (Brent, 29 Nov 2026: "The hours must go to xero. Like a
+    // timesheet!"). Until then a salaried person's ordinary hours were kept in
+    // the portal only. `salaried` is still accepted but no longer changes the
+    // lines.
     // A pay item Xero will not take on a timesheet goes in the pay run instead
     // (see timesheetOk in _payItems.js and notOnTimesheet below).
     if (category.timesheetOk === false) continue
@@ -569,7 +569,6 @@ export function payslipItems(record, categories, refusedIds = []) {
   const out = []
   for (const c of categories || []) {
     if (!(refusedIds.includes(c.earningsRateID) || c.timesheetOk === false)) continue
-    if (record.xero?.salaried && c.kind === 'ordinary') continue
     const units = Math.round(unitsForCategory(record.entries?.[c.key], days).reduce((a, b) => a + b, 0) * 100) / 100
     if (units > 0) out.push({ key: c.key, earningsRateID: c.earningsRateID, name: c.xeroName || c.label, units })
   }

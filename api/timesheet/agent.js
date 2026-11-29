@@ -365,8 +365,6 @@ async function handleSubmit(req, res, session) {
       staffName: staff.name,
       period: { start: period.start, end: period.end },
       salaried: Boolean(staff.salaried),
-      // What the portal keeps whatever Xero is sent — for a salaried person
-      // the ordinary hours never go to Xero (they would replace the salary).
       recorded: {
         worked: check.totals.totalHours,
         ordinary: Math.round(categories.filter(c => c.kind === 'ordinary')

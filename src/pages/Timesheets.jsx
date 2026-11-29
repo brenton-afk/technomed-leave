@@ -5,7 +5,7 @@ import { colour as tokenColour, text as typeToken } from '../design/tokens.js'
 import { useIsDesktop } from '../design/viewport.js'
 import { toilOverflow, overtimeOverflow, overtimeKeyOf, contractFor, fortnightBalance, spreadShortfall } from '../timesheetRules.js'
 import { holidaysAmong } from '../publicHolidays.js'
-import { workPatternFor, STAFF } from '../staffConfig.js'
+import { workPatternFor } from '../staffConfig.js'
 import { TOIL_TAKEN, earnsToil, totalOf, toilTakenCheck } from '../timesheetLeave.js'
 
 
@@ -774,17 +774,6 @@ export default function Timesheets({ user, onBack, actAs = null }) {
         {!toilCheck.ok && (
           <div role="alert" style={{ background: '#fdecea', color: '#c0392b', padding: 12, borderRadius: 10, fontSize: 14, marginBottom: 12, lineHeight: 1.45 }}>{toilCheck.error}</div>
         )}
-        {/* Salaried staff submit their hours like everyone (Brent, 29 Nov
-            2026: "their day to day hours change week by week … aiming for the
-            76 hours"). Said plainly, because Xero is sent only what is on top
-            of the salary and a screen that shows only that looks like the
-            hours went nowhere. */}
-        {STAFF.find(s => s.email === user?.email)?.salaried && (
-          <div data-salaried-note style={{ background: '#e6f4f2', color: NAVY, padding: 12, borderRadius: 10, fontSize: 14, marginBottom: 12, lineHeight: 1.5 }}>
-            <strong>Your hours are recorded as you enter them.</strong> You're on salary, so your salary is paid as normal for the fortnight.
-            Over 76 hours, the extra can be banked as TOIL; under, you can take TOIL to make it up — you'll be asked below.
-          </div>
-        )}
         {/* Over or under the fortnight (Brent, 14 Nov 2026): asked here, and
             the answer goes to Xero — banked TOIL as a TOIL line on the
             timesheet, TOIL taken as a TOIL leave application on approval. */}
@@ -822,13 +811,12 @@ export default function Timesheets({ user, onBack, actAs = null }) {
                   <div data-dry-run-recorded style={{ fontSize: 12.5, color: NAVY, paddingBottom: 6 }}>
                     Recorded in the portal: <strong>{dryRunResult.recorded.worked}h worked</strong>
                     {dryRunResult.recorded.contract ? ` (of a ${dryRunResult.recorded.contract}h fortnight)` : ''}.
-                    {dryRunResult.salaried && ' Salary paid as normal — ordinary hours are not sent to Xero, as they would replace the salary.'}
                   </div>
                 )}
                 <div style={{ fontSize: 12.5, fontWeight: 700, color: NAVY, paddingTop: 4 }}>
                   {dryRunResult.lines.length
-                    ? (dryRunResult.salaried ? 'On top of the salary, Xero would get:' : 'Xero would get:')
-                    : (dryRunResult.salaried ? 'Nothing extra goes to Xero this fortnight.' : 'Nothing goes to Xero.')}
+                    ? 'Xero would get:'
+                    : 'Nothing goes to Xero.'}
                 </div>
                 {dryRunResult.lines.map(l => (
                   <div key={l.payItem} style={{ fontSize: 12.5, color: NAVY, padding: '5px 0', borderTop: `1px solid ${BORDER}` }}>

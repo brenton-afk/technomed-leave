@@ -77,7 +77,7 @@ describe('a pay item Xero refuses for any reason', () => {
 
 import { buildTimesheetLines } from './_timesheetXero.js'
 
-describe('salaried staff (15 Nov 2026)', () => {
+describe('salaried staff send their hours too (Brent, 29 Nov 2026)', () => {
   const cats = [
     { key: 'ordinary', kind: 'ordinary', earningsRateID: 'ord' },
     { key: 'toil_accrued', kind: 'toil', earningsRateID: 'toil' },
@@ -85,8 +85,8 @@ describe('salaried staff (15 Nov 2026)', () => {
   ]
   const days = ['2026-11-16', '2026-11-17']
   const entries = { ordinary: { '2026-11-16': 8 }, toil_accrued: { '2026-11-17': 2 }, on_call: { '2026-11-17': 7 } }
-  it('sends only what is on top of the salary', () => {
-    expect(buildTimesheetLines(entries, cats, days, { salaried: true }).map(l => l.EarningsRateID)).toEqual(['toil', 'oc'])
+  it('sends ordinary hours like everyone else', () => {
+    expect(buildTimesheetLines(entries, cats, days, { salaried: true }).map(l => l.EarningsRateID)).toEqual(['ord', 'toil', 'oc'])
     expect(buildTimesheetLines(entries, cats, days).map(l => l.EarningsRateID)).toEqual(['ord', 'toil', 'oc'])
   })
 })

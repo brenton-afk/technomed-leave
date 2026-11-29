@@ -251,10 +251,10 @@ describe('"Try it as…" (Brent, 15 Nov 2026)', () => {
     expect(res.payload.dryRun).toBe(true)
     expect(res.payload.staffName).toBe('April Foale')
     expect(res.payload.lines[0].total).toBe(76)
-    // Ben is salaried: his ordinary hours stay off the Xero timesheet.
+    // Ben is salaried, and his hours go to Xero like everyone's (29 Nov 2026).
     const ben = await call('submit', 'POST', { ...fortnight(), as: 'ben@technomed.com.au', dryRun: true })
     expect(ben.payload.salaried).toBe(true)
-    expect(ben.payload.lines).toEqual([])
+    expect(ben.payload.lines[0].total).toBe(76)
     expect(xeroCalls.timesheets).toHaveLength(0)
     expect(store.timesheets.size).toBe(0)
   })
