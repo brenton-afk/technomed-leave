@@ -1410,6 +1410,23 @@ projects page … put the recorder on and still navigate the pages"; built 1–4
 - **Recorded somewhere else** (Jamie, a Word/PDF/.txt file through
   `read-file`): pasted on the panel → `live-final {transcript}` — the same
   review. A meeting being read or reviewed is never overwritten by a new one.
+- **Minutes from Jamie and Claude** (Brent, 29 Nov 2026: "Erin produces a
+  meeting minutes … Jamie as the meeting recorder and then she puts it into
+  claude … feed that back into Projects so that the data from this minutes
+  updates the action items and continues to populate the projects page").
+  Meeting tab → **Import meeting minutes** (`data-open-import-minutes`,
+  `LiveMeeting startOn="import"`): name, **meeting date**
+  (`data-live-import-date`; `meetingDay` in `_liveMeeting.js` — not in the
+  future, else today) and the minutes pasted or as a file. Read with
+  `reviewPrompt({ minutes: true })` — an action item in the minutes is agreed,
+  first names match staff, dates worked out from the meeting's day (`live.date`,
+  which the filed meeting and its tasks' `sourceMeetingDate` carry). **A new
+  task goes on its project**: the reader gets every project that is not
+  private or archived (`readMeetingProjects`, kept as `live.projects`) and
+  returns `projectId`; `projectOf` keeps only one of those; each New task card
+  has a Project picker (`data-live-project`, General first), and `live-act`
+  saves `projectId` only for a project the meeting offered — never the
+  private board. Recordings and the live meeting use the same project rule.
 
 **Suggested emails have "✓ Already done"** (Brent, 12 Nov 2026: "we need a
 'done' option or already sorted") — `done`, reason "already sorted", and

@@ -43,8 +43,9 @@ function toBase64(blob) {
   })
 }
 
-function SuggestionCard({ s, onAct, busy }) {
+function SuggestionCard({ s, onAct, busy, projects = [] }) {
   const [task, setTask] = useState(s.task || '')
+  const [projectId, setProjectId] = useState(s.projectId || '')
   const [assignee, setAssignee] = useState(s.assignee || 'Unassigned')
   const [due, setDue] = useState(s.due_date || '')
   const [noteText, setNoteText] = useState(s.note || '')
@@ -68,6 +69,12 @@ function SuggestionCard({ s, onAct, busy }) {
             {STAFF.map(p => <option key={p.email} value={p.name}>{p.firstName || p.name}</option>)}
           </select>
           <input aria-label="Due" type="date" value={due} onChange={e => setDue(e.target.value)} style={input} />
+          {s.kind === 'new' && projects.length > 0 && (
+            <select aria-label="Project" data-live-project value={projectId} onChange={e => setProjectId(e.target.value)} style={{ ...input, minWidth: 0, maxWidth: '100%' }}>
+              <option value="">General</option>
+              {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          )}
         </div>
       )}
       {s.kind === 'note' && (
@@ -77,7 +84,7 @@ function SuggestionCard({ s, onAct, busy }) {
       {s.why && <div style={{ ...text('caption'), color: colour.inkFaint }}>Heard: {s.why}</div>}
       <div style={{ display: 'flex', gap: space.xs }}>
         <button type="button" disabled={busy} style={{ ...btn(true), flex: 1 }}
-          onClick={() => onAct(s.id, 'accept', s.kind === 'new' ? { task, assignee, due_date: due } : s.kind === 'update' ? { assignee, due_date: due } : s.kind === 'note' ? { note: noteText } : {})}>
+          onClick={() => onAct(s.id, 'accept', s.kind === 'new' ? { task, assignee, due_date: due, projectId } : s.kind === 'update' ? { assignee, due_date: due } : s.kind === 'note' ? { note: noteText } : {})}>
           {busy ? 'Saving…' : 'Accept'}
         </button>
         <button type="button" disabled={busy} style={btn(false)} onClick={() => onAct(s.id, 'skip')}>Skip</button>
@@ -86,7 +93,7 @@ function SuggestionCard({ s, onAct, busy }) {
   )
 }
 
-export default function LiveMeeting({ user, onClose, onChanged }) {
+export default function LiveMeeting({ user, onClose, onChanged, startOn = '' }) {
   useBackLayer(true, () => onClose?.()) // the phone's back button closes it
   const auth = { Authorization: `Bearer ${user?.token || ''}`, 'Content-Type': 'application/json' }
   const [live, setLive] = useState(undefined)
@@ -98,6 +105,7 @@ export default function LiveMeeting({ user, onClose, onChanged }) {
   const [ended, setEnded] = useState(null)
   const [showWords, setShowWords] = useState(false)
   const [pasted, setPasted] = useState('')
+  const [meetingDate, setMeetingDate] = useState(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Hobart' }).format(new Date()))
   const [importing, setImporting] = useState(false)
   useEffect(() => onRecorder(setRec), [])
   const recording = rec.on
@@ -225,7 +233,7 @@ export default function LiveMeeting({ user, onClose, onChanged }) {
   const importTranscript = async () => {
     if (!pasted.trim()) return
     setBusy('finish'); setError('')
-    try { setLive((await call('live-final', 'POST', { transcript: pasted, title })).live); setPasted('') } catch (err) { setError(err.message) }
+    try { setLive((await call('live-final', 'POST', { transcript: pasted, title, date: meetingDate })).live); setPasted('') } catch (err) { setError(err.message) }
     setBusy('')
   }
 
@@ -265,7 +273,7 @@ export default function LiveMeeting({ user, onClose, onChanged }) {
             </div>
           )}
 
-          {live === null && (
+          {live === null && startOn !== 'import' && (
             <div style={{ background: colour.surface, border: `1px solid ${colour.line}`, borderRadius: radius.card, padding: space.md, display: 'flex', flexDirection: 'column', gap: space.sm }}>
               <div style={{ ...text('body'), color: colour.ink }}>
                 One phone records the room. Every forty seconds what was said is read against the open tasks, and suggestions appear here for everyone. Nothing goes on the projects page until someone taps Accept.
@@ -280,9 +288,13 @@ export default function LiveMeeting({ user, onClose, onChanged }) {
 
           {live === null && (
             <div data-live-import style={card}>
-              <div style={{ ...text('heading'), color: colour.ink }}>Recorded somewhere else?</div>
-              <div style={{ ...text('body'), color: colour.inkMuted }}>Paste a transcript from Jamie (or any notes), or choose a .txt, Word or PDF file. It is read the same way: one list of changes to accept.</div>
-              <textarea aria-label="Transcript" value={pasted} onChange={e => setPasted(e.target.value)} rows={5} placeholder="Paste the transcript here"
+              <div style={{ ...text('heading'), color: colour.ink }}>{startOn === 'import' ? 'Meeting minutes' : 'Recorded somewhere else?'}</div>
+              <div style={{ ...text('body'), color: colour.inkMuted }}>Paste the minutes Claude wrote from the Jamie recording (or the Jamie transcript itself), or choose a .txt, Word or PDF file. It is read against the open tasks: new action items on the right project, tasks done, handed over or re-dated, and progress notes — one list to accept, then File the meeting.</div>
+              <div style={{ display: 'flex', gap: space.xs, flexWrap: 'wrap' }}>
+                <input aria-label="Meeting name" value={title} onChange={e => setTitle(e.target.value)} style={{ ...input, flex: '1 1 160px', minWidth: 0 }} />
+                <input aria-label="Meeting date" data-live-import-date type="date" value={meetingDate} onChange={e => setMeetingDate(e.target.value)} style={input} />
+              </div>
+              <textarea aria-label="Transcript" value={pasted} onChange={e => setPasted(e.target.value)} rows={5} placeholder="Paste the minutes or transcript here"
                 style={{ ...input, width: '100%', minHeight: 120, padding: space.sm, resize: 'vertical' }} />
               <div style={{ display: 'flex', gap: space.xs, flexWrap: 'wrap' }}>
                 <label style={{ ...btn(false), display: 'inline-flex', alignItems: 'center', cursor: 'pointer' }}>
@@ -292,6 +304,7 @@ export default function LiveMeeting({ user, onClose, onChanged }) {
                 </label>
                 <button type="button" onClick={importTranscript} disabled={!pasted.trim() || Boolean(busy)} style={btn(true)}>{busy === 'finish' ? 'Reading the meeting…' : 'Read it'}</button>
               </div>
+              {startOn === 'import' && <div style={{ ...text('caption'), color: colour.inkFaint }}>Recording the room instead? Close this and open Live meeting.</div>}
             </div>
           )}
 
@@ -345,7 +358,7 @@ export default function LiveMeeting({ user, onClose, onChanged }) {
                 {waiting.length > 1 && <button type="button" onClick={() => acceptAll(waiting)} disabled={Boolean(busy)} style={btn(true)}>{busy === 'all' ? 'Adding…' : `Accept all ${waiting.length}`}</button>}
               </div>
               {!waiting.length && <div style={{ ...text('caption'), color: colour.inkFaint }}>{inReview ? 'Nothing left to accept.' : 'Suggestions appear here as the meeting goes.'}</div>}
-              {waiting.map(s => <SuggestionCard key={s.id} s={s} onAct={act} busy={busy === s.id} />)}
+              {waiting.map(s => <SuggestionCard key={s.id} s={s} onAct={act} busy={busy === s.id} projects={live.projects || []} />)}
             </section>
 
             {accepted.length > 0 && (
@@ -353,7 +366,7 @@ export default function LiveMeeting({ user, onClose, onChanged }) {
                 <div style={{ ...text('heading'), color: colour.ink }}>On the projects page · {accepted.length}</div>
                 {accepted.map(s => (
                   <div key={s.id} style={{ ...text('body'), color: colour.ink, borderBottom: border.hairlineSoft, padding: `${space.xs}px 0` }}>
-                    <span aria-hidden="true" style={{ color: colour.accent, fontWeight: 700 }}>✓ </span>{describe(s)}
+                    <span aria-hidden="true" style={{ color: colour.accent, fontWeight: 700 }}>✓ </span>{describe(s)}{s.kind === 'new' && s.project ? ` · ${s.project}` : ''}
                     <span style={{ ...text('caption'), color: colour.inkFaint }}> · {s.decidedBy}</span>
                   </div>
                 ))}

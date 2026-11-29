@@ -53,9 +53,10 @@ function sameSuggestion(a, b) {
  * date. Anything already on the panel (waiting, accepted or skipped) is not
  * offered twice — the same thing is often said three times in a meeting.
  */
-export function cleanSuggestions(raw, { openTasks = [], staffNames = [], existing = [], at = '', stamp = () => Math.random().toString(36).slice(2, 10), max = 8, phase = '' } = {}) {
+export function cleanSuggestions(raw, { openTasks = [], staffNames = [], existing = [], at = '', stamp = () => Math.random().toString(36).slice(2, 10), max = 8, phase = '', projects = [] } = {}) {
   const list = Array.isArray(raw?.suggestions) ? raw.suggestions : Array.isArray(raw) ? raw : []
   const byId = new Map(openTasks.map(t => [String(t.id), t]))
+  const projectFor = s => projectOf(s, projects)
   const names = new Set(staffNames)
   const person = n => (names.has(n) ? n : '')
   const date = d => (ISO.test(String(d || '')) ? String(d) : '')
@@ -69,6 +70,8 @@ export function cleanSuggestions(raw, { openTasks = [], staffNames = [], existin
       if (!task) continue
       next = { kind: 'new', task, assignee: person(s.assignee) || 'Unassigned', due_date: date(s.due_date),
         priority: PRIORITIES.includes(s.priority) ? s.priority : 'normal' }
+      const p = projectFor(s)
+      if (p) Object.assign(next, { projectId: p.id, project: p.name })
     } else {
       const t = byId.get(String(s.taskId || ''))
       if (!t) continue
@@ -89,6 +92,21 @@ export function cleanSuggestions(raw, { openTasks = [], staffNames = [], existin
     out.push({ id: `s-${stamp()}`, ...next, why, status: 'waiting', at, ...(phase ? { phase } : {}) })
   }
   return out.slice(0, max)
+}
+
+/**
+ * The project a new task belongs on (Brent, 29 Nov 2026: minutes from Jamie
+ * "continue to populate the projects page"): the model's projectId if it is
+ * one of the projects offered, else a project named exactly. Pure.
+ */
+export function projectOf(s, projects = []) {
+  if (!s || !projects.length) return null
+  const id = String(s.projectId || '')
+  const byId = id && projects.find(p => String(p.id) === id)
+  if (byId) return { id: String(byId.id), name: byId.name }
+  const name = words(s.project)
+  const byName = name && projects.find(p => words(p.name) === name)
+  return byName ? { id: String(byName.id), name: byName.name } : null
 }
 
 /** The prompt for one stretch of the meeting. */
@@ -126,15 +144,16 @@ If nothing qualifies, return {"suggestions":[]}.`
  * the projects page"). Unlike the forty-second stretches it sees every
  * discussion whole, so it can also write where each task discussed is up to.
  */
-export function reviewPrompt({ transcript, openTasks = [], staffNames = [], today = '', agenda = [], title = '' }) {
-  return `You are reading the full transcript of a staff meeting at TechnoMed, a Tasmanian surgical implant distributor${title ? ` ("${title}")` : ''}, to bring its project task list up to date. Today is ${today}.
+export function reviewPrompt({ transcript, openTasks = [], staffNames = [], today = '', agenda = [], title = '', projects = [], minutes = false }) {
+  const what = minutes ? 'the minutes or transcript' : 'the full transcript'
+  return `You are reading ${what} of a staff meeting at TechnoMed, a Tasmanian surgical implant distributor${title ? ` ("${title}")` : ''}, to bring its project task list up to date. The meeting was held on ${today}; work every date out from that day.
 
 Staff (the only names allowed as an assignee): ${staffNames.join(', ')}.
-${agenda.length ? `\nThe agenda: ${agenda.join(' | ')}\n` : ''}
+${agenda.length ? `\nThe agenda: ${agenda.join(' | ')}\n` : ''}${projects.length ? `\nProjects (id — name) — every new task goes on the one it belongs to:\n${projects.map(p => `${p.id} — ${p.name}`).join('\n')}\n` : ''}
 Open tasks (id — task — who — due):
 ${openTasks.map(t => `${t.id} — ${t.task} — ${t.assignee} — ${t.due_date || 'no date'}`).join('\n') || '(none)'}
 
-The transcript (speakers may be labelled A, B, C… — work out who is who from how they are addressed where you can):
+${minutes ? `What was written up (it may be minutes written by Claude from a Jamie recording — headings, discussion, decisions and an action-item list with owners and dates — or a raw transcript; an action item in the minutes is agreed, so each one is a task unless it is already open; a first name is enough to match a staff member):` : 'The transcript (speakers may be labelled A, B, C… — work out who is who from how they are addressed where you can):'}
 """
 ${String(transcript).slice(0, 150000)}
 """
@@ -142,13 +161,13 @@ ${String(transcript).slice(0, 150000)}
 Work through the whole meeting and return:
 - "summary": 3–6 plain sentences on what the meeting covered and decided, in your own words.
 - "suggestions": every change it implies to the task list. Only what was clearly agreed or reported, never a passing idea:
-  - "new": a job someone agreed to do that is not already an open task (task, assignee, due_date, priority)
+  - "new": a job someone agreed to do that is not already an open task (task, assignee, due_date, priority${projects.length ? ', projectId from the list, or "" if none fits' : ''})
   - "done": an open task reported as finished (taskId)
   - "update": an open task handed to someone else, or given a new date (taskId, assignee and/or due_date)
   - "note": where an open task that was discussed is up to — one short factual sentence of progress, blockers or next step (taskId, note)
 Dates as YYYY-MM-DD, worked out from today. "why" is a few words on what was said, paraphrased. Use task ids exactly as listed.
 
-Return ONLY JSON: {"summary":"…","suggestions":[{"kind":"new","task":"…","assignee":"…","due_date":"","priority":"normal","why":"…"},{"kind":"done","taskId":"…","why":"…"},{"kind":"update","taskId":"…","assignee":"…","due_date":"","why":"…"},{"kind":"note","taskId":"…","note":"…","why":"…"}]}`
+Return ONLY JSON: {"summary":"…","suggestions":[{"kind":"new","task":"…","assignee":"…","due_date":"","priority":"normal","projectId":"","why":"…"},{"kind":"done","taskId":"…","why":"…"},{"kind":"update","taskId":"…","assignee":"…","due_date":"","why":"…"},{"kind":"note","taskId":"…","note":"…","why":"…"}]}`
 }
 
 /** A suggestion as a person would say it. */

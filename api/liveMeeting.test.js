@@ -222,3 +222,56 @@ describe('the whole meeting, read at the end', () => {
     expect((await call('live-final', 'POST', {})).statusCode).toBe(400)
   })
 })
+
+// ─── Minutes from Jamie, through Claude (Brent, 29 Nov 2026) ─────────────────
+// "We need to be able to feed that back into Projects so that the data from
+// this minutes updates the action items and continues to populate the
+// projects page." Invented projects and tasks only.
+describe('meeting minutes feed the projects page', () => {
+  const minutes = 'Staff meeting minutes\nAction items\n- Erin: book the Christmas lunch by Friday\n- Mat: plates are ordered (done)'
+
+  it('new action items land on their project, dated from the meeting, and the minutes are read as minutes', async () => {
+    const { askClaude } = await import('./_anthropic.js')
+    store.projects.set('p-events', { id: 'p-events', name: 'Team events', columns: [] })
+    store.projects.set('p-secret', { id: 'p-secret', name: 'Board only', private: true, columns: [] })
+    store.items.set('t1', { id: 't1', task: 'Order the plates', assignee: 'Mat Usher', status: 'open', comments: [] })
+    modelAnswer = JSON.stringify({ summary: 'Lunch to book; plates done.', suggestions: [
+      { kind: 'new', task: 'Book the Christmas lunch', assignee: 'Erin Smallbon', due_date: '2026-11-28', projectId: 'p-events', why: 'action item' },
+      { kind: 'new', task: 'Something secret', assignee: 'Erin Smallbon', projectId: 'p-secret' },
+      { kind: 'done', taskId: 't1', why: 'Mat: ordered' }
+    ] })
+    const out = await call('live-final', 'POST', { transcript: minutes, title: 'Staff meeting', date: '2026-11-25' })
+    expect(out.statusCode).toBe(200)
+    const prompt = askClaude.mock.calls.at(-1)[0].request.messages[0].content
+    expect(prompt).toMatch(/held on 2026-11-25/)
+    expect(prompt).toMatch(/action item in the minutes is agreed/)
+    expect(prompt).toMatch(/p-events — Team events/)
+    expect(prompt).not.toMatch(/Board only/)
+
+    const live = out.payload.live
+    expect(live.date).toBe('2026-11-25')
+    expect(live.projects.map(p => p.id)).toEqual(['p-events'])
+    const lunch = live.suggestions.find(s => s.task === 'Book the Christmas lunch')
+    expect(lunch).toMatchObject({ projectId: 'p-events', project: 'Team events' })
+    expect(live.suggestions.find(s => s.task === 'Something secret').projectId).toBeUndefined()
+
+    await call('live-act', 'POST', { id: lunch.id, decision: 'accept', edits: { task: lunch.task, assignee: 'Erin Smallbon', due_date: '2026-11-28', projectId: 'p-events' } })
+    const added = [...store.items.values()].find(i => i.task === 'Book the Christmas lunch')
+    expect(added).toMatchObject({ projectId: 'p-events', sourceMeetingDate: '2026-11-25', source: 'live' })
+
+    // A project chosen on the card that is private (or not there) is General.
+    const secret = live.suggestions.find(s => s.task === 'Something secret')
+    await call('live-act', 'POST', { id: secret.id, decision: 'accept', edits: { projectId: 'p-secret' } })
+    expect([...store.items.values()].find(i => i.task === 'Something secret').projectId).toBeUndefined()
+
+    await call('live', 'DELETE')
+    expect(store.meetings.get(live.id)).toMatchObject({ date: '2026-11-25', status: 'sent' })
+  })
+
+  it('a meeting date in the future, or not a date, is today', async () => {
+    const { meetingDay } = await import('./_liveMeeting.js')
+    expect(meetingDay('2026-11-25', '2026-11-29')).toBe('2026-11-25')
+    expect(meetingDay('2026-12-25', '2026-11-29')).toBe('2026-11-29')
+    expect(meetingDay('next week', '2026-11-29')).toBe('2026-11-29')
+  })
+})

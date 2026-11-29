@@ -188,14 +188,14 @@ const isOurBlob = url => /^https:\/\/[a-z0-9-]+\.public\.blob\.vercel-storage\.c
 /** End of the meeting: read the whole recording, a pasted transcript, or what the stretches heard. */
 async function handleLiveFinal(req, res, session) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
-  const { audioUrl, transcript, title, retry } = req.body || {}
+  const { audioUrl, transcript, title, retry, date } = req.body || {}
   if (audioUrl && !isOurBlob(audioUrl)) return res.status(400).json({ error: 'That recording is not one of ours' })
   try {
     const live = retry
       ? await retryReview()
       : await startFinal({
         audioUrl: audioUrl || '', transcript: String(transcript || '').slice(0, 300000), title: String(title || '').slice(0, 120),
-        by: firstNameOf(session), byEmail: session?.email,
+        date: String(date || ''), by: firstNameOf(session), byEmail: session?.email,
         vocabulary: [...VOCABULARY, ...STAFF.map(x => x.firstName).filter(Boolean), ...STAFF.map(x => x.name)]
       })
     return res.status(200).json({ live: forScreen(live) })
@@ -231,15 +231,26 @@ async function handleLiveAct(req, res, session) {
 
     if (s.kind === 'new') {
       if (!taskText) { await releaseSuggestion(id); return res.status(400).json({ error: 'Say what the task is' }) }
+      // The project it goes on: the one chosen on the card, else the reader's —
+      // only one the meeting offered (never the private board: the meeting is
+      // the room's screen) and that is still there.
+      const wanted = String(edits.projectId !== undefined ? edits.projectId : (s.projectId || ''))
+      let projectId = ''
+      if (wanted && wanted !== GENERAL.id && (live.projects || []).some(p => p.id === wanted)) {
+        const board = await getProject(wanted).catch(() => null)
+        if (board && !board.archived) projectId = wanted
+      }
       const item = {
         id: `${live.id}-${id}`, task: taskText, assignee: assignee || 'Unassigned',
         priority: ['urgent', 'normal', 'low'].includes(s.priority) ? s.priority : 'normal',
         due_date: dueDate, notes: s.why || '', status: 'open', source: 'live',
         sourceMeetingId: live.id, sourceMeetingTitle: live.title, sourceMeetingDate: live.date,
-        addedByEmail: session?.email || null, createdAt: nowStamp()
+        addedByEmail: session?.email || null, createdAt: nowStamp(),
+        ...(projectId ? { projectId } : {})
       }
       await saveWorklistItem(item)
-      patch = { ...patch, itemId: item.id, task: item.task, assignee: item.assignee, due_date: item.due_date }
+      const projectName = projectId ? ((live.projects || []).find(p => p.id === projectId)?.name || s.project || '') : ''
+      patch = { ...patch, itemId: item.id, task: item.task, assignee: item.assignee, due_date: item.due_date, projectId, project: projectName }
     } else {
       const item = await getWorklistItem(s.taskId)
       const hidden = await hiddenProjectIdsFor(session?.email)

@@ -56,7 +56,20 @@ export async function readOpenTasks() {
   return openTaskBrief(items, hidden)
 }
 
-export async function startLive({ title, by, byEmail, agenda = [] }) {
+/** The projects a meeting's new tasks may go on — never private, never archived. */
+export async function readMeetingProjects() {
+  const projects = await getProjects().catch(() => [])
+  return (projects || []).filter(p => p && p.id && !p.private && !p.archived)
+    .slice(0, 80).map(p => ({ id: String(p.id), name: String(p.name || '').slice(0, 80) }))
+}
+
+/** A meeting's date: a real day, not in the future, else today. Pure. */
+export function meetingDay(date, today = hobartToday()) {
+  const d = String(date || '')
+  return /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d)) && d <= today ? d : today
+}
+
+export async function startLive({ title, by, byEmail, agenda = [], date = '' }) {
   const openTasks = await readOpenTasks().catch(() => [])
   return changeLive(live => {
     // A meeting still being read or reviewed is not overwritten by a new one.
@@ -65,7 +78,7 @@ export async function startLive({ title, by, byEmail, agenda = [] }) {
       id: `live-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       status: 'live',
       title: String(title || 'Team meeting').slice(0, 120),
-      date: hobartToday(),
+      date: meetingDay(date),
       startedAt: nowStamp(), startedBy: by, startedByEmail: byEmail,
       agenda: agenda.slice(0, 20).map(a => String(a).slice(0, 120)),
       lines: [], suggestions: [], openTasks, tasksAt: nowStamp(),
@@ -211,8 +224,9 @@ export function linesTranscript(live) {
   return (live?.lines || []).map(l => `${l.typed ? `${l.by} (typed)` : 'Room'}: ${l.text}`).join('\n')
 }
 
-async function runReview(live, transcript, { today = hobartToday(), ask = askClaude } = {}) {
-  const openTasks = await readOpenTasks().catch(() => live.openTasks || [])
+async function runReview(live, transcript, { ask = askClaude, minutes = false } = {}) {
+  const today = live.date || hobartToday()
+  const [openTasks, projects] = await Promise.all([readOpenTasks().catch(() => live.openTasks || []), readMeetingProjects()])
   const staffNames = STAFF.map(s => s.name)
   const answer = await ask({
     feature: 'meeting-review',
@@ -222,22 +236,22 @@ async function runReview(live, transcript, { today = hobartToday(), ask = askCla
       model: process.env.MEETING_REVIEW_MODEL || 'claude-opus-5-5',
       max_tokens: 16000,
       output_config: { effort: 'medium' },
-      messages: [{ role: 'user', content: reviewPrompt({ transcript, openTasks, staffNames, today, agenda: live.agenda || [], title: live.title }) }]
+      messages: [{ role: 'user', content: reviewPrompt({ transcript, openTasks, staffNames, today, agenda: live.agenda || [], title: live.title, projects, minutes }) }]
     }
   })
   const raw = readJsonObject((answer.content || []).find(b => b.type === 'text')?.text) || {}
-  return { openTasks, raw }
+  return { openTasks, raw, projects }
 }
 
 /** Puts the review on the meeting: the summary, and its items to accept. */
-async function finishReview(liveId, { transcript, source, openTasks, raw, error = '' }) {
+async function finishReview(liveId, { transcript, source, openTasks, raw, projects = [], error = '' }) {
   const staffNames = STAFF.map(s => s.name)
   return changeLive(l => {
     if (!l || l.id !== liveId) return null
     const at = nowStamp()
-    const added = cleanSuggestions(raw, { openTasks, staffNames, existing: l.suggestions || [], at, max: 60, phase: 'review' })
+    const added = cleanSuggestions(raw, { openTasks, staffNames, existing: l.suggestions || [], at, max: 60, phase: 'review', projects })
     return {
-      ...l, status: 'review', openTasks, tasksAt: at,
+      ...l, status: 'review', openTasks, tasksAt: at, projects,
       suggestions: [...(l.suggestions || []), ...added],
       final: { ...(l.final || {}), status: 'ready', source, transcript: String(transcript).slice(0, 200000), summary: String(raw?.summary || '').slice(0, 2000), readyAt: at, ...(error ? { error } : {}) }
     }
@@ -249,9 +263,9 @@ async function finishReview(liveId, { transcript, source, openTasks, raw, error 
  * from the uploaded recording, from a pasted transcript (which may start a
  * meeting of its own), or from what the live stretches heard.
  */
-export async function startFinal({ audioUrl = '', transcript = '', title = '', by = '', byEmail = '', vocabulary = [] }) {
+export async function startFinal({ audioUrl = '', transcript = '', title = '', date = '', by = '', byEmail = '', vocabulary = [] }) {
   let live = await getLive()
-  if (!live && transcript) live = await startLive({ title: title || 'Imported meeting', by, byEmail })
+  if (!live && transcript) live = await startLive({ title: title || 'Imported meeting', by, byEmail, date })
   if (!live) { const e = new Error('No meeting is live'); e.code = 'none'; throw e }
   if (live.final?.status === 'transcribing' || live.final?.status === 'reading') return live
 
@@ -268,8 +282,8 @@ export async function startFinal({ audioUrl = '', transcript = '', title = '', b
   if (!text.trim()) { const e = new Error('Nothing was recorded or typed in this meeting'); e.code = 'empty'; throw e }
   await changeLive(l => (l && l.id === live.id ? { ...l, status: 'finishing', final: { status: 'reading', source: transcript ? 'import' : 'live', at: nowStamp() } } : null))
   try {
-    const { openTasks, raw } = await runReview(live, text)
-    return finishReview(live.id, { transcript: text, source: transcript ? 'import' : 'live', openTasks, raw })
+    const { openTasks, raw, projects } = await runReview(live, text, { minutes: Boolean(transcript) })
+    return finishReview(live.id, { transcript: text, source: transcript ? 'import' : 'live', openTasks, raw, projects })
   } catch (err) {
     await changeLive(l => (l && l.id === live.id ? { ...l, status: 'live', final: { status: 'failed', error: err.message, at: nowStamp() } } : null))
     throw err
@@ -298,8 +312,8 @@ export async function advanceFinal({ removeAudio = async () => {} } = {}) {
     if (!transcript.trim()) { transcript = linesTranscript(live); error = error || 'The recording had no words in it — what the live stretches heard was used instead.' }
     await changeLive(l => (l && l.id === live.id ? { ...l, final: { ...l.final, status: 'reading' } } : null))
     try {
-      const { openTasks, raw } = await runReview(live, transcript)
-      await finishReview(live.id, { transcript, source: 'recording', openTasks, raw, error })
+      const { openTasks, raw, projects } = await runReview(live, transcript)
+      await finishReview(live.id, { transcript, source: 'recording', openTasks, raw, projects, error })
     } catch (err) {
       await changeLive(l => (l && l.id === live.id ? { ...l, final: { ...l.final, status: 'unread', transcript, error: err.message } } : null))
     }
@@ -313,6 +327,6 @@ export async function advanceFinal({ removeAudio = async () => {} } = {}) {
 export async function retryReview() {
   const live = await getLive()
   if (!live?.final?.transcript) { const e = new Error('There is no transcript to read'); e.code = 'none'; throw e }
-  const { openTasks, raw } = await runReview(live, live.final.transcript)
-  return finishReview(live.id, { transcript: live.final.transcript, source: live.final.source || 'recording', openTasks, raw })
+  const { openTasks, raw, projects } = await runReview(live, live.final.transcript, { minutes: live.final.source === 'import' })
+  return finishReview(live.id, { transcript: live.final.transcript, source: live.final.source || 'recording', openTasks, raw, projects })
 }

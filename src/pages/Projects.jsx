@@ -575,6 +575,7 @@ export default function Projects({ user, onBack }) {
         <div data-meeting-links style={{ background: colour.surface, border: `1px solid ${colour.line}`, borderRadius: radius.card, overflow: 'hidden', marginBottom: space.md }}>
           {[
             ['live', 'Live meeting', 'Record the room — tasks to accept as you talk', () => setShowLive(true), colour.dangerSoft, colour.danger, '●', { 'data-open-live-meeting': true }],
+            ['minutes', 'Import meeting minutes', 'Paste Jamie/Claude minutes — the action items update the projects', () => setShowLive('import'), colour.accentSoft, colour.accentDeep, '⇪', { 'data-open-import-minutes': true }],
             ['agenda', 'Next meeting agenda', 'Tap to build — date, who is coming, items from the projects', () => setShowAgenda(true), colour.accentSoft, colour.accentDeep, '≡', { 'data-open-agenda': true }],
             ['saved', 'Saved agendas', 'Every agenda Erin saved — open, Word or print', () => setShowSaved(true), colour.lineSoft, colour.navy, '▤', { 'data-open-saved-agendas': true }],
             ['report', 'Report since a meeting', 'Done and still outstanding — copy, Word or print', () => setShowReport(true), colour.lineSoft, colour.navy, '✓', { 'data-open-meeting-report': true }]
@@ -984,7 +985,7 @@ export default function Projects({ user, onBack }) {
         )}
       </div>
 
-      {showLive && <LiveMeeting user={user} onClose={() => { setShowLive(false); loadWorklist() }} onChanged={loadWorklist} />}
+      {showLive && <LiveMeeting user={user} startOn={showLive === 'import' ? 'import' : ''} onClose={() => { setShowLive(false); loadWorklist() }} onChanged={loadWorklist} />}
       {showAgenda && <Agenda user={user} today={today} onClose={() => setShowAgenda(false)} />}
       {showSaved && <SavedAgendas user={user} onClose={() => setShowSaved(false)} />}
       {showReport && <MeetingReport user={user} items={worklist} today={today} onClose={() => setShowReport(false)} />}
