@@ -69,10 +69,21 @@ describe('the week on a desktop', () => {
 
   it('lays the seven days out in columns', async () => {
     const { container } = await toWeek()
-    const grid = [...container.querySelectorAll('div')]
-      .find(el => el.style.gridTemplateColumns === 'repeat(7, minmax(0, 1fr))')
+    const grid = container.querySelector('[data-week-grid]')
     expect(grid).toBeTruthy()
     expect(grid.children.length).toBe(7)
+  })
+
+  it('halves an empty weekend and lines the team strip up with the columns (option B, 29 Nov 2026)', async () => {
+    const { container } = await toWeek()
+    const grid = container.querySelector('[data-week-grid]')
+    const team = container.querySelector('[data-week-team]')
+    expect(team).toBeTruthy()
+    expect(team.style.gridTemplateColumns).toBe(grid.style.gridTemplateColumns)
+    expect(grid.style.gridTemplateColumns.split(') ').length).toBe(7)
+    expect(grid.style.gridTemplateColumns.endsWith('minmax(0, 0.5fr)')).toBe(true)
+    // No team pills inside the columns any more.
+    expect(grid.querySelector('[data-team-faces]')).toBeNull()
   })
 
   it('lets a column shrink below its content', async () => {
@@ -150,9 +161,7 @@ describe('the week on a phone', () => {
 
   it('stays a list, because seven columns on a phone is nothing', async () => {
     const { container } = await toPhoneWeek()
-    const grid = [...container.querySelectorAll('div')]
-      .find(el => el.style.gridTemplateColumns === 'repeat(7, minmax(0, 1fr))')
-    expect(grid).toBeFalsy()
+    expect(container.querySelector('[data-week-grid]')).toBeFalsy()
   })
 })
 
@@ -240,8 +249,10 @@ describe('who is on the case', () => {
   // so the one view that shows a whole week at once was the one that could
   // not answer "who has got Thursday".
   it('names the rep on a week card', async () => {
-    await toWeek()
-    expect(screen.getByText('Aimee')).toBeInTheDocument()
+    const { container } = await toWeek()
+    // In the case column, not the team strip above it.
+    const grid = container.querySelector('[data-week-grid]')
+    expect([...grid.querySelectorAll('strong')].some(el => el.textContent === 'Aimee')).toBe(true)
   })
 
   it('labels it, so it is not read straight past', async () => {

@@ -2,7 +2,7 @@ import React, { useMemo } from 'react'
 import { useBackLayer } from '../../backButton.js'
 import { Overlay } from '../../design/Shell.jsx'
 import { colour, text, space, radius, statusTint } from '../../design/tokens.js'
-import { whosWhere } from '../../clinicalPlan/whosWhere.js'
+import { whosWhere, WHO_KINDS } from '../../clinicalPlan/whosWhere.js'
 import { weekdayName, parseDateStr } from '../../clinicalPlan/week.js'
 import WhosWhere from './WhosWhere.jsx'
 
@@ -68,6 +68,70 @@ export function TeamFaces({ date, days = [], away = [], entries = [], notes = 0,
         border: `1px dashed ${colour.inkFainter}`, borderRadius: radius.pill, padding: '1px 8px'
       }}>{rows.length ? 'Edit' : '+ Team'}</span>
     </button>
+  )
+}
+
+/**
+ * The whole team for the week, as one strip over the desktop's columns
+ * (option B of the week rework, Brent 29 Nov 2026: "This page is so busy and
+ * messy now"). A column per day, lined up with the case columns below it by
+ * the same `columns` template; a row per person with a status on any day of
+ * the week, in the same order every day so a person reads across. Each
+ * column is one button (`data-team-faces`) opening that day's Team sheet,
+ * so any day — empty ones too — can still be edited.
+ */
+export function WeekTeam({ days = [], away = [], entries = [], notesFor, columns, onClick }) {
+  const byDay = useMemo(() => days.map(day => ({
+    day, rows: whosWhere({ date: day.date, day, away, entries })
+  })), [days, away, entries])
+  // People with something to say on at least one day, in roster order.
+  const people = useMemo(() => {
+    const seen = new Set()
+    for (const { rows } of byDay) for (const r of rows) if (r.kind) seen.add(r.person.email)
+    return (byDay[0]?.rows || []).map(r => r.person).filter(p => seen.has(p.email))
+  }, [byDay])
+  const cell = { boxSizing: 'border-box', height: 22, borderRadius: 6, padding: '0 6px', display: 'flex', alignItems: 'center', gap: 4, minWidth: 0, ...text('micro'), letterSpacing: 0, whiteSpace: 'nowrap', overflow: 'hidden' }
+  return (
+    <div data-week-team style={{
+      display: 'grid', gridTemplateColumns: columns, gap: space.sm, alignItems: 'stretch',
+      background: colour.surface, border: `1px solid ${colour.line}`, borderRadius: radius.card,
+      padding: space.sm, marginBottom: space.sm
+    }}>
+      {byDay.map(({ day, rows }) => {
+        const shown = rows.filter(r => r.kind)
+        const notes = notesFor ? notesFor(day) : 0
+        const label = shown.map(r => `${r.person.firstName} ${r.where || r.short || r.kind}`).join(', ')
+        return (
+          <button key={day.date} type="button" data-team-faces={day.date} onClick={() => onClick?.(day.date)}
+            aria-label={`Team on ${shortDay(day.date)}${label ? `: ${label}` : ''}`} title={label || 'Add who is where'}
+            style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left' }}>
+            {people.map(person => {
+              const r = rows.find(x => x.person.email === person.email)
+              if (!r?.kind) {
+                return <span key={person.email} style={{ ...cell, color: colour.inkFainter }}>{person.firstName}</span>
+              }
+              const tint = statusTint[r.kind] || statusTint.office
+              const tag = r.kind === 'theatre' || r.kind === 'training' ? (r.where || r.short) : (WHO_KINDS[r.kind]?.label || r.short)
+              return (
+                <span key={person.email} data-team-face={person.firstName} data-status={r.kind}
+                  style={{ ...cell, background: tint.soft, color: tint.ink }}>
+                  <strong style={{ fontWeight: 700, flexShrink: 0 }}>{person.firstName}</strong>
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{tag}</span>
+                </span>
+              )
+            })}
+            {!shown.length && (
+              <span data-team-faces-edit style={{ ...cell, color: colour.accentDeep, border: `1px dashed ${colour.inkFainter}`, justifyContent: 'center' }}>+ Team</span>
+            )}
+            {notes > 0 && (
+              <span data-team-faces-notes style={{ ...cell, color: colour.warning, background: colour.warningSoft }}>
+                {notes} {notes === 1 ? 'note' : 'notes'}
+              </span>
+            )}
+          </button>
+        )
+      })}
+    </div>
   )
 }
 

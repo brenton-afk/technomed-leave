@@ -25,7 +25,7 @@ import { caseSummaryText, copyText } from '../clinicalPlan/caseSummary.js'
 import EditBooking, { prefetchBooking } from './cases/EditBooking.jsx'
 import NewBooking from './cases/NewBooking.jsx'
 import NewTask from './cases/NewTask.jsx'
-import TeamSheet, { TeamButton, TeamFaces } from './cases/TeamSheet.jsx'
+import TeamSheet, { TeamButton, TeamFaces, WeekTeam } from './cases/TeamSheet.jsx'
 import BookingChooser from './cases/BookingChooser.jsx'
 import { otherItemsWorthListing } from '../clinicalPlan/whosWhere.js'
 import ListOrder from './cases/ListOrder.jsx'
@@ -1177,7 +1177,10 @@ const WeekCase = React.memo(function WeekCase({ surgicalCase, date, onOpen, onSe
             aria-label={`Set where ${label} is on the list`}
             onClick={() => onSetPlace(surgicalCase)}
             style={{ ...weekAction(ink), color: place ? ink.ink : ink.faint, fontWeight: place ? 700 : 400 }}>
-            <ListOrderIcon size={14} />{place?.headline ? ` ${place.headline}` : ''}
+            {/* The icon only: the place is already written in the card above
+                it, and repeating it here wrapped onto three lines in a week
+                column (Brent, 29 Nov 2026). */}
+            <ListOrderIcon size={14} />
           </button>
         )}
         <CopyCase surgicalCase={surgicalCase} date={date} ink={ink} iconOnly style={weekAction(ink)} />
@@ -1203,24 +1206,42 @@ const WeekCase = React.memo(function WeekCase({ surgicalCase, date, onOpen, onSe
  * the single noisiest thing on the screen; and the reorder arrows themselves,
  * which belong in the day view where there is room to use them.
  */
-function WeekGrid({ plan, today, onOpen, onSetPlace, onPreferences, hasPreferences, onTaskDone, dueFor, onDueDone, leaderChip, onPickDay, teamFaces }) {
+/**
+ * The week's column widths, shared by the team strip and the case columns so
+ * the two line up. A weekend day with nothing booked is half width (option B,
+ * Brent 29 Nov 2026) — two empty full-width columns were most of the glass.
+ * minmax(0, …), not 1fr: without it a long operation name pushes its column
+ * wider and the week stops being a grid.
+ */
+export function weekColumns(days = []) {
+  return days.map(day => {
+    const weekend = [0, 6].includes(new Date(`${day.date}T00:00:00Z`).getUTCDay())
+    const booked = (day.casesByHospital || []).some(g => (g.cases || []).length)
+    return `minmax(0, ${weekend && !booked ? '0.5fr' : '1fr'})`
+  }).join(' ')
+}
+
+function WeekGrid({ plan, today, onOpen, onSetPlace, onPreferences, hasPreferences, onTaskDone, dueFor, onDueDone, leaderChip, onPickDay, teamStrip }) {
+  const columns = weekColumns(plan.days || [])
   return (
-    <div style={{
+    <>
+    {/* Who's where for the whole week, once, over the columns — not a row of
+        pills in every column (option B, Brent 29 Nov 2026). */}
+    {teamStrip && teamStrip(columns)}
+    <div data-week-grid style={{
       display: 'grid',
-      // minmax(0, 1fr), not 1fr: without it a long operation name pushes its
-      // column wider and the week stops being a grid.
-      gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
+      gridTemplateColumns: columns,
       gap: space.sm,
       alignItems: 'start'
     }}>
       {(plan.days || []).map(day => (
         <WeekColumn key={day.date} day={day} today={today} onOpen={onOpen}
           onSetPlace={onSetPlace} onPreferences={onPreferences} leaderChip={leaderChip} onPickDay={onPickDay}
-          teamFaces={teamFaces}
           hasPreferences={hasPreferences} onTaskDone={onTaskDone}
           due={dueFor(day.date)} onDueDone={onDueDone} />
       ))}
     </div>
+    </>
   )
 }
 
@@ -2065,6 +2086,12 @@ export default function CaseWeek({ user, promptBanner, spoken, onSpokenDone, onN
       notes={teamNotes(day.flags).length + otherItemsWorthListing([...(day.nonSurgeonItems || []), ...(day.otherRollup || [])]).length}
       onClick={d => setTeamOpen(d)} />
   ) : null
+  const teamStrip = columns => plan ? (
+    <WeekTeam days={plan.days || []} away={plan.away || []} entries={statusEntries}
+      columns={columns}
+      notesFor={day => teamNotes(day.flags).length + otherItemsWorthListing([...(day.nonSurgeonItems || []), ...(day.otherRollup || [])]).length}
+      onClick={d => setTeamOpen(d)} />
+  ) : null
   const teamDate = typeof teamOpen === 'string' ? teamOpen : activeDay
   const teamDay = (plan?.days || []).find(d => d.date === teamDate)
 
@@ -2314,7 +2341,7 @@ export default function CaseWeek({ user, promptBanner, spoken, onSpokenDone, onN
             plan={plan}
             today={today}
             leaderChip={leaderChip}
-            teamFaces={teamFaces}
+            teamStrip={teamStrip}
             onPickDay={pickDay}
             onOpen={setEditing}
             onSetPlace={setPlacing}

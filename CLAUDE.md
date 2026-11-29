@@ -618,6 +618,17 @@ specific day"): a day with nobody on it still draws the pill row with **+ Team**
 (`data-team-faces-edit`; **Edit** when there are faces), so any day's Team sheet
 — its strip, + Add and Plan days — opens from the week. Clinical
 alerts, kit tasks and kit jobs stay on the week.
+**The desktop week, option B** (Brent, 29 Nov 2026: "This page is so busy and
+messy now"; picked from `claude.ai/artifact/4XvHfwQhRyjrVCvQVfQrdt`): who's
+where is said **once, over the columns** — `WeekTeam` in `cases/TeamSheet.jsx`
+(`data-week-team`): a column per day, a row per person with a status on any
+day that week (same order every day), "Ben Leave" / "Aimee Melbourne" tinted
+cells, "N notes", "+ Team" on an empty day; each column is a
+`data-team-faces` button opening that day's Team sheet. The case columns no
+longer carry the face pills (the phone's week list still does). Both share
+`weekColumns(days)` in `CaseWeek.jsx` (`data-week-grid`): an empty weekend day
+is half width. The week card's list-order button is the icon only — the place
+is already on the card.
 Also on today lists only what who's where does not already say —
 `otherItemsWorthListing` drops notes about a person, leave, and the daily List
 Order call.
