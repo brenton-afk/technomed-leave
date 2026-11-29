@@ -75,25 +75,27 @@ function isWeekend(index) { return index % 7 >= 5 }
  * Over: bank the extra as TOIL, or keep it as paid hours. Under: take TOIL to
  * make it up (up to the balance), or leave it short.
  */
-function FortnightQuestion({ balance, choice, available, canOvertime, toilKinds = [], onBank, onPaid, onOvertime, onTake, onShort }) {
+function FortnightQuestion({ balance, choice, available, canOvertime, toilKinds = [], onBank, onOvertime, onTake, onShort }) {
   const btn = on => ({ flex: 1, padding: '11px 8px', borderRadius: 10, fontSize: 14, fontWeight: 700, cursor: 'pointer', border: `1px solid ${on ? TEAL : BORDER}`, background: on ? TEAL : 'white', color: on ? 'white' : NAVY })
   if (balance.kind === 'over') {
     return (
       <div data-fortnight-question="over" style={{ background: 'white', border: `1px solid ${BORDER}`, borderRadius: 12, padding: 14, marginBottom: 12 }}>
         <div style={{ fontSize: 14, fontWeight: 700, color: NAVY, marginBottom: 4 }}>You're {balance.hours}h over your {balance.limit}h fortnight</div>
-        <div style={{ fontSize: 12.5, color: MUTED, marginBottom: 10, lineHeight: 1.45 }}>Bank the extra as TOIL to take later, keep it as paid hours{canOvertime ? ', or claim it as overtime at double time' : ''}?</div>
+        {/* Brent, 29 Nov 2026: "bank the hours as TOIL and this is the default
+            option. Otherwise they must request approval for overtime from
+            Erin". There is no "keep as paid hours". */}
+        <div style={{ fontSize: 12.5, color: MUTED, marginBottom: 10, lineHeight: 1.45 }}>The extra is banked as TOIL{canOvertime ? ' unless you ask Erin to approve it as overtime instead' : ''}.</div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {toilKinds.length > 1
-            ? toilKinds.map(k => (
-              <button key={k.key} type="button" data-bank-toil={k.key} onClick={() => onBank(k.key)} style={btn(choice === `bank:${k.key}`)}>Bank {balance.hours}h as {k.short} TOIL</button>
+            ? toilKinds.map((k, i) => (
+              <button key={k.key} type="button" data-bank-toil={k.key} onClick={() => onBank(k.key)} style={btn(choice === `bank:${k.key}` || (!choice && i === 0))}>Bank {balance.hours}h as {k.short} TOIL</button>
             ))
-            : <button type="button" data-bank-toil onClick={() => onBank(null)} style={btn(choice === 'bank')}>Bank {balance.hours}h as TOIL</button>}
-          <button type="button" data-keep-paid onClick={onPaid} style={btn(choice === 'paid')}>Keep as paid hours</button>
-          {canOvertime && <button type="button" data-claim-overtime onClick={onOvertime} style={{ ...btn(choice === 'overtime'), flexBasis: '100%' }}>Claim {balance.hours}h overtime (double time)</button>}
+            : <button type="button" data-bank-toil onClick={() => onBank(null)} style={btn(!choice || choice === 'bank')}>Bank {balance.hours}h as TOIL</button>}
+          {canOvertime && <button type="button" data-claim-overtime onClick={onOvertime} style={{ ...btn(choice === 'overtime'), flexBasis: '100%' }}>Ask Erin to approve {balance.hours}h overtime</button>}
         </div>
         {choice === 'overtime' && (
           <div data-overtime-note style={{ fontSize: 12.5, color: MUTED, marginTop: 8, lineHeight: 1.45 }}>
-            Erin approves overtime. If she doesn't, she can bank these hours as TOIL instead.
+            Sent to Erin as an overtime request (double time). She approves it when she approves your timesheet; if she doesn't, the hours are banked as TOIL.
           </div>
         )}
       </div>
@@ -626,7 +628,6 @@ export default function Timesheets({ user, onBack, actAs = null }) {
   const balance = useMemo(() => takesToil
     ? fortnightBalance({ entries, categories, contract: contractFor(user?.email), leaveHours: Number(periodLeave.total || 0), toilTaken: toilTakenTotal })
     : { kind: 'none', hours: 0 }, [takesToil, entries, categories, user?.email, periodLeave, toilTakenTotal])
-  const keepPaid = balance.kind === 'over' && fortnightChoice === 'paid'
   const claimOvertime = balance.kind === 'over' && fortnightChoice === 'overtime'
   const canOvertime = !!overtimeKeyOf(categories)
   // Toni banks TOIL in admin or science, as she chooses (14 Nov 2026).
@@ -637,12 +638,13 @@ export default function Timesheets({ user, onBack, actAs = null }) {
   const overtime = useMemo(() => claimOvertime
     ? overtimeOverflow({ entries, categories, days, contract: contractFor(user?.email), leaveHours: Number(periodLeave.total || 0) + toilTakenTotal })
     : null, [claimOvertime, entries, categories, days, user?.email, periodLeave, toilTakenTotal])
-  const needsAnswer = (balance.kind === 'over' || balance.kind === 'under') && !fortnightChoice
+  // Over: banked as TOIL unless overtime is asked for — no answer needed.
+  const needsAnswer = balance.kind === 'under' && !fortnightChoice
   const banked = useMemo(() => toilInto
     ? toilOverflow({ entries, categories, days, contract: contractFor(user?.email), leaveHours: Number(periodLeave.total || 0) + toilTakenTotal, into: toilInto })
     : overflow, [toilInto, overflow, entries, categories, days, user?.email, periodLeave, toilTakenTotal])
-  // Until they answer, the review shows the hours as entered.
-  const filed = (keepPaid || (balance.kind === 'over' && !fortnightChoice)) ? entries : overtime ? overtime.entries : banked.entries
+  // Banked as TOIL by default; overtime only when asked for.
+  const filed = overtime ? overtime.entries : banked.entries
   const filedTotals = useMemo(() => computeTotals(filed, categories, days), [filed, categories, days])
 
   async function saveDraft() {
@@ -666,7 +668,7 @@ export default function Timesheets({ user, onBack, actAs = null }) {
       const res = await fetch('/api/timesheet/agent?action=submit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders },
-        body: JSON.stringify({ as: actAs || undefined, dryRun: dryRun || undefined, periodStart: period.start, entries: takesToil && toilTakenTotal ? { ...filed, [TOIL_TAKEN]: toilTaken } : filed, bankToil: !keepPaid && !claimOvertime, overflowAs: claimOvertime ? 'overtime' : keepPaid ? 'paid' : 'toil', toilInto: toilInto || undefined })
+        body: JSON.stringify({ as: actAs || undefined, dryRun: dryRun || undefined, periodStart: period.start, entries: takesToil && toilTakenTotal ? { ...filed, [TOIL_TAKEN]: toilTaken } : filed, bankToil: !claimOvertime, overflowAs: claimOvertime ? 'overtime' : 'toil', toilInto: toilInto || undefined })
       })
       const data = await res.json()
       if (data.error) throw new Error(data.error)
@@ -743,7 +745,7 @@ export default function Timesheets({ user, onBack, actAs = null }) {
           ))}
           {/* Said only once they have chosen to bank it — before then, or for
               overtime or paid hours, it would be wrong. */}
-          {banked.moved.length > 0 && String(fortnightChoice || '').startsWith('bank') && (
+          {banked.moved.length > 0 && !claimOvertime && (
             <div style={{ fontSize: 12.5, color: MUTED, padding: '8px 0' }}>
               Includes {banked.excess}h banked as TOIL.
             </div>
@@ -782,7 +784,6 @@ export default function Timesheets({ user, onBack, actAs = null }) {
             available={toilRoom?.available != null ? round2(Math.max(0, toilRoom.available - toilTakenTotal)) : null}
             toilKinds={toilKinds}
             onBank={key => setFortnightChoice(key ? `bank:${key}` : 'bank')}
-            onPaid={() => setFortnightChoice('paid')}
             canOvertime={canOvertime}
             onOvertime={() => setFortnightChoice('overtime')}
             onShort={() => setFortnightChoice('short')}

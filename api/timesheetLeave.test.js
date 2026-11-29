@@ -258,6 +258,15 @@ describe('"Try it as…" (Brent, 15 Nov 2026)', () => {
     expect(xeroCalls.timesheets).toHaveLength(0)
     expect(store.timesheets.size).toBe(0)
   })
+  it('over the fortnight is banked as TOIL even when an old screen asks to keep it paid (29 Nov 2026)', async () => {
+    who = { email: 'brenton@technomed.com.au', name: 'Brenton Lovering' }
+    const base = fortnight()
+    const first = DAYS.find(d => base.entries.ordinary[d])
+    const entries = { ordinary: { ...base.entries.ordinary, [first]: 11.6 } } // 80h
+    const res = await call('submit', 'POST', { periodStart: base.periodStart, entries, as: 'ben@technomed.com.au', dryRun: true, bankToil: false, overflowAs: 'paid' })
+    expect(res.statusCode).toBe(200)
+    expect(res.payload.toilBanked).toBe(4)
+  })
   it('files it for real for them, saying who did', async () => {
     who = { email: 'brenton@technomed.com.au', name: 'Brenton Lovering' }
     const res = await call('submit', 'POST', { ...fortnight(), as: 'ben@technomed.com.au' })

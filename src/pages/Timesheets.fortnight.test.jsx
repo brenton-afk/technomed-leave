@@ -2,8 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import Timesheets from './Timesheets.jsx'
 
-// Brent, 14 Nov 2026: on submit the portal asks — over: bank as TOIL or keep
-// paid; under: take TOIL or leave it short. Submit waits for the answer.
+// Brent, 14 Nov 2026, revised 29 Nov: over the fortnight is banked as TOIL by
+// default, or sent to Erin as an overtime request; under: take TOIL or leave it
+// short, and Submit waits for that answer.
 const USER = { name: 'Test Rep', email: 'ben@technomed.com.au', token: 'tok', staff: { hasTimesheets: true } }
 const CATEGORIES = [
   { key: 'ordinary', kind: 'ordinary', label: 'Ordinary Hours', unit: 'hours', colour: 'navy', earningsRateID: 'r1' },
@@ -36,18 +37,18 @@ const toReview = async () => {
 }
 
 describe('over or under the fortnight', () => {
-  it('over: asks, and "Keep as paid hours" sends bankToil false', async () => {
+  it('over: banked as TOIL by default, no answer needed, and no paid-hours choice', async () => {
     draft = { ordinary: Object.fromEntries(days.slice(0, 10).map(d => [d, 8])) } // 80h
     await toReview()
     await waitFor(() => expect(document.querySelector('[data-fortnight-question="over"]')).not.toBeNull())
+    expect(document.querySelector('[data-keep-paid]')).toBeNull()
     const submit = screen.getByText('Confirm and submit')
-    expect(submit.disabled).toBe(true)
-    fireEvent.click(document.querySelector('[data-keep-paid]'))
     expect(submit.disabled).toBe(false)
     fireEvent.click(submit)
     await waitFor(() => expect(posted).toHaveLength(1))
-    expect(posted[0].bankToil).toBe(false)
-    expect(posted[0].entries.toil_accrued).toBeUndefined()
+    expect(posted[0].overflowAs).toBe('toil')
+    const banked = Object.values(posted[0].entries.toil_accrued || {}).reduce((a, b) => a + b, 0)
+    expect(banked).toBe(4)
   })
 
   it('under: "Take TOIL" adds TOIL taken to cover the gap', async () => {

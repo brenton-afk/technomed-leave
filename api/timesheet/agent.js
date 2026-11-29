@@ -342,9 +342,11 @@ async function handleSubmit(req, res, session) {
   }
   const overflow = asOvertime
     ? { entries: claim.entries, excess: 0, moved: [], limit: claim.limit }
-    : req.body?.bankToil === false
-      ? { entries: entered, excess: 0, moved: [], limit: null }
-      : toilOverflow({ entries: entered, categories, days: period.days, contract: contractFor(staff.email), leaveHours,
+    // Over the fortnight is banked as TOIL unless overtime is asked for (Brent,
+    // 29 Nov 2026: TOIL "is the default option. Otherwise they must request
+    // approval for overtime from Erin") — no "keep as paid hours" any more, so
+    // `bankToil: false` from an older screen banks it too.
+    : toilOverflow({ entries: entered, categories, days: period.days, contract: contractFor(staff.email), leaveHours,
         // Toni chooses admin or science TOIL (14 Nov 2026) — only a TOIL item she has.
         into: categories.some(c => c.kind === 'toil' && c.key === req.body?.toilInto) ? req.body.toilInto : null })
   const entries = overflow.entries

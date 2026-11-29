@@ -3776,6 +3776,16 @@ puts it on the days furthest short of the usual day, earliest first) or
 "Leave it short". Submit waits for an answer. To Xero: banked TOIL is the
 TOIL Accrued line on the timesheet; TOIL taken goes as TOIL leave
 applications on approval (`sendToilTaken`).
+**TOIL is the default; the alternative is asking Erin for overtime** (Brent,
+29 Nov 2026: "The staff member needs the option to bank the hours as TOIL and
+this is the default option. Otherwise they must request approval for overtime
+from Erin which she will then approve at the time of entering time sheets").
+Over the fortnight, **Bank Xh as TOIL** shows chosen from the start (Toni's
+first TOIL kind, admin) and Submit needs no answer; the only other button is
+**Ask Erin to approve Xh overtime** (where the person has double time). **Keep
+as paid hours is gone** — the server banks the excess even when an older screen
+sends `bankToil: false` (`timesheetLeave.test.js`). Under the fortnight is
+unchanged: Take TOIL or Leave it short, and Submit waits for that answer.
 **Or overtime at double time, approved by Erin** (Brent, 14 Nov 2026): over
 the fortnight, a third button "Claim Xh overtime (double time)" (only where
 the person has the `overtime_double` pay item) — `overtimeOverflow` moves the
