@@ -419,7 +419,12 @@ export async function getTimesheet(status, email, periodStart) {
 }
 
 export async function getAllTimesheets(limit = 100) {
-  const keys = await redis('lrange', 'timesheet:index', '0', String(limit - 1)) || []
+  // saveTimesheet's lrem + lpush are two calls, so two saves of one record
+  // at once (an approval and the pay-run cron, 29 Nov 2026) can both lpush —
+  // every approved timesheet then showed twice, and its call-ins twice in
+  // the pay-run checklist. One key, one record.
+  const listed = await redis('lrange', 'timesheet:index', '0', String(limit - 1)) || []
+  const keys = [...new Set(listed)]
   const records = await Promise.all(keys.map(async k => {
     const data = await redis('get', k)
     return data ? JSON.parse(data) : null

@@ -267,9 +267,27 @@ export async function leaveBalances(token, tenantId, employeeId) {
   }
 }
 
+// Payroll AU 1.0 has no /LeaveTypes endpoint — it answers 404 (29 Nov 2026:
+// Mat's TOIL taken "Xero /LeaveTypes failed (404)"; every lookup had been
+// falling back to FALLBACK_LEAVE_TYPE_IDS, which holds no TOIL). Leave types
+// come back from /PayItems beside the earnings rates. /LeaveTypes is tried
+// only if /PayItems carries none.
+export function leaveTypesFromPayItems(payload) {
+  const items = payload?.PayItems ?? payload
+  const types = items?.LeaveTypes ?? items?.leaveTypes
+  return Array.isArray(types) ? types : null
+}
+
 export async function listLeaveTypes(token, tenantId) {
-  const data = await xeroGet('/LeaveTypes', token, tenantId)
-  return data.LeaveTypes || []
+  let firstError = null
+  try {
+    const types = leaveTypesFromPayItems(await xeroGet('/PayItems', token, tenantId))
+    if (types) return types
+  } catch (err) { firstError = err }
+  try {
+    const data = await xeroGet('/LeaveTypes', token, tenantId)
+    return data.LeaveTypes || []
+  } catch (err) { throw firstError || err }
 }
 
 // Resolves an internal leave type to a Xero LeaveTypeID by matching on name,

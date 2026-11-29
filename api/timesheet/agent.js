@@ -407,7 +407,11 @@ async function handleSubmit(req, res, session) {
       ...(roster.warning ? [roster.warning] : []),
       ...(xero.skipped ? [xero.existingDraft
         ? `Xero already has a ${String(xero.existingDraft.status || 'draft').toLowerCase()} timesheet for ${staff.name} this fortnight — delete it in Xero so the salary is paid as normal`
-        : 'Salaried — nothing on top of the salary this fortnight, so no Xero timesheet was needed'] : []),
+        : (xero.refusedRateIds || []).length
+          // Mat, 29 Nov 2026: his only line was a call-in, which Xero's API
+          // refuses — it goes on the payslip, not "nothing on top".
+          ? 'Salaried — the only extras this fortnight are pay items Xero will not take on a timesheet, so they go on the draft payslip at approval instead'
+          : 'Salaried — nothing on top of the salary this fortnight, so no Xero timesheet was needed'] : []),
       // Kept on the record, not sent: Xero takes these only in the pay run.
       // Pay items Xero refuses on a timesheet go onto the payslip at approval
       // (addEarningsToPayslip) — no note to add them by hand (29 Nov 2026).
@@ -1218,7 +1222,14 @@ async function handleDecide(req, res) {
   // A pay item refused at submit and taken now (a pay template put right
   // since) is said, so the submit's "add it in the pay run" is not followed.
   approvedRecord.warnings = shownWarnings(approvedRecord)
-  const takenNow = refusedAtSubmit.filter(id => !(xeroResult.refusedRateIds || []).includes(id))
+  // Compared by pay item, not rate id: "Call in" was replaced by a new rate
+  // between Aimee's submit and approval (29 Nov 2026), so the old id was
+  // "not refused now" although the new one was — and the note told Brent the
+  // call-in was on the timesheet when it had gone to the payslip.
+  const keyOfRate = id => categories.find(c => c.earningsRateID === id)?.key || (record.categories || []).find(c => c.earningsRateID === id)?.key || id
+  const refusedNow = new Set((xeroResult.refusedRateIds || []).map(keyOfRate))
+  if (xeroResult.skipped) for (const id of refusedAtSubmit) refusedNow.add(keyOfRate(id))
+  const takenNow = refusedAtSubmit.filter(id => !refusedNow.has(keyOfRate(id)))
   if (takenNow.length) {
     const names = takenNow.map(id => categories.find(c => c.earningsRateID === id)?.xeroName || (record.categories || []).find(c => c.earningsRateID === id)?.label || 'A pay item')
     approvedRecord.warnings = [...(approvedRecord.warnings || []),

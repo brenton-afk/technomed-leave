@@ -1,5 +1,5 @@
 // ─── Xero timesheet submission ────────────────────────────────────────────────
-import { getXeroToken, findEmployee } from './_xeroClient.js'
+import { getXeroToken, findEmployee, leaveTypesFromPayItems } from './_xeroClient.js'
 import { xeroDate, FORTNIGHT_DAYS } from './_fortnight.js'
 import { readXero } from './_xeroResponse.js'
 import { redis } from './_redis.js'
@@ -433,8 +433,9 @@ export function accrualLinesFor(existing, wanted) {
 
 /** Current TOIL leave type ids by name. */
 async function toilTypeIds() {
-  const data = await xeroCall('GET', '/LeaveTypes')
-  const types = (data.LeaveTypes || []).filter(t => (t.CurrentRecord ?? true) !== false)
+  // From /PayItems — payroll 1.0 has no /LeaveTypes (404, 29 Nov 2026).
+  const data = await xeroCall('GET', '/PayItems')
+  const types = (leaveTypesFromPayItems(data) || []).filter(t => (t.CurrentRecord ?? true) !== false)
   return name => types.find(t => plainType(t.Name) === plainType(name))?.LeaveTypeID || null
 }
 

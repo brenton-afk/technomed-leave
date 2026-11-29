@@ -3790,6 +3790,20 @@ Mat's and April's templates in its place. The portal finds it by name, so
 nothing in code names either ID; approval reads the pay items fresh, and its
 update replaces every line, so a hand-typed old-rate line on a draft goes. The
 payslip route stays as the backstop.
+**Later on 29 Nov 2026 (Claude in Chrome, Brent: "fix it all")** — the Xero
+log showed the template is *not* what decides a line: Ben's 55h "On Call
+Hourly Rate" was taken with it off his template, and Aimee's new "Call in"
+(`0fc0c5e4-…`) was still refused with it on hers (same type, Tasks, as on-call;
+only the unit differs). So `comparePerson` now requires only ordinary hours on
+a template, and a fixed-amount allowance on one (Aimee's Motor Vehicle
+Allowance) is not a problem. Call-ins still reach pay through the payslip
+route. Also fixed: `getAllTimesheets` de-duplicates `timesheet:index` (a race
+in `saveTimesheet`'s lrem+lpush had every approved record, and its payslip
+extras, listed twice); leave types are read from **`/PayItems`** — payroll
+1.0 has no `/LeaveTypes` (404), which had left TOIL with no id (Mat's TOIL
+taken); the approval note compares refused items by pay item, not rate id
+(the swapped Call in made Aimee's say "accepted" when it went to the payslip);
+and a salaried record whose only extras were refused says so.
 **The portal makes the draft pay run** (Brent, 29 Nov 2026: "Staff submit,
 Erin approves, Draft pay run written and submitted from timesheet upload,
 Brent approves draft pay run and executes pays"; due Monday 12pm, paid

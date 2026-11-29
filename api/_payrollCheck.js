@@ -50,10 +50,12 @@ export function comparePerson({ person, rates, templateIds }) {
   // Since 15 Nov 2026 only ordinary hours belong on the template; the rest
   // come in on the timesheet.
   if (templateIds) {
-    // Call-ins and on-call too (Brent, 29 Nov 2026): Xero refuses a timesheet
-    // line whose earnings rate is not on the person's template ("Earnings
-    // Rate "Call in" does not exist or is not valid for timesheets").
-    for (const key of wanted.filter(k => onTemplate(k, person.email))) {
+    // Only ordinary hours must be there. Call-ins and on-call MAY sit on the
+    // template (no units) but need not: the Xero log of 29 Nov 2026 shows
+    // Ben's 55h "On Call Hourly Rate" taken on his timesheet with it off his
+    // template, and Aimee's "Call in" refused with it on hers — the template
+    // was never what decided it, so its absence is not a problem.
+    for (const key of wanted.filter(k => /^ordinary/.test(k))) {
       if (!templateKeys.has(key) && rates.some(r => classify(nameOf(r))?.key === key)) {
         problems.push(`${PAY_ITEMS[key]} is not on their Xero pay template — it should be (Xero only takes a timesheet line for a pay item on the template).`)
       }
@@ -61,6 +63,10 @@ export function comparePerson({ person, rates, templateIds }) {
   }
   for (const [key, name] of templateKeys) {
     if (key.startsWith('other:')) {
+      // A fixed-amount allowance on the template (Aimee's Motor Vehicle
+      // Allowance) is Xero's to pay every pay run — nothing for the portal.
+      const r = template.find(t => nameOf(t) === name)
+      if (r && /^FIXEDAMOUNT$/i.test(String(r.RateType || r.rateType || '')) && /ALLOWANCE/i.test(String(r.EarningsType || r.earningsType || ''))) continue
       if (!enterableOnATimesheet({ Name: name })) {
         problems.push(`"${name}" is on their pay template — it belongs only in the monthly commission pay run; remove it from the template.`)
       } else problems.push(`"${name}" is on their Xero template; the portal does not know what it is.`)
@@ -72,8 +78,9 @@ export function comparePerson({ person, rates, templateIds }) {
     }
     problems.push(`"${name}" is on their pay template — remove it. The timesheet brings it into the pay run; on the template it adds a second line every pay run${key === 'on_call' ? ' (and a fixed number of hours there is paid whether or not they were on call)' : ''}.`)
   }
+  const fixedOnTemplate = new Set(template.filter(r => /^FIXEDAMOUNT$/i.test(String(r.RateType || r.rateType || '')) && /ALLOWANCE/i.test(String(r.EarningsType || r.earningsType || ''))).map(nameOf))
   for (const c of offered) {
-    if (c.timesheetOk === false) problems.push(`"${c.xeroName}" cannot go on a Xero timesheet (fixed amount, archived or lump sum) — it has to be added in the pay run.`)
+    if (c.timesheetOk === false && !fixedOnTemplate.has(c.xeroName)) problems.push(`"${c.xeroName}" cannot go on a Xero timesheet (fixed amount, archived or lump sum) — it has to be added in the pay run.`)
     if (c.key === 'call_in' && c.paidByTheHour) problems.push(`"${c.xeroName}" is paid by the hour in Xero — one call-in would pay one hour, not $250.`)
     if (c.key === 'on_call' && c.typeOfUnits && !c.paidByTheHour) problems.push(`"${c.xeroName}" is not paid by the hour in Xero, but on-call is sent in hours.`)
   }

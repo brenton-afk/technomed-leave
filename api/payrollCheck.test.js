@@ -17,10 +17,15 @@ describe('payroll check (read-only, 14 Nov 2026; tidy templates 15 Nov)', () => 
     expect(out.willSee).toEqual(expect.arrayContaining(['Ordinary Hours', 'Call-in', 'On-call (roster)']))
     expect(out.contract).toMatchObject({ fortnightHours: 76, paidOnCall: true, paidCallIns: true })
   })
-  it('wants call-ins and on-call on the template of those paid them — Xero refuses the line otherwise', () => {
+  it('does not require call-ins or on-call on the template — Xero took Ben\'s on-call without it (29 Nov 2026)', () => {
     const out = comparePerson({ person: ben, rates: RATES, templateIds: ['ord'] }).problems.join('\n')
-    expect(out).toMatch(/Call-in is not on their Xero pay template — it should be/)
-    expect(out).toMatch(/On-call.* is not on their Xero pay template — it should be/)
+    expect(out).not.toMatch(/Call-in is not on their Xero pay template/)
+    expect(out).not.toMatch(/On-call.* is not on their Xero pay template/)
+  })
+  it('leaves a fixed-amount allowance on the template alone (Aimee\'s Motor Vehicle Allowance)', () => {
+    const rates = [...RATES, rate('mva', 'Motor Vehicle Allowance', { RateType: 'FIXEDAMOUNT', EarningsType: 'ALLOWANCE', TypeOfUnits: undefined })]
+    const out = comparePerson({ person: ben, rates, templateIds: ['ord', 'mva'] }).problems.join('\n')
+    expect(out).not.toMatch(/Motor Vehicle Allowance/)
   })
   it('never for someone not paid them', () => {
     const brent = STAFF.find(s => s.firstName === 'Brent')
