@@ -628,7 +628,13 @@ cells, "N notes", "+ Team" on an empty day; each column is a
 longer carry the face pills (the phone's week list still does). Both share
 `weekColumns(days)` in `CaseWeek.jsx` (`data-week-grid`): an empty weekend day
 is half width. The week card's list-order button is the icon only — the place
-is already on the card.
+is already on the card. **Checked in a real render** (Brent, same day: "it
+doesn't look as good as your preview"): names once down the strip's left
+column (`TEAM_LABEL_WIDTH`), cells say only where ("RHH", "Office"), "—" for
+nobody and "+ Team" in an empty day's first cell; the case grid sits in a flex
+row behind a gutter of the same width so every column lines up under its day,
+and **+ Booking** is a stacked tile in that gutter (`AddBooking stacked`,
+`data-add-booking-gutter`) instead of a row of its own.
 Also on today lists only what who's where does not already say —
 `otherItemsWorthListing` drops notes about a person, leave, and the daily List
 Order call.

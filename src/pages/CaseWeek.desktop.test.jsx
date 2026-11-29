@@ -79,7 +79,10 @@ describe('the week on a desktop', () => {
     const grid = container.querySelector('[data-week-grid]')
     const team = container.querySelector('[data-week-team]')
     expect(team).toBeTruthy()
-    expect(team.style.gridTemplateColumns).toBe(grid.style.gridTemplateColumns)
+    // The strip has the names column first, then the same day columns.
+    expect(team.style.gridTemplateColumns).toBe(`64px ${grid.style.gridTemplateColumns}`)
+    // + Booking sits in the gutter under the names, not on a row of its own.
+    expect(container.querySelector('[data-add-booking-gutter]')).toBeTruthy()
     expect(grid.style.gridTemplateColumns.split(') ').length).toBe(7)
     expect(grid.style.gridTemplateColumns.endsWith('minmax(0, 0.5fr)')).toBe(true)
     // No team pills inside the columns any more.

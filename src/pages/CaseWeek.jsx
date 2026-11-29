@@ -25,7 +25,7 @@ import { caseSummaryText, copyText } from '../clinicalPlan/caseSummary.js'
 import EditBooking, { prefetchBooking } from './cases/EditBooking.jsx'
 import NewBooking from './cases/NewBooking.jsx'
 import NewTask from './cases/NewTask.jsx'
-import TeamSheet, { TeamButton, TeamFaces, WeekTeam } from './cases/TeamSheet.jsx'
+import TeamSheet, { TeamButton, TeamFaces, WeekTeam, TEAM_LABEL_WIDTH } from './cases/TeamSheet.jsx'
 import BookingChooser from './cases/BookingChooser.jsx'
 import { otherItemsWorthListing } from '../clinicalPlan/whosWhere.js'
 import ListOrder from './cases/ListOrder.jsx'
@@ -923,8 +923,24 @@ function ItemRow({ item }) {
  * reader and for the test that holds it to that.
  */
 /** + Booking: on the day's line in day view, above the week otherwise. */
-function AddBooking({ day, onAdd, inline = false }) {
+function AddBooking({ day, onAdd, inline = false, stacked = false }) {
   const when = day ? `${weekdayName(day)} ${dayNum(day)} ${monthOf(day)}` : ''
+  // In the desktop week's left gutter, under the team names (option B,
+  // 29 Nov 2026): a narrow tile, "+" over "Booking".
+  if (stacked) {
+    return (
+      <button type="button" data-add-booking-gutter onClick={() => onAdd(day)} aria-label={when ? `Add a booking to ${when}` : 'Add a booking'}
+        style={{
+          width: '100%', minHeight: 64, borderRadius: radius.control, cursor: 'pointer',
+          border: `1px solid ${colour.accent}`, background: colour.accentSoft, color: colour.accentDeep,
+          display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2,
+          ...text('caption'), fontWeight: 700, padding: 0
+        }}>
+        <span aria-hidden="true" style={{ ...text('title'), lineHeight: 1 }}>+</span>
+        Booking
+      </button>
+    )
+  }
   return (
     <button type="button" onClick={() => onAdd(day)} aria-label={when ? `Add a booking to ${when}` : 'Add a booking'}
       style={{
@@ -1221,14 +1237,22 @@ export function weekColumns(days = []) {
   }).join(' ')
 }
 
-function WeekGrid({ plan, today, onOpen, onSetPlace, onPreferences, hasPreferences, onTaskDone, dueFor, onDueDone, leaderChip, onPickDay, teamStrip }) {
+function WeekGrid({ plan, today, onOpen, onSetPlace, onPreferences, hasPreferences, onTaskDone, dueFor, onDueDone, leaderChip, onPickDay, teamStrip, gutter }) {
   const columns = weekColumns(plan.days || [])
   return (
     <>
     {/* Who's where for the whole week, once, over the columns — not a row of
         pills in every column (option B, Brent 29 Nov 2026). */}
     {teamStrip && teamStrip(columns)}
+    {/* A left gutter as wide as the team strip's names column and padding,
+        so each case column sits under its day in the strip; + Booking lives
+        in it. */}
+    <div style={{ display: 'flex', alignItems: 'flex-start', gap: space.sm, paddingRight: teamStrip ? space.sm + 1 : 0 }}>
+    {teamStrip && (
+      <div style={{ width: 1 + space.sm + TEAM_LABEL_WIDTH, boxSizing: 'border-box', flexShrink: 0, paddingLeft: space.sm, position: 'sticky', top: space.sm }}>{gutter}</div>
+    )}
     <div data-week-grid style={{
+      flex: 1, minWidth: 0,
       display: 'grid',
       gridTemplateColumns: columns,
       gap: space.sm,
@@ -1240,6 +1264,7 @@ function WeekGrid({ plan, today, onOpen, onSetPlace, onPreferences, hasPreferenc
           hasPreferences={hasPreferences} onTaskDone={onTaskDone}
           due={dueFor(day.date)} onDueDone={onDueDone} />
       ))}
+    </div>
     </div>
     </>
   )
@@ -2294,7 +2319,7 @@ export default function CaseWeek({ user, promptBanner, spoken, onSpokenDone, onN
         {/* Cases is just cases (option B, Brent 25 Nov 2026): + Task and the
             Inbox are in the Team sheet; + Booking sits on the day's line, and
             above the week in week view. */}
-        {span !== 'day' && <AddBooking day={activeDay} onAdd={setChoosing} />}
+        {span !== 'day' && !(desktop && span === 'week') && <AddBooking day={activeDay} onAdd={setChoosing} />}
 
         {plan && span === 'day' && (
           <>
@@ -2342,6 +2367,7 @@ export default function CaseWeek({ user, promptBanner, spoken, onSpokenDone, onN
             today={today}
             leaderChip={leaderChip}
             teamStrip={teamStrip}
+            gutter={<AddBooking day={activeDay} onAdd={setChoosing} stacked />}
             onPickDay={pickDay}
             onOpen={setEditing}
             onSetPlace={setPlacing}

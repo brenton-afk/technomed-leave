@@ -80,6 +80,8 @@ export function TeamFaces({ date, days = [], away = [], entries = [], notes = 0,
  * column is one button (`data-team-faces`) opening that day's Team sheet,
  * so any day — empty ones too — can still be edited.
  */
+export const TEAM_LABEL_WIDTH = 64
+
 export function WeekTeam({ days = [], away = [], entries = [], notesFor, columns, onClick }) {
   const byDay = useMemo(() => days.map(day => ({
     day, rows: whosWhere({ date: day.date, day, away, entries })
@@ -90,13 +92,23 @@ export function WeekTeam({ days = [], away = [], entries = [], notesFor, columns
     for (const { rows } of byDay) for (const r of rows) if (r.kind) seen.add(r.person.email)
     return (byDay[0]?.rows || []).map(r => r.person).filter(p => seen.has(p.email))
   }, [byDay])
-  const cell = { boxSizing: 'border-box', height: 22, borderRadius: 6, padding: '0 6px', display: 'flex', alignItems: 'center', gap: 4, minWidth: 0, ...text('micro'), letterSpacing: 0, whiteSpace: 'nowrap', overflow: 'hidden' }
+  const anyNotes = byDay.some(({ day }) => (notesFor ? notesFor(day) : 0) > 0)
+  const cell = { boxSizing: 'border-box', height: 22, borderRadius: 6, padding: '0 6px', display: 'flex', alignItems: 'center', minWidth: 0, ...text('micro'), letterSpacing: 0, whiteSpace: 'nowrap', overflow: 'hidden' }
   return (
     <div data-week-team style={{
-      display: 'grid', gridTemplateColumns: columns, gap: space.sm, alignItems: 'stretch',
+      display: 'grid', gridTemplateColumns: `${TEAM_LABEL_WIDTH}px ${columns}`, gap: space.sm, alignItems: 'stretch',
       background: colour.surface, border: `1px solid ${colour.line}`, borderRadius: radius.card,
       padding: space.sm, marginBottom: space.sm
     }}>
+      {/* Names once, down the left (as in the mock-up), so a cell says only
+          where — "RHH", "Office", "Training · MELB". */}
+      <div aria-hidden="true" style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+        {people.map(person => (
+          <span key={person.email} style={{ ...cell, padding: 0, fontWeight: 700, color: colour.ink }}>{person.firstName}</span>
+        ))}
+        {!people.length && <span style={{ ...cell, padding: 0, color: colour.inkFaint }}>Team</span>}
+        {anyNotes && <span style={{ ...cell, padding: 0, color: colour.inkFaint }}>Notes</span>}
+      </div>
       {byDay.map(({ day, rows }) => {
         const shown = rows.filter(r => r.kind)
         const notes = notesFor ? notesFor(day) : 0
@@ -104,30 +116,30 @@ export function WeekTeam({ days = [], away = [], entries = [], notesFor, columns
         return (
           <button key={day.date} type="button" data-team-faces={day.date} onClick={() => onClick?.(day.date)}
             aria-label={`Team on ${shortDay(day.date)}${label ? `: ${label}` : ''}`} title={label || 'Add who is where'}
-            style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left' }}>
-            {people.map(person => {
+            style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left', borderRadius: 6 }}>
+            {people.map((person, i) => {
               const r = rows.find(x => x.person.email === person.email)
-              if (!r?.kind) {
-                return <span key={person.email} style={{ ...cell, color: colour.inkFainter }}>{person.firstName}</span>
-              }
+              // A day with nobody on it says "+ Team" in its first cell, so
+              // any day can still be opened to add someone.
+              if (!r?.kind && !shown.length && i === 0) return <span key={person.email} data-team-faces-edit style={{ ...cell, color: colour.accentDeep, fontWeight: 600 }}>+ Team</span>
+              if (!r?.kind) return <span key={person.email} style={{ ...cell, color: colour.inkFainter }}>—</span>
               const tint = statusTint[r.kind] || statusTint.office
               const tag = r.kind === 'theatre' || r.kind === 'training' ? (r.where || r.short) : (WHO_KINDS[r.kind]?.label || r.short)
               return (
                 <span key={person.email} data-team-face={person.firstName} data-status={r.kind}
-                  style={{ ...cell, background: tint.soft, color: tint.ink }}>
-                  <strong style={{ fontWeight: 700, flexShrink: 0 }}>{person.firstName}</strong>
+                  style={{ ...cell, background: tint.soft, color: tint.ink, fontWeight: 600 }}>
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{tag}</span>
                 </span>
               )
             })}
-            {!shown.length && (
-              <span data-team-faces-edit style={{ ...cell, color: colour.accentDeep, border: `1px dashed ${colour.inkFainter}`, justifyContent: 'center' }}>+ Team</span>
+            {!shown.length && !people.length && (
+              <span data-team-faces-edit style={{ ...cell, color: colour.accentDeep, fontWeight: 600 }}>+ Team</span>
             )}
-            {notes > 0 && (
-              <span data-team-faces-notes style={{ ...cell, color: colour.warning, background: colour.warningSoft }}>
+            {anyNotes && (notes > 0 ? (
+              <span data-team-faces-notes style={{ ...cell, color: colour.warning, background: colour.warningSoft, fontWeight: 600 }}>
                 {notes} {notes === 1 ? 'note' : 'notes'}
               </span>
-            )}
+            ) : <span style={cell} />)}
           </button>
         )
       })}
