@@ -290,7 +290,7 @@ export async function submitTimesheetToXero({ staffName, start, end, entries, ca
       end,
       lines: sendLines,
       status: 'DRAFT'
-    }), categories), lines, categories, { allowEmpty: Boolean(salaried) && !already })
+    }), categories), lines, categories, { allowEmpty: Boolean(salaried) })
   } catch (err) {
     // A timesheet the person made themselves in Xero (Xero Me) cannot be
     // changed by anyone else (Brent's test of Mat's, 15 Nov 2026).
@@ -300,11 +300,16 @@ export async function submitTimesheetToXero({ staffName, start, end, entries, ca
     throw err
   }
   const { result, refused } = posted
+  // Every extra refused (Brent, 29 Nov 2026: salaried staff "MUST be able to
+  // submit hours"): the submit still goes through — the hours are the
+  // portal's record and the refused items go on the payslip. An older draft
+  // in Xero for the fortnight (Ben's on-call one) used to make this throw.
   if (posted.empty) {
     return {
       skipped: true, salaried: true, employeeID: employee.EmployeeID,
       employeeName: `${employee.FirstName} ${employee.LastName}`,
-      refusedRateIds: refused, existingDraft: null
+      refusedRateIds: refused,
+      existingDraft: already ? { id: already.TimesheetID, status: already.Status } : null
     }
   }
   const refusedCats = categories.filter(c => refused.includes(c.earningsRateID))

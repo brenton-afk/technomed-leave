@@ -3851,6 +3851,20 @@ extras, listed twice); leave types are read from **`/PayItems`** — payroll
 taken); the approval note compares refused items by pay item, not rate id
 (the swapped Call in made Aimee's say "accepted" when it went to the payslip);
 and a salaried record whose only extras were refused says so.
+**Salaried staff always submit their hours** (Brent, 29 Nov 2026: "staff
+(even salaried staff) MUST be able to submit hours, because their day to day
+hours change … aiming for the 76 hours per fortnight … over or under … take
+TOIL and add TOIL"). Their ordinary hours are the portal's record (they still
+never go to Xero — they would replace the salary); over or under 76 is the
+same TOIL question as everyone's. A submit no longer fails when Xero refuses
+every extra and an older draft for the fortnight is already in Xero
+(`allowEmpty` is now every salaried submit; `existingDraft` returned and
+warned about) — `api/salariedSubmit.test.js`. The review shows a salaried
+note (`data-salaried-note`: hours recorded, salary paid as normal, TOIL for
+over/under), and the dry run says what was recorded (`recorded`: worked,
+ordinary, contract; `data-dry-run-recorded`) and "On top of the salary, Xero
+would get:" / "Nothing extra goes to Xero this fortnight." instead of an
+empty "Xero would get:".
 **The portal makes the draft pay run** (Brent, 29 Nov 2026: "Staff submit,
 Erin approves, Draft pay run written and submitted from timesheet upload,
 Brent approves draft pay run and executes pays"; due Monday 12pm, paid
