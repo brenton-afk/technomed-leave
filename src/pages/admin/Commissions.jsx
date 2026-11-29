@@ -25,13 +25,29 @@ export function payItemsFor(person) {
     const g = by.get(l.payItem) || { payItem: l.payItem, sales: 0, tm: 0, rate: l.rate, tmBased: l.base !== 'sales', sections: [] }
     g.sales += l.sales || 0
     g.tm += l.tm || 0
-    g.sections.push({ label: l.label, sales: l.sales || 0 })
+    if (l.rate !== g.rate) g.mixed = true
+    g.sections.push({ label: l.label, sales: l.sales || 0, rate: l.rate })
     by.set(l.payItem, g)
   }
-  return [...by.values()].map(g => ({
-    ...g, sales: Math.round(g.sales * 100) / 100, tm: Math.round(g.tm * 100) / 100,
-    amount: person.byPayItem?.[g.payItem] ?? 0
-  }))
+  return [...by.values()].map(g => {
+    const amount = person.byPayItem?.[g.payItem] ?? 0
+    return {
+      ...g, sales: Math.round(g.sales * 100) / 100, tm: Math.round(g.tm * 100) / 100, amount,
+      // Two rates under one pay item (Evomed implants 10%, capital 3%) but
+      // Xero holds one rate: the figure that, at the pay item's own rate,
+      // gives exactly this commission (Brent, 29 Nov 2026).
+      enterAt: g.mixed ? enterFor(amount, g.rate) : null
+    }
+  })
+}
+
+/** The amount that gives `commission` at `rate`, to the cent. */
+export function enterFor(commission, rate) {
+  if (!rate) return null
+  const r2 = n => Math.round(n * 100) / 100
+  let x = r2(commission / rate)
+  for (let i = 0; i < 200 && r2(x * rate) !== r2(commission); i++) x = r2(x + (r2(x * rate) < commission ? 0.01 : -0.01))
+  return x
 }
 
 export default function Commissions({ user }) {
@@ -163,8 +179,19 @@ export default function Commissions({ user }) {
                       <strong data-commission-amount style={{ color: TEAL }}>{money(x.amount)}</strong>
                     </div>
                     <div style={{ fontSize: 12.5, color: MUTED, marginTop: 3 }}>
-                      {x.sections.map(sec => x.sections.length > 1 ? `${sec.label} ${money(sec.sales)}` : sec.label).join(' · ')}
+                      {x.sections.map(sec => x.sections.length > 1 ? `${sec.label} ${money(sec.sales)}${x.mixed ? ` at ${pct(sec.rate)}` : ''}` : sec.label).join(' · ')}
                     </div>
+                    {x.enterAt != null && (
+                      <div data-commission-enter style={{ marginTop: 6, background: 'white', border: `1px solid ${TEAL}`, borderRadius: 8, padding: '8px 10px', fontSize: 14, color: NAVY }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+                          <strong>Enter in Xero's {x.payItem} ({pct(x.rate)})</strong>
+                          <strong style={{ fontSize: 17, color: TEAL }}>{money(x.enterAt)}</strong>
+                        </div>
+                        <div style={{ fontSize: 12.5, color: MUTED, marginTop: 2 }}>
+                          One figure for both rates: {money(x.enterAt)} × {pct(x.rate)} = {money(x.amount)}, the same commission as above.
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ))}
                 {!Object.values(p.byPayItem).some(Boolean) && <div style={{ fontSize: 12.5, color: MUTED }}>Nothing this month.</div>}

@@ -3116,7 +3116,11 @@ brenton@; everyone else a plain 404, `mayUseCommissions` in
   sections with their sales — `payItemsFor(person)` in
   `admin/Commissions.jsx`, worked out from the run's lines so months approved
   before this show it too (`forXero` from `commissionsFor` is kept for the
-  same reason but not drawn).
+  same reason but not drawn). **One figure for two rates** (same day: "I
+  dont have a separate capital pay item in xero"): when a pay item mixes rates
+  (Evomed implants 10%, capital 3%) the box adds "Enter in Xero's {pay item}
+  (10%)" — `enterFor(commission, rate)`, the amount that at the pay item's own
+  rate gives the same commission to the cent (`data-commission-enter`).
 - **Approve** files each person's workbook in Dropbox as before
   (`/Admin/Accounts/Finances/Commissions/{Mat|Jeremy|Toni} Commissions/
   … {Month YYYY}.xlsx`, `keep`) and locks the month. **Nothing is written to
