@@ -3110,11 +3110,13 @@ brenton@; everyone else a plain 404, `mayUseCommissions` in
 - **What to type into Xero** (Brent, 29 Nov 2026: "I need the total sales
   amounts for each section … AND the commission amount so I can enter the
   total amount into Xero which then uses the respective rate"): each person's
-  "Pay run — enter these in Xero" box lists, per pay item (`forXero` from
-  `commissionsFor`), the total the rate applies to (sales, or TechnoMed's
-  commission — `baseKind`), the rate, the commission it makes, and the
-  sections in it (`data-commission-xero`). A run saved before this shows the
-  old amounts-only list.
+  "Pay run — enter these in Xero" box lists, per pay item, **Total sales**
+  (`data-commission-sales`, the number typed into Xero), TechnoMed's
+  commission where the rate is on that, the commission ($ and rate) and the
+  sections with their sales — `payItemsFor(person)` in
+  `admin/Commissions.jsx`, worked out from the run's lines so months approved
+  before this show it too (`forXero` from `commissionsFor` is kept for the
+  same reason but not drawn).
 - **Approve** files each person's workbook in Dropbox as before
   (`/Admin/Accounts/Finances/Commissions/{Mat|Jeremy|Toni} Commissions/
   … {Month YYYY}.xlsx`, `keep`) and locks the month. **Nothing is written to

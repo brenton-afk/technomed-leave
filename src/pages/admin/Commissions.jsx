@@ -17,6 +17,23 @@ const dayLabel = d => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-AU', { w
 const card = { background: 'white', border: `1px solid ${BORDER}`, borderRadius: 12, padding: '12px 14px', marginBottom: 12 }
 const btn = (on = true) => ({ padding: '9px 14px', borderRadius: 9, border: 'none', background: on ? TEAL : '#c8d2dc', color: 'white', fontSize: 13, fontWeight: 700, cursor: on ? 'pointer' : 'default' })
 
+/** Each pay item's total sales, TechnoMed commission and commission, from the lines. */
+export function payItemsFor(person) {
+  const by = new Map()
+  for (const l of person.lines || []) {
+    if (!l.payItem || !(l.sales || l.tm || l.amount)) continue
+    const g = by.get(l.payItem) || { payItem: l.payItem, sales: 0, tm: 0, rate: l.rate, tmBased: l.base !== 'sales', sections: [] }
+    g.sales += l.sales || 0
+    g.tm += l.tm || 0
+    g.sections.push({ label: l.label, sales: l.sales || 0 })
+    by.set(l.payItem, g)
+  }
+  return [...by.values()].map(g => ({
+    ...g, sales: Math.round(g.sales * 100) / 100, tm: Math.round(g.tm * 100) / 100,
+    amount: person.byPayItem?.[g.payItem] ?? 0
+  }))
+}
+
 export default function Commissions({ user }) {
   const auth = useMemo(() => ({ Authorization: `Bearer ${user?.token || ''}` }), [user])
   const [runs, setRuns] = useState([])
@@ -126,27 +143,28 @@ export default function Commissions({ user }) {
               </div>
               <div style={{ margin: '8px 0', background: '#f6f8fb', borderRadius: 8, padding: '8px 10px' }}>
                 <div style={{ fontSize: 11, color: MUTED, fontWeight: 700, textTransform: 'uppercase', marginBottom: 4 }}>Pay run — enter these in Xero</div>
-                {/* The total to type in (sales, or TechnoMed's commission —
-                    whatever Xero's rate is applied to) and the commission it
-                    makes, per pay item (Brent, 29 Nov 2026). */}
-                {!p.forXero && Object.entries(p.byPayItem).filter(([, v]) => v).map(([item, amount]) => (
-                  <div key={item} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: NAVY, padding: '2px 0' }}><span>{item}</span><strong>{money(amount)}</strong></div>
-                ))}
-                {(p.forXero || []).map((x, i) => (
-                  <div key={`${x.payItem}-${i}`} data-commission-xero={x.payItem} style={{ padding: '6px 0', borderTop: i ? `1px solid ${BORDER}` : 'none' }}>
-                    <div style={{ fontSize: 13, color: NAVY, fontWeight: 700 }}>{x.payItem}</div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '2px 8px', fontSize: 13, color: NAVY }}>
-                      <span>Enter in Xero: total {x.baseKind === 'sales' ? 'sales' : 'TechnoMed commission'}</span>
-                      <strong data-commission-base>{money(x.base)}</strong>
-                      <span style={{ color: MUTED }}>Commission at {pct(x.rate)}</span>
+                {/* Per pay item: the TOTAL SALES (the number Brent types into
+                    Xero, which applies its own rate), TechnoMed's commission
+                    where the rate is on that, and the commission it makes
+                    (Brent, 29 Nov 2026: "where is the total sales number").
+                    Worked out from the lines, so a month approved before
+                    this shows it too. */}
+                {payItemsFor(p).map((x, i) => (
+                  <div key={x.payItem} data-commission-xero={x.payItem} style={{ padding: '8px 0', borderTop: i ? `1px solid ${BORDER}` : 'none' }}>
+                    <div style={{ fontSize: 14, color: NAVY, fontWeight: 700, marginBottom: 2 }}>{x.payItem}</div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '3px 8px', fontSize: 14, color: NAVY, alignItems: 'baseline' }}>
+                      <span style={{ fontWeight: 700 }}>Total sales</span>
+                      <strong data-commission-sales style={{ fontSize: 17 }}>{money(x.sales)}</strong>
+                      {x.tmBased && <>
+                        <span style={{ color: MUTED }}>TechnoMed commission on those sales</span>
+                        <strong data-commission-tm>{money(x.tm)}</strong>
+                      </>}
+                      <span style={{ color: MUTED }}>Commission ({pct(x.rate)} of {x.tmBased ? 'TechnoMed commission' : 'sales'})</span>
                       <strong data-commission-amount style={{ color: TEAL }}>{money(x.amount)}</strong>
                     </div>
-                    {x.sections.length > 1 && (
-                      <div style={{ fontSize: 12.5, color: MUTED, marginTop: 2 }}>
-                        {x.sections.map(sec => `${sec.label} ${money(sec.base)}`).join(' · ')}
-                      </div>
-                    )}
-                    {x.sections.length === 1 && <div style={{ fontSize: 12.5, color: MUTED, marginTop: 2 }}>{x.sections[0].label}</div>}
+                    <div style={{ fontSize: 12.5, color: MUTED, marginTop: 3 }}>
+                      {x.sections.map(sec => x.sections.length > 1 ? `${sec.label} ${money(sec.sales)}` : sec.label).join(' · ')}
+                    </div>
                   </div>
                 ))}
                 {!Object.values(p.byPayItem).some(Boolean) && <div style={{ fontSize: 12.5, color: MUTED }}>Nothing this month.</div>}
