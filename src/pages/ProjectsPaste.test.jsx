@@ -267,6 +267,6 @@ describe('whose list it is', () => {
     // Somebody who pastes a transcript is not thereby responsible for
     // everything in it.
     const source = readFileSync(join(__dirname, 'Projects.jsx'), 'utf8')
-    expect(source).toMatch(/it\.assignee === user\?\.name/)
+    expect(source).toMatch(/isAssignedTo\(it, me\) : peopleOn\(it\)\.includes\(user\?\.name\)/)
   })
 })

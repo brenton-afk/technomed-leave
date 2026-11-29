@@ -9,7 +9,7 @@ import { tintOf, dueState, DUE_TONES, formatShort, PROJECT_TINTS } from './share
 import { NewProject } from './ProjectList.jsx'
 import MyToDo from './MyToDo.jsx'
 import VoiceTask from './VoiceTask.jsx'
-import { commentCount } from '../../projects/model.js'
+import { commentCount, peopleOn, isAssignedTo, whoShort } from '../../projects/model.js'
 
 // ─── Projects, as one workspace (Brent, 4 Nov 2026) ──────────────────────────
 // "Make the projects page better, more interactive, more appealing to look
@@ -106,7 +106,12 @@ export default function Workspace({
   phoneTab: phoneTabGiven
 }) {
   const me = STAFF.find(p => p.email === user?.email)
-  const isMine = task => (me ? isSameStaff(task.assignee, me) : task.assignee === user?.name)
+  const isMine = task => (me ? isAssignedTo(task, me) : peopleOn(task).includes(user?.name))
+  /** "You", "You + Mat", "You + 2" — the others on a task that is yours. */
+  const youAnd = task => {
+    const others = peopleOn(task).filter(n => !(me ? isSameStaff(n, me) : n === user?.name))
+    return !others.length ? 'You' : others.length === 1 ? `You + ${firstOf(others[0])}` : `You + ${others.length}`
+  }
 
   const saved = useMemo(loadPrefs, [])
   const [view, setViewRaw] = useState(saved.view || 'list')
@@ -155,8 +160,8 @@ export default function Workspace({
   const setDist = v => { setDistRaw(v); remember({ dist: v }) }
   /** Whose task: a staff name, or 'Unassigned'. */
   const forPerson = t => !person || (person === 'Unassigned'
-    ? (!t.assignee || t.assignee === 'Unassigned')
-    : String(t.assignee || '').toLowerCase() === person.toLowerCase())
+    ? !peopleOn(t).length
+    : peopleOn(t).some(n => String(n).toLowerCase() === person.toLowerCase()))
   /** Which distributor: any one the task names (a task naming two shows under both). */
   const forDist = t => {
     if (!dist) return true
@@ -171,7 +176,7 @@ export default function Workspace({
 
   const isOverdue = t => t.status !== 'done' && t.due_date && t.due_date < today
   const isThisWeek = t => t.status !== 'done' && t.due_date && t.due_date >= today && daysBetween(today, t.due_date) <= 7
-  const isUnassigned = t => t.status !== 'done' && (!t.assignee || t.assignee === 'Unassigned')
+  const isUnassigned = t => t.status !== 'done' && !peopleOn(t).length
 
   const inDivision = t => division === 'All' || divisionFor(t) === division
   const open = live.filter(t => t.status !== 'done' && inDivision(t))
@@ -542,7 +547,7 @@ export default function Workspace({
           ? <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
               <Avatar name={task.assignee} mine={mine} />
               <span style={{ ...text('caption'), color: colour.inkMuted, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {mine ? 'You' : task.assignee && task.assignee !== 'Unassigned' ? firstOf(task.assignee) : 'Nobody yet'}
+                {mine ? youAnd(task) : whoShort(task, firstOf) || 'Nobody yet'}
               </span>
             </span>
           : <Avatar name={task.assignee} mine={mine} />}
@@ -702,7 +707,7 @@ export default function Workspace({
                       <button key={t.id} type="button" onClick={() => onOpenTask(t)}
                         style={{ display: 'flex', gap: space.xs, width: '100%', textAlign: 'left', background: 'none', border: 'none', padding: '3px 0', cursor: 'pointer', alignItems: 'baseline' }}>
                         <span style={{ ...text('caption'), color: colour.ink, flex: 1, minWidth: 0, textDecoration: t.status === 'done' ? 'line-through' : 'none' }}>
-                          {t.task}<span style={{ color: colour.inkFaint }}> · {isMine(t) ? 'you' : t.assignee && t.assignee !== 'Unassigned' ? firstOf(t.assignee) : '?'}</span>
+                          {t.task}<span style={{ color: colour.inkFaint }}> · {isMine(t) ? 'you' : whoShort(t, firstOf) || '?'}</span>
                         </span>
                         {due && t.status !== 'done' && <span style={{ ...text('caption'), color: DUE_TONES[due.tone].colour, fontWeight: due.tone !== 'calm' ? 700 : 400, flexShrink: 0 }}>{due.label}</span>}
                       </button>
@@ -750,7 +755,7 @@ export default function Workspace({
                     <span style={{ ...text('bodyStrong'), color: colour.ink, display: 'block', margin: '2px 0 6px', textDecoration: key === 'done' ? 'line-through' : 'none' }}>{task.task}</span>
                     <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                       <Avatar name={task.assignee} mine={mine} size={22} />
-                      <span style={{ ...text('caption'), color: colour.inkMuted, flex: 1 }}>{mine ? 'You' : task.assignee && task.assignee !== 'Unassigned' ? firstOf(task.assignee) : 'Nobody yet'}</span>
+                      <span style={{ ...text('caption'), color: colour.inkMuted, flex: 1 }}>{mine ? youAnd(task) : whoShort(task, firstOf) || 'Nobody yet'}</span>
                       {due && key !== 'done' && <span style={{ ...text('caption'), color: DUE_TONES[due.tone].colour, fontWeight: due.tone !== 'calm' ? 700 : 400 }}>{due.label}</span>}
                     </span>
                   </button>
@@ -771,12 +776,12 @@ export default function Workspace({
       .filter(s => !onlyMine || (me && s.email === me.email))
       .filter(s => !person || s.name === person)
       .sort((a, b) => (me && b.email === me.email) - (me && a.email === me.email))
-    const most = Math.max(4, ...people.map(s => shown.filter(t => t.status !== 'done' && isSameStaff(t.assignee, s)).length))
+    const most = Math.max(4, ...people.map(s => shown.filter(t => t.status !== 'done' && isAssignedTo(t, s)).length))
     return (
       <div style={{ display: 'grid', gridTemplateColumns: wide ? 'repeat(auto-fill, minmax(260px, 1fr))' : 'minmax(0, 1fr)', gap: space.sm }}>
         {people.map(s => {
           const you = me && s.email === me.email
-          const theirs = shown.filter(t => t.status !== 'done' && isSameStaff(t.assignee, s)).sort(order)
+          const theirs = shown.filter(t => t.status !== 'done' && isAssignedTo(t, s)).sort(order)
           const late = theirs.filter(isOverdue).length
           const tint = tintOfDivision(s.division)
           return (

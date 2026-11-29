@@ -275,3 +275,18 @@ describe('meeting minutes feed the projects page', () => {
     expect(meetingDay('next week', '2026-11-29')).toBe('2026-11-29')
   })
 })
+
+describe('a project task can have more than one person (Brent, 29 Nov 2026)', () => {
+  it('keeps staff names only, never the lead twice, and tidies when the lead changes', async () => {
+    store.items.set('t9', { id: 't9', task: 'Plan the lab day', assignee: 'Erin Smallbon', status: 'open' })
+    let out = await call('task', 'PATCH', { id: 't9', alsoAssigned: ['Mat Usher', 'Erin Smallbon', 'Someone Else', 'Mat Usher'] })
+    expect(out.statusCode).toBe(200)
+    expect(store.items.get('t9').alsoAssigned).toEqual(['Mat Usher'])
+    out = await call('task', 'PATCH', { id: 't9', assignee: 'Mat Usher' })
+    expect(store.items.get('t9').alsoAssigned).toBeUndefined()
+    await call('task', 'PATCH', { id: 't9', alsoAssigned: ['Erin Smallbon'] })
+    expect(store.items.get('t9')).toMatchObject({ assignee: 'Mat Usher', alsoAssigned: ['Erin Smallbon'] })
+    await call('task', 'PATCH', { id: 't9', alsoAssigned: [] })
+    expect(store.items.get('t9').alsoAssigned).toBeUndefined()
+  })
+})

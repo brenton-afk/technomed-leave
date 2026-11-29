@@ -1038,7 +1038,7 @@ async function handleTask(req, res, session) {
   }
 
   if (req.method === 'PATCH') {
-    const { id, projectId, assignee, priority, due_date: dueDate, task, archive, done } = req.body || {}
+    const { id, projectId, assignee, priority, due_date: dueDate, task, archive, done, alsoAssigned } = req.body || {}
     let { column } = req.body || {}
     if (!id) return res.status(400).json({ error: 'id is required' })
     const item = await getWorklistItem(id)
@@ -1078,6 +1078,14 @@ async function handleTask(req, res, session) {
     if (assignee !== undefined) {
       const validNames = new Set(STAFF.map(s => s.name))
       next.assignee = validNames.has(assignee) ? assignee : 'Unassigned'
+    }
+    // More than one person (Brent, 29 Nov 2026): the others beside the lead,
+    // staff names only, never the lead twice.
+    if (alsoAssigned !== undefined || assignee !== undefined) {
+      const validNames = new Set(STAFF.map(s => s.name))
+      const list = Array.isArray(alsoAssigned) ? alsoAssigned : (next.alsoAssigned || [])
+      const others = [...new Set(list.map(String))].filter(n => validNames.has(n) && n !== next.assignee).slice(0, 10)
+      if (others.length) next.alsoAssigned = others; else delete next.alsoAssigned
     }
     if (priority !== undefined) {
       next.priority = ['urgent', 'normal', 'low'].includes(priority) ? priority : next.priority

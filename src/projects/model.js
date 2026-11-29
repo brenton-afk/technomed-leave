@@ -1,5 +1,26 @@
 import { INVENTORY } from '../clinicalPlan/inventory.js'
 import { SURGEON_SERVICES } from '../clinicalPlan/colours.js'
+import { isSameStaff } from '../staffConfig.js'
+
+// ─── More than one person on a task (Brent, 29 Nov 2026) ─────────────────────
+// "We need the ability to assign a task in projects to more than one person."
+// `assignee` stays the lead — every place that reads one name keeps working —
+// and `alsoAssigned` lists the others. Anyone on it sees it as theirs.
+/** The others on a task, never the lead twice. Pure. */
+export const othersOn = task => [...new Set((Array.isArray(task?.alsoAssigned) ? task.alsoAssigned : [])
+  .filter(n => n && n !== 'Unassigned' && n !== task?.assignee))]
+/** Everyone on a task, lead first. Pure. */
+export const peopleOn = task => [task?.assignee, ...othersOn(task)].filter(n => n && n !== 'Unassigned')
+/** Whether a staff member is on a task, as lead or one of the others. Pure. */
+export const isAssignedTo = (task, staff) => Boolean(staff) && peopleOn(task).some(n => isSameStaff(n, staff))
+/** "Erin", "Erin + Mat", "Erin + 2", or '' for nobody. Pure. */
+export function whoShort(task, first = n => String(n).split(' ')[0]) {
+  const all = peopleOn(task)
+  if (!all.length) return ''
+  if (all.length === 1) return first(all[0])
+  if (all.length === 2) return `${first(all[0])} + ${first(all[1])}`
+  return `${first(all[0])} + ${all.length - 1}`
+}
 // ─── Projects, and the tasks that belong to them ─────────────────────────────
 // "Can you build the task/project section out to be more comprehensive. We want
 // it similar to monday.com as a true project page."

@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react'
 import { colour, text, space, radius } from '../../design/tokens.js'
-import { columnOf, progressOf, tasksOf, commentCount } from '../../projects/model.js'
+import { columnOf, progressOf, tasksOf, commentCount, peopleOn } from '../../projects/model.js'
 import { STAFF } from '../../staffConfig.js'
 import {
   tintOf, PRIORITY_COLOURS, dueState, DUE_TONES, updatesLabel, formatShort
@@ -94,7 +94,7 @@ function TaskCard({ task, project, column, onOpen, onMove, dragging, onDragStart
         <span style={{
           ...text('caption'), color: colour.inkFaint, display: 'block', marginTop: 2
         }}>
-          {task.assignee || 'Unassigned'}
+          {peopleOn(task).join(', ') || 'Unassigned'}
         </span>
         {(due || updates > 0) && (
           <span style={{ display: 'flex', gap: 6, marginTop: 5, flexWrap: 'wrap' }}>

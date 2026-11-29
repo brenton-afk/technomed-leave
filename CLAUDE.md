@@ -1433,6 +1433,17 @@ projects page … put the recorder on and still navigate the pages"; built 1–4
 **done is shared** (`decisions:state:shared` in `api/_decisions.js`): an email
 dealt with comes off everyone's list. The other choices stay per person.
 
+**More than one person on a task** (Brent, 29 Nov 2026: "assign a task in
+projects to more than one person"). `assignee` stays the lead — everything that
+reads one name (calendar copies, agenda lead, report, division) is unchanged —
+and `alsoAssigned` lists the others (`othersOn` / `peopleOn` / `isAssignedTo` /
+`whoShort` in `projects/model.js`, `alsoAssigned.test.js`). The task sheet has
+**Also on it** chips under Who has it (`data-also-assigned`, tap to add or take
+off); PATCH `action=task` takes `alsoAssigned` (staff names only, never the
+lead, dropped when emptied or when the lead changes to one of them). Anyone on
+it gets it in My To Do, Mine, the person filter and the People view; rows read
+"Erin + Mat", "You + 2"; a board card lists every name.
+
 **Filter by staff member and distributor** (Brent, 12 Nov 2026): Workspace
 `person` (a name, or Unassigned) and `dist` (a `DISTRIBUTORS` key, or none —
 a task naming two shows under both), remembered in `tm_projects_view`; in the

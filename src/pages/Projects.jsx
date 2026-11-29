@@ -14,7 +14,7 @@ import Agenda from './projects/Agenda.jsx'
 import SavedAgendas from './projects/SavedAgendas.jsx'
 import LiveMeeting from './projects/LiveMeeting.jsx'
 import TaskSheet from './projects/TaskSheet.jsx'
-import { DIVISIONS } from '../projects/model.js'
+import { DIVISIONS, isAssignedTo, peopleOn } from '../projects/model.js'
 import { useIsDesktop } from '../design/viewport.js'
 import Suggested from './projects/Suggested.jsx'
 import {
@@ -514,7 +514,7 @@ export default function Projects({ user, onBack }) {
   const me = STAFF.find(p => p.email === user?.email)
   const mine = worklist
     .filter(it => !it.archived)
-    .filter(it => me ? isSameStaff(it.assignee, me) : it.assignee === user?.name)
+    .filter(it => me ? isAssignedTo(it, me) : peopleOn(it).includes(user?.name))
   const mineCount = mine.filter(it => it.status !== 'done').length
   // The numbers that were four big tiles, as one line in the band.
   const openAll = (worklist || []).filter(t => t && t.status !== 'done' && !t.archived)

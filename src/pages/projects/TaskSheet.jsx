@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { colour, text, space, radius } from '../../design/tokens.js'
-import { columnOf } from '../../projects/model.js'
+import { columnOf, othersOn } from '../../projects/model.js'
 import { STAFF } from '../../staffConfig.js'
 import { PRIORITY_LABELS, formatDate, tintOf } from './shared.js'
 import { useBackLayer } from '../../backButton.js'
@@ -110,6 +110,24 @@ export default function TaskSheet({
             </Field>
           </div>
         </div>
+
+        {/* More than one person (Brent, 29 Nov 2026): tap to add or take off. */}
+        <Field label="Also on it">
+          <div data-also-assigned style={{ display: 'flex', flexWrap: 'wrap', gap: space.xs }}>
+            {STAFF.filter(p => p.name !== task.assignee).map(p => {
+              const on = othersOn(task).includes(p.name)
+              return (
+                <button key={p.email} type="button" aria-pressed={on} data-also-person={p.firstName || p.name}
+                  onClick={() => onChange(task, { alsoAssigned: on ? othersOn(task).filter(n => n !== p.name) : [...othersOn(task), p.name] })}
+                  style={{
+                    ...text('caption'), fontWeight: 600, cursor: 'pointer', minHeight: 34, padding: `0 ${space.sm}px`,
+                    borderRadius: radius.pill, border: `1px solid ${on ? colour.accent : colour.line}`,
+                    background: on ? colour.accentSoft : colour.surface, color: on ? colour.accentDeep : colour.inkMuted
+                  }}>{on ? '✓ ' : '+ '}{p.firstName || p.name}</button>
+              )
+            })}
+          </div>
+        </Field>
 
         <div style={{ display: 'flex', gap: space.sm }}>
           <div style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0 }}>
