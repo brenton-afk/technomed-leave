@@ -697,7 +697,10 @@ export default function UsageScan({ user, switcher, initialPages, onReadAsResupp
           // Loan stock marked LOAN on the form, confirmed on review.
           loanConfirmed: Boolean(caseRecord.loanConfirmed),
           // LOAN on the form against a consigned system, confirmed as a loan.
-          stockConfirmed: Boolean(caseRecord.stockConfirmed)
+          stockConfirmed: Boolean(caseRecord.stockConfirmed),
+          // File and send in one request (weak hospital wifi, 30 Nov 2026):
+          // once the pages are up, the server sends the emails itself.
+          send: { testOnly, note }
         })
       })
       const saved = await readJson(saveRes)
@@ -714,7 +717,9 @@ export default function UsageScan({ user, switcher, initialPages, onReadAsResupp
       setCaseRecord(c => ({ ...c, id: saved.record.id, createdAt: saved.record.createdAt }))
       setDuplicate(null)
 
-      const emailRes = await fetch('/api/usage/agent?action=email', {
+      // Sent by the server in the same request. A server from before that
+      // answers without `emailed`, and the phone sends as it used to.
+      const emailed = saved.emailed || await readJson(await fetch('/api/usage/agent?action=email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders },
         body: JSON.stringify({
@@ -727,8 +732,7 @@ export default function UsageScan({ user, switcher, initialPages, onReadAsResupp
           // form whether or not Dropbox is connected.
           pages: sendPages
         })
-      })
-      const emailed = await readJson(emailRes)
+      }))
 
       setResult({
         record: saved.record,

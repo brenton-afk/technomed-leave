@@ -510,8 +510,25 @@ async function handleSave(req, res, session) {
     attendance = { updated: false, reason: err.message }
   }
 
+  // Save and send in one step (Brent, 30 Nov 2026: weak hospital wifi). With
+  // `send`, the emails go from here, with the pages this request already
+  // carried — exactly what the phone's second request used to do — so once
+  // the upload has arrived, a phone that then loses signal still gets the
+  // case filed AND sent. The phone reads the result when it can.
+  let emailed = null
+  const send = req.body?.send
+  if (send && typeof send === 'object') {
+    emailed = await emailInline({
+      usageId: record.id,
+      testOnly: Boolean(send.testOnly),
+      note: send.note,
+      pages: req.body?.pages
+    }, session)
+  }
+
   return res.status(200).json({
     record,
+    ...(emailed ? { emailed: emailed.body, emailStatus: emailed.status } : {}),
     dropboxPath: dropboxSkipped ? '' : folderPath,
     dropboxSkipped,
     filesSaved: saved,
@@ -526,6 +543,21 @@ async function handleSave(req, res, session) {
 }
 
 // ─── email: one per distributor ────────────────────────────
+
+/** handleEmail run from inside another action; its answer, never thrown. */
+async function emailInline(body, session) {
+  let status = 200
+  let out = null
+  const res = { status (code) { status = code; return this }, json (payload) { out = payload; return this } }
+  try {
+    await handleEmail({ method: 'POST', body }, res, session)
+  } catch (err) {
+    status = err.status || 500
+    out = { error: err.status ? err.message : 'The usage emails could not be sent — try again from Past scans.' }
+    if (!err.status) console.error('usage send after save failed:', String(err.message || '').slice(0, 200))
+  }
+  return { status, body: out || {} }
+}
 
 async function handleEmail(req, res, session) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })

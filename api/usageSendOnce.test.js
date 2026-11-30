@@ -99,6 +99,33 @@ describe('sending a usage', () => {
     expect(sends).toHaveLength(1)
   })
 
+  it('save with send files and emails in one request (weak hospital wifi, 30 Nov 2026)', async () => {
+    const fresh = { ...CASE, id: 'case-2', createdAt: undefined }
+    const saved = await call('save', { case: fresh, pages: [{ mediaType: 'image/jpeg', data: 'A'.repeat(40) }], send: { note: 'Sent with the save.' } })
+    expect(saved.status).toBe(200)
+    expect(saved.data.emailed.results[0]).toMatchObject({ ok: true })
+    expect(sends).toHaveLength(1)
+    expect(messages[0].note).toBe('Sent with the save.')
+    expect(records.get('case-2').emailsSent.filter(e => e.ok)).toHaveLength(1)
+    // The phone retrying the old second step sends nothing twice.
+    await call('email', { usageId: 'case-2' })
+    expect(sends).toHaveLength(1)
+  })
+
+  it('save without send emails nobody, as before', async () => {
+    const saved = await call('save', { case: { ...CASE, id: 'case-3', createdAt: undefined }, pages: [{ mediaType: 'image/jpeg', data: 'A'.repeat(40) }] })
+    expect(saved.status).toBe(200)
+    expect(saved.data.emailed).toBeUndefined()
+    expect(sends).toHaveLength(0)
+  })
+
+  it('a test sent with the save goes to the rep only', async () => {
+    const saved = await call('save', { case: { ...CASE, id: 'case-4', createdAt: undefined }, pages: [{ mediaType: 'image/jpeg', data: 'A'.repeat(40) }], send: { testOnly: true } })
+    expect(saved.data.emailed.sentTo).toBe('rep@example.test')
+    expect(messages[0].to).toEqual(['rep@example.test'])
+    expect(records.get('case-4').emailsSent || []).toHaveLength(0)
+  })
+
   it('a scan removed as a duplicate is neither saved nor sent again', async () => {
     records.set(CASE.id, { ...CASE, removed: { by: 'Admin', at: '2026-11-06' } })
     expect((await call('email', { usageId: CASE.id })).status).toBe(410)

@@ -3435,6 +3435,17 @@ Invariants worth preserving:
   tree stays locked. A PDF or photo is fetched from the temporary link into a
   blob and shown in Chat's `FileViewer`; a spreadsheet downloads; a link that
   cannot be previewed opens in a new tab.
+- **Filed and sent in one request** (Brent, 30 Nov 2026: "It's a real
+  problem being in low data wifi areas"; "as long as the changes don't affect
+  functionality"). The phone's Confirm sends `send: {testOnly, note}` with
+  `action=save`; after filing, the server runs the same `handleEmail` with the
+  pages already in that request (`emailInline`) and answers `emailed` /
+  `emailStatus` beside the save. The photos go up once instead of twice, and
+  once they have arrived the case is filed **and** sent even if the phone then
+  drops out. Everything else is the old path — same emails, holds, claims,
+  tests to the rep only; a save without `send` emails nobody, and a phone
+  whose server answers without `emailed` sends the second request as before.
+  `api/usageSendOnce.test.js`.
 - **Dropbox succeeds before any email goes out**, so a failed save is retryable without double-sending.
 - **The distributor email carries two attachments**: the 20-column sheet of their
   own items, and the scanned form with every page merged into one PDF
