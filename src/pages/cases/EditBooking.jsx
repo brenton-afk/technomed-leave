@@ -18,7 +18,7 @@ import {
 import { needsPriorImplants } from '../../clinicalPlan/priorImplants.js'
 import { fetchDayCases } from '../../clinicalPlan/provider.js'
 import { dayShortfall } from '../../clinicalPlan/inventory.js'
-import { systemsInKit, findNavigation, findSystems, LOAN_SETS } from '../../clinicalPlan/systems.js'
+import { systemsInKit, findNavigation, findSystems, LOAN_SETS, navigationNotUsed, notesWithNavigationNotUsed } from '../../clinicalPlan/systems.js'
 import {
   SUPPLY_OPTIONS, parseKitSupplies, setSupply, systemsToSupply, drawsOnLocalStock
 } from '../../clinicalPlan/kitSupply.js'
@@ -880,6 +880,7 @@ export default function EditBooking({
   // rules as the week and the calendar colour; see systems.js.
   const navigation = findNavigation(
     [fields.procedure, fields.kit, fields.system].filter(Boolean).join(' ')).join(' + ')
+  const navOff = navigationNotUsed(notes)
 
   // ── On a laptop, a panel you can move (Toni, 4 Nov 2026) ──
   // "So you can see the other cases that day while deciding consignment or TM
@@ -1196,9 +1197,20 @@ export default function EditBooking({
                     <span style={{
                       ...text('micro'), textTransform: 'uppercase', color: colour.inkFaint
                     }}>Navigation</span>
-                    <span style={{ ...text('bodyStrong'), color: colour.ink }}>
+                    <span style={{ ...text('bodyStrong'), color: navOff ? colour.inkFaint : colour.ink,
+                      textDecoration: navOff ? 'line-through' : 'none', flex: 1 }}>
                       {navigation}
                     </span>
+                    {/* Booked but not used on the day (Brent, 30 Nov 2026). */}
+                    <button type="button" data-nav-not-used aria-pressed={navOff}
+                      onClick={() => setNotes(n => notesWithNavigationNotUsed(n, !navOff))}
+                      style={{
+                        ...text('caption'), fontWeight: 700, cursor: 'pointer', minHeight: 36,
+                        padding: '6px 12px', borderRadius: 999,
+                        background: navOff ? colour.warningSoft : colour.surface,
+                        color: navOff ? colour.ink : colour.inkMuted,
+                        border: `1px solid ${navOff ? colour.warningLine : colour.line}`
+                      }}>{navOff ? 'Not used ✓' : 'Not used'}</button>
                   </div>
                 )}
 

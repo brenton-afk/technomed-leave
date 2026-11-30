@@ -1008,6 +1008,16 @@ it to be on booking tabs"): `isServiceOnly` / `isNotAKit` in `systems.js`
 cards (`suppliesFor`) and no supply buttons (`systemsToSupply`,
 `kitWithDaySupplies`). The kit line in Google is left as typed.
 `serviceNotKit.test.js`.
+**Booked but not used** (Brent, 30 Nov 2026: "When we don't use AIRO or Nav.
+Even when it was booked, we need the ability to say not used"): the Navigation
+row in Edit booking has **Not used** (`data-nav-not-used`), which writes
+"Navigation not used" into the notes (`notesWithNavigationNotUsed` /
+`navigationNotUsed` in `systems.js`; "AIRO not used" typed by hand reads the
+same) and tapped again takes it out. The case keeps its `navigation` and gains
+`navigationNotUsed` (in `planSignature`); the week card shows it struck
+through, "· not used"; `brainlabService` bills nothing for it unless the
+booking's own Brainlab billing line says otherwise.
+`clinicalPlan/navigationNotUsed.test.js`.
 
 ### Brainlab billing, and the invoice from the bookings (Brent, 22 Nov 2026)
 

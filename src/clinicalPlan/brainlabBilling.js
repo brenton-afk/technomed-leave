@@ -1,4 +1,4 @@
-import { findNavigation } from './systems.js'
+import { findNavigation, navigationNotUsed } from './systems.js'
 import { STAFF } from '../staffConfig.js'
 
 // ─── What a case is billed to Brainlab (Brent, 22 Nov 2026) ──────────────────
@@ -73,6 +73,8 @@ const site = h => {
 export function brainlabService({ hospital, surgeon = '', procedure = '', kit = '', notes = '', brainlab = '' } = {}) {
   const said = brainlabLabel(brainlab)
   if (said) return { kind: said === 'none' ? null : said, why: 'Written on the booking', said: true }
+  // Booked but not used on the day (Brent, 30 Nov 2026): nothing to bill.
+  if (navigationNotUsed(`${procedure}\n${kit}\n${notes}`)) return { kind: null, why: 'Navigation booked but not used' }
   const where = site(hospital)
   const text = `${procedure}\n${kit}`
   const all = `${text}\n${notes}`

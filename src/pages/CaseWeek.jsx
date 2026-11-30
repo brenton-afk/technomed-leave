@@ -374,7 +374,9 @@ function NavigationNote({ surgicalCase, ink, compact }) {
       ...text(compact ? 'micro' : 'caption'), display: 'block',
       textTransform: 'none', letterSpacing: 0, lineHeight: 1.35,
       marginTop: 2, color: ink.muted, fontWeight: 600
-    }}>{surgicalCase.navigation}</span>
+    }}>{surgicalCase.navigationNotUsed
+      ? <span data-nav-not-used><s>{surgicalCase.navigation}</s> · not used</span>
+      : surgicalCase.navigation}</span>
   )
 }
 

@@ -404,6 +404,27 @@ export function isNavigationOnly(name) {
 }
 
 /** The navigation platforms named in a piece of text. */
+// ─── Navigation booked but not used (Brent, 30 Nov 2026) ────────────────────
+// "When we don't use AIRO or Nav. Even when it was booked, we need the ability
+// to say not used. It's rare but today it was booked and then not utilised."
+// A line in the notes says so; the platform the booking implies is still shown,
+// marked not used, and the Brainlab rules bill nothing for it.
+export const NAVIGATION_NOT_USED_LINE = 'Navigation not used'
+const NAV_NOT_USED = /\b(?:navigation|nav|airo|curve|brainlab)(?:\s*(?:\+|and|&)\s*curve)?\s*[:\-–—]?\s*(?:was\s+)?not\s+(?:used|utili[sz]ed)\b/i
+
+/** Whether the text says the navigation was not used on the day. Pure. */
+export function navigationNotUsed(text) {
+  return NAV_NOT_USED.test(String(text || ''))
+}
+
+/** The notes with the "not used" line added (on) or every such line taken out (off). Pure. */
+export function notesWithNavigationNotUsed(notes, on) {
+  const lines = String(notes || '').split('\n').filter(l => !NAV_NOT_USED.test(l))
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop()
+  if (on) lines.push(NAVIGATION_NOT_USED_LINE)
+  return lines.join('\n')
+}
+
 export function findNavigation(text) {
   const haystack = String(text || '')
   const excluded = n => {

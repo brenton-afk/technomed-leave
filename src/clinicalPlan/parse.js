@@ -1,7 +1,7 @@
 import { STAFF, parseRepNames } from '../staffConfig.js'
 import { parseKitSupplies } from './kitSupply.js'
 import {
-  findSystems, findLoanSets, systemWords, findNavigation, resolveKit, isNavigationOnly
+  findSystems, findLoanSets, systemWords, findNavigation, navigationNotUsed, resolveKit, isNavigationOnly
 } from './systems.js'
 import { parseLabelledDescription, parseKitField, hospitalCode, descriptionNotes } from './labelledFields.js'
 import { isPreOpNoise } from './preOpNoise.js'
@@ -1674,6 +1674,8 @@ export function readBooking(title, description, { colourSurgeon, knownPatient } 
     // The booking's own Brainlab billing line, as written (brainlabBilling.js).
     brainlab: String(labelled.brainlab || '').trim() || undefined,
     navigation: findNavigation(everything).join(' + ') || undefined,
+    // Booked but not used on the day (Brent, 30 Nov 2026).
+    navigationNotUsed: navigationNotUsed(everything) || undefined,
     notRequired: attendanceNotRequired(everything) || undefined,
     // The hospital told us about the case and said nobody from here is wanted
     // in the room. Worth having on the calendar — it is why a theatre is busy
