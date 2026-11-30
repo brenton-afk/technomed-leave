@@ -59,3 +59,38 @@ export function kitWithAutoOutrigger({ procedure, kit, notes } = {}) {
   if (HAS_OUTRIGGER.test(line) || !needsOutrigger({ procedure, notes })) return String(kit || '')
   return line ? `${line} / ${OUTRIGGER_KIT}` : OUTRIGGER_KIT
 }
+
+// ── Not needed for this one (Brent, 30 Nov 2026) ──
+// "It should be default but I should be able to tick Mariner Outrigger not
+// needed for this revision." The tick writes this line into the booking's
+// notes — OPTED_OUT already reads it, so the server never puts the Outrigger
+// back on a later save — and takes the Outrigger off the kit line.
+export const OUTRIGGER_OPT_OUT_LINE = 'Mariner Outrigger not needed'
+
+/** Whether the notes say the Outrigger is not wanted. Pure. */
+export function outriggerOptedOut(notes) {
+  return OPTED_OUT.test(String(notes || ''))
+}
+
+/** The notes with the opt-out line added (on) or every opt-out line taken out (off). Pure. */
+export function notesWithOutriggerOptOut(notes, on) {
+  const lines = String(notes || '').split('\n').filter(l => !OPTED_OUT.test(l))
+  if (on) lines.push(OUTRIGGER_OPT_OUT_LINE)
+  return lines.map(l => l.trimEnd()).filter((l, i, a) => l || (i > 0 && i < a.length - 1)).join('\n').trim()
+}
+
+/** The kit line with any Mariner Outrigger entry taken off. Pure. */
+export function kitWithoutOutrigger(kit) {
+  const line = String(kit || '')
+  if (!HAS_OUTRIGGER.test(line)) return line
+  const joiner = /\s\+\s/.test(line) ? ' + ' : ' / '
+  return line
+    .split(/\s*(?:\s\/\s|\s\+\s|,|;)\s*/)
+    .filter(part => part && !HAS_OUTRIGGER.test(part))
+    .join(joiner)
+}
+
+/** Whether the tick should be offered: the rule would add the Outrigger, notes aside. Pure. */
+export function outriggerApplies(procedure) {
+  return needsOutrigger({ procedure })
+}

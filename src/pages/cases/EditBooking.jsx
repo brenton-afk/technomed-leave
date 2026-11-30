@@ -2,6 +2,8 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import LoanTrail from './LoanTrail.jsx'
 import KitAfterCase from './KitAfterCase.jsx'
 import KitPicker from './KitPicker.jsx'
+import OutriggerOptOut from './OutriggerOptOut.jsx'
+import { notesWithOutriggerOptOut, kitWithoutOutrigger } from '../../clinicalPlan/outrigger.js'
 import { Overlay } from '../../design/Shell.jsx'
 import { useIsDesktop } from '../../design/viewport.js'
 import { CaseThread } from '../Chat.jsx'
@@ -1141,6 +1143,16 @@ export default function EditBooking({
                         kit={fields.kit || ''}
                         system={fields.system || ''}
                         onChange={next => setFields(c => ({ ...c, kit: next }))} />
+                    )}
+                    {/* Turn the automatic Outrigger down for this case (Brent,
+                        30 Nov 2026): the opt-out goes into the notes, so the
+                        save does not put it straight back. */}
+                    {f.key === 'kit' && (
+                      <OutriggerOptOut procedure={fields.procedure || ''} notes={notes}
+                        onChange={on => {
+                          setNotes(n => notesWithOutriggerOptOut(n, on))
+                          if (on) setFields(c => ({ ...c, kit: kitWithoutOutrigger(c.kit) }))
+                        }} />
                     )}
                   </React.Fragment>
                 ))}

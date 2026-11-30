@@ -1,4 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react'
+import OutriggerOptOut from './OutriggerOptOut.jsx'
+import { notesWithOutriggerOptOut } from '../../clinicalPlan/outrigger.js'
 import { isRhh } from '../../clinicalPlan/etbs.js'
 import { assumedKit } from '../../clinicalPlan/deduceKit.js'
 import { suggestSystems, SYSTEM_GROUPS } from '../../clinicalPlan/systemSuggestions.js'
@@ -602,6 +604,14 @@ export default function NewBooking({ user, date: openOn, alreadyBooked = [], spo
                   .map(s => <option key={s} value={s}>{s}</option>)}
               </select>
             </div>
+
+            {/* The automatic Outrigger can be turned down for one case
+                (Brent, 30 Nov 2026). */}
+            <OutriggerOptOut procedure={procedure} notes={notes}
+              onChange={on => {
+                setNotes(n => notesWithOutriggerOptOut(n, on))
+                if (on) setSystems(list => list.filter(x => !/outrigger/i.test(x.name)))
+              }} />
 
             <div style={{ marginBottom: space.md }}>
               <Label>Is anyone from TechnoMed needed in the room?</Label>

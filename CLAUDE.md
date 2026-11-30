@@ -1697,6 +1697,15 @@ says redo"): `needsOutrigger` needs spine — a level below the neck, a spine
 word or a posterior construct word — and refuses cranial words (crani…, burr
 hole, shunt, stereotactic, biopsy, lesion, tumour …) unless a thoracolumbar
 level is named. "Redo" alone is not enough.
+**Turned down for one case** (Brent, 30 Nov 2026: "It should be default but
+I should be able to tick Mariner Outrigger not needed for this revision"):
+`cases/OutriggerOptOut.jsx` (`data-no-outrigger`), on Add booking (under the
+systems) and Edit booking (under the kit), shown only where the rule would
+add it (`outriggerApplies`). Ticking writes "Mariner Outrigger not needed"
+into the notes (`notesWithOutriggerOptOut` — the line `OPTED_OUT` already
+reads, so a later save never puts it back) and takes it off the kit
+(`kitWithoutOutrigger`, or off the chosen systems); unticking takes the line
+out and the next save adds it again. `outriggerOptOut.test.jsx`.
 **…and no automatic spinal kit on any cranial booking** (Brent, same day: "It
 must not mix in spine implants into cranial bookings — that's a bad
 mistake"). `isCranialCase` in `src/clinicalPlan/cranial.js` (pure,

@@ -65,3 +65,30 @@ describe('on the booking', () => {
     expect([...r.systems, ...r.extras]).toContain('Mariner Outrigger')
   })
 })
+
+// Brent, 30 Nov 2026: "I should be able to tick Mariner Outrigger not needed
+// for this revision."
+import { notesWithOutriggerOptOut, outriggerOptedOut, kitWithoutOutrigger, outriggerApplies, OUTRIGGER_OPT_OUT_LINE } from './outrigger.js'
+describe('Mariner Outrigger not needed for this case', () => {
+  const procedure = 'Revision L4-5 posterior fusion'
+  it('is offered only where the rule would add it', () => {
+    expect(outriggerApplies(procedure)).toBe(true)
+    expect(outriggerApplies('C5-6 ACDF')).toBe(false)
+  })
+  it('the tick writes a notes line the rule reads, and keeps it off on a later save', () => {
+    const notes = notesWithOutriggerOptOut('Bring the long rods', true)
+    expect(notes).toBe(`Bring the long rods\n${OUTRIGGER_OPT_OUT_LINE}`)
+    expect(outriggerOptedOut(notes)).toBe(true)
+    expect(kitWithAutoOutrigger({ procedure, kit: 'Mariner (Consignment)', notes })).toBe('Mariner (Consignment)')
+  })
+  it('untick takes the line out and the Outrigger comes back', () => {
+    const notes = notesWithOutriggerOptOut(`Bring the long rods\n${OUTRIGGER_OPT_OUT_LINE}`, false)
+    expect(notes).toBe('Bring the long rods')
+    expect(kitWithAutoOutrigger({ procedure, kit: 'Mariner', notes })).toBe(`Mariner / ${OUTRIGGER_KIT}`)
+  })
+  it('takes the Outrigger off the kit line, keeping the rest and its separator', () => {
+    expect(kitWithoutOutrigger('Mariner (Consignment) / Mariner Outrigger (DNO) (Calvary Loan)')).toBe('Mariner (Consignment)')
+    expect(kitWithoutOutrigger('Diplomat (Consignment) + Mariner Outrigger (DNO)')).toBe('Diplomat (Consignment)')
+    expect(kitWithoutOutrigger('Diplomat')).toBe('Diplomat')
+  })
+})
