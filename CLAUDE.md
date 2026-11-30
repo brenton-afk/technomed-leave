@@ -284,6 +284,19 @@ another file of that distributor, or say there is none — shared in Redis
 "Look in Dropbox again" refreshes). **Tray list** opens the system's kit in the
 Kit room at its trays (`KitRoom openKit/openFocus`). Only catalogued paths open.
 `src/pages/FileBrowser.jsx` now serves only filed usage sheets.
+**The gap hunt** (Brent, 30 Nov 2026: "Check the resources page for gaps. Hunt
+relentlessly through my email and Dropbox … then online"). `slotOf` now reads
+"OpTech", "Op Tech", "TechGuide" and a bare "Tech" word as a technique
+("Device Tech" excepted — the distributor), and never an IFU
+("Reform_Ti_STG_RevA IFU"); `systemsForFile` keeps a lumbar file off a
+cervical system and takes `SYSTEM_ALIASES` (Globus: ACP, Archon, Helix,
+Fortify — their files sit in the NuVasive folders). The ARTGs and techniques
+found in email and on the makers' sites were filed through the Claude Inbox
+(`_dropboxInbox.js`: `ALLOWED` now `/Distributors/` too; a `url` source from
+`URL_HOSTS` only — orthofix.com, thespinemarketgroup.com — SHA-256 checked).
+Still to ask for: KT's ARTGs (Lonestar, Firebird, Forza XP), current Diplomat
+and MOBIS techniques (Signus), a Catenary technique (E4 sent only quick
+reference cards), and whether 275794 covers the Mariner Outrigger.
 **Upload into a slot** (Aimee, 17 Nov 2026: "it doesn't allow you to upload a
 document … uploaded the Shoreline one to the distributor folder but it didn't
 appear"): the Change sheet has **Upload a file** (`resources=upload`; ≤2.8 MB
@@ -2872,8 +2885,8 @@ portal writes the file (`api/_dropboxInbox.js`, `deliverInbox`, run first by
 file (`base64` + `sha256`) or `kind: 'edit'` — `appendRows` (styled like the
 last row), `replaceInFormulas`, `setCell`, `autoFilter` applied with exceljs,
 checked to keep Toni's workbook cell for cell. Only into `ALLOWED`
-(`/Admin/Accounts/`, and `/Distributors/MAC Surgical/` for project drawings and
-IFUs — Brent, 25 Nov 2026), never the usage tree; a file too big for a note
+(`/Admin/Accounts/`, and `/Distributors/` — MAC Surgical's drawings and IFUs
+from 25 Nov 2026, every distributor's reference documents from 30 Nov), never the usage tree; a file too big for a note
 names an email it is attached to instead (`gmail: {mailbox, messageId,
 filename}`, our own mailboxes only, `attachmentByName` in `_gmail.js`) and the
 portal fetches it, the SHA-256 still checked; `replaces` (the Dropbox

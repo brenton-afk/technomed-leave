@@ -99,3 +99,27 @@ describe('uploading a reference file', () => {
     expect(out.path).not.toMatch(/\.\.|ALL SURGEON USAGE/)
   })
 })
+
+// Brent, 30 Nov 2026: the gap hunt found techniques the page could not see.
+describe('names the gap hunt found', () => {
+  it('reads OpTech, Tech and TechGuide as techniques, never an IFU', () => {
+    expect(slotOf('Reform_POCT_Tech_Rev_A.pdf')).toBe('technique')
+    expect(slotOf('FORTIFY_TechGuide_RevC.pdf')).toBe('technique')
+    expect(slotOf('1a.FX-1902 FORZA XP OpTech - FMR.pdf')).toBe('technique')
+    expect(slotOf('Reform_Ti_STG_RevA IFU.pdf')).toBe('')
+    expect(slotOf('cylox-st-intIFU.pdf')).toBe('')
+    expect(slotOf('Device Technologies Commissioned Agent Agreement.pdf')).toBe('')
+    expect(slotOf('Device Tech Shoreline Interbody return.xlsx')).toBe('')
+    expect(slotOf('2022-01-06 device tech consignment shoreline rt sea-85-6507.pdf')).toBe('')
+  })
+  it('files the plates and Fortify under Globus, X-Core under Nuvasive', () => {
+    const globus = carriedSystems().filter(s => s.distributor === 'globus')
+    expect(systemsForFile('/Distributors/NuVasive/Plates/ACP technique guide.PDF', globus)).toEqual(['Globus'])
+    expect(systemsForFile('/Distributors/Nuvasive/Fortify/FORTIFY_TechGuide_RevC.pdf', globus)).toEqual(['Globus'])
+    expect(systemsForFile('/Distributors/NuVasive/XCore/XCore 2 Technique Guide.PDF', globus)).toEqual(['Nuvasive'])
+  })
+  it('keeps a lumbar technique off a cervical system', () => {
+    const e4 = carriedSystems().filter(s => s.distributor === 'e4')
+    expect(systemsForFile('/Distributors/E4 Surgical/Reform MC Surgical Technique (Lumbar).pdf', e4)).toEqual([])
+  })
+})

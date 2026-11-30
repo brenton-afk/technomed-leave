@@ -41,7 +41,10 @@ export function slotOf(name = '') {
   const n = String(name).toLowerCase()
   if (/(^|[^a-z])artg([^a-z]|$)/.test(n)) return 'artg'
   if (/rebate|prosthes[ie]s\s*list|prescribed\s*list|(^|[^a-z])pl\s*codes?|billing\s*codes?|charge\s*sheet/.test(n)) return 'rebate'
-  if (/surgical[\s_-]*tech(nique)?|op(erative)?[\s_-]*technique|technique[\s_-]*guide|surgical[\s_-]*(guide|protocol)|(^|[^a-z])stg([^a-z]|$)/.test(n)) return 'technique'
+  // An IFU is not a technique, whatever else its name says ("Reform_Ti_STG_RevA IFU").
+  if (/(^|[^a-z])ifu([^a-z]|$)|instructions[\s_-]*for[\s_-]*use/.test(n)) return ''
+  // "Device Tech" is the distributor, not a technique.
+  if (/surgical[\s_-]*tech(nique)?|op(erative)?[\s_-]*tech(nique)?|tech(nique)?[\s_-]*guide|surgical[\s_-]*(guide|protocol)|(^|[^a-z])(stg|tech)([^a-z]|$)/.test(n.replace(/device[\s_-]*tech(nologies)?/g, ''))) return 'technique'
   return ''
 }
 
@@ -65,16 +68,29 @@ const wordAt = (text, w) => {
  * in its path, then the most of them, then the one named deepest (a file in Nuvasive/Reline is
  * REline's). Several systems tied on both get it. Pure.
  */
+// Products a system's own name does not say (Brent, 30 Nov 2026): the ACP,
+// Archon and Helix plates and Fortify are Globus's, though their files sit in
+// the NuVasive folders — as the price list's ranges already say.
+export const SYSTEM_ALIASES = { Globus: ['acp', 'archon', 'helix', 'fortify'] }
+const SPINE_REGION = /(^|[^a-z])(lumbar|cervical)([^a-z]|$)/
+
 export function systemsForFile(path, systems) {
   const text = String(path || '').toLowerCase()
+  const fileRegion = text.split('/').pop().match(SPINE_REGION)?.[2]
   let best = [], top = -1
   for (const s of systems) {
-    const ws = wordsOf(s.system)
-    const spots = ws.map(w => wordAt(text, w)).filter(i => i >= 0)
-    if (!spots.length) continue
-    // Every word of a system named beats some of a longer one's (a Mariner
-    // MIS technique is Mariner's, not Mariner Outrigger's).
-    const score = (spots.length === ws.length ? 1e6 : 0) + spots.length * 10000 + Math.max(...spots)
+    // A lumbar technique is never a cervical system's (Reform MC Lumbar).
+    const region = s.system.toLowerCase().match(SPINE_REGION)?.[2]
+    if (fileRegion && region && fileRegion !== region) continue
+    let score = -1
+    for (const ws of [wordsOf(s.system), ...(SYSTEM_ALIASES[s.system] || []).map(w => [w])]) {
+      const spots = ws.map(w => wordAt(text, w)).filter(i => i >= 0)
+      if (!spots.length) continue
+      // Every word of a system named beats some of a longer one's (a Mariner
+      // MIS technique is Mariner's, not Mariner Outrigger's).
+      score = Math.max(score, (spots.length === ws.length ? 1e6 : 0) + spots.length * 10000 + Math.max(...spots))
+    }
+    if (score < 0) continue
     if (score > top) { top = score; best = [s.system] } else if (score === top) best.push(s.system)
   }
   return best

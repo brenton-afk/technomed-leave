@@ -20,7 +20,12 @@ import { listFolder, downloadFile, uploadFile, fileMetadata, deletePath } from '
 import { attachmentByName } from './_gmail.js'
 
 export const INBOX = '/Admin/Claude Inbox'
-export const ALLOWED = ['/admin/accounts/', '/distributors/mac surgical/']
+// /Distributors/ for reference documents (ARTG certificates, techniques) —
+// Brent, 30 Nov 2026: "Hunt … for the missing documentation" and file it.
+export const ALLOWED = ['/admin/accounts/', '/distributors/']
+// A public document a maker publishes (a surgical technique) is fetched from
+// these hosts only, over https, and must still match its SHA-256.
+export const URL_HOSTS = ['orthofix.com', 'www.orthofix.com', 'corp.orthofix.com', 'thespinemarketgroup.com']
 const LOG = 'dropbox:inbox:log'
 
 const OPS = new Set(['appendRows', 'replaceInFormulas', 'setCell', 'autoFilter'])
@@ -55,11 +60,24 @@ export function readDelivery(json) {
     return { path, gmail: { mailbox: String(mailbox), messageId: String(messageId), filename: String(filename) },
       sha256: String(d.sha256).toLowerCase(), replaces: d?.replaces ? String(d.replaces) : null }
   }
+  if (d?.url) {
+    let u
+    try { u = new URL(String(d.url)) } catch { return { error: 'bad url' } }
+    if (u.protocol !== 'https:' || !URL_HOSTS.includes(u.hostname)) return { error: 'url not allowed' }
+    if (!/^[0-9a-f]{64}$/i.test(String(d.sha256 || ''))) return { error: 'checksum missing' }
+    return { path, url: u.href, sha256: String(d.sha256).toLowerCase(), replaces: d?.replaces ? String(d.replaces) : null }
+  }
   const bytes = Buffer.from(String(d?.base64 || ''), 'base64')
   if (!bytes.length) return { error: 'empty file' }
   const sha = createHash('sha256').update(bytes).digest('hex')
   if (sha !== String(d?.sha256 || '').toLowerCase()) return { error: 'checksum does not match' }
   return { path, bytes, replaces: d?.replaces ? String(d.replaces) : null }
+}
+
+async function fetchPublic(url) {
+  const r = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(45000) }).catch(() => null)
+  if (!r?.ok) return null
+  return Buffer.from(await r.arrayBuffer())
 }
 
 /** Delivers every note in the inbox. Returns what happened to each. */
@@ -81,9 +99,11 @@ export async function deliverInbox() {
       }
       let bytes = d.bytes
       if (d.edits) bytes = await editWorkbook(await downloadFile(d.path), d.edits)
-      if (d.gmail) {
-        bytes = await attachmentByName(d.gmail.mailbox, d.gmail.messageId, d.gmail.filename)
-        if (!bytes) { out.push({ note: e.name, error: 'attachment not found' }); continue }
+      if (d.gmail || d.url) {
+        bytes = d.gmail
+          ? await attachmentByName(d.gmail.mailbox, d.gmail.messageId, d.gmail.filename)
+          : await fetchPublic(d.url)
+        if (!bytes) { out.push({ note: e.name, error: d.gmail ? 'attachment not found' : 'download failed' }); continue }
         if (createHash('sha256').update(bytes).digest('hex') !== d.sha256) {
           out.push({ note: e.name, error: 'checksum does not match' })
           continue

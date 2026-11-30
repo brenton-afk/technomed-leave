@@ -21,7 +21,7 @@ describe('Dropbox delivery notes', () => {
     expect(readDelivery(note('/ALL SURGEON USAGE/x.xlsx', 'x')).error).toBe('path not allowed')
     expect(readDelivery(note('/Tray Lists/x.xlsx', 'x')).error).toBe('path not allowed')
     expect(readDelivery(note('/Distributors/MAC Surgical/K-Wire/x.pdf', 'x')).error).toBeUndefined()
-    expect(readDelivery(note('/Distributors/Signus/x.pdf', 'x')).error).toBe('path not allowed')
+    expect(readDelivery(note('/Distributors/Signus/x.pdf', 'x')).error).toBeUndefined()
     expect(readDelivery(note('/Admin/Accounts/../ALL SURGEON USAGE/x', 'x')).error).toBe('bad path')
   })
   it('takes a file attached to an email in our own mailbox', () => {
@@ -67,5 +67,21 @@ describe('edits to a workbook already in Dropbox', async () => {
     expect(readDelivery({ kind: 'edit', path: '/Admin/Accounts/a.xlsx', edits: [{ op: 'setCell', sheet: 'x' }] }).error).toMatch(/which version/)
     expect(readDelivery({ kind: 'edit', path: '/Admin/Accounts/a.txt', replaces: 'h', edits: [] }).error).toMatch(/xlsx/)
     expect(readDelivery({ kind: 'edit', path: '/Admin/Accounts/a.xlsx', replaces: 'h', edits: [{ op: 'drop', sheet: 'x' }] }).error).toBe('bad edits')
+  })
+})
+
+// Brent, 30 Nov 2026: a maker's published technique is fetched from its own
+// site — named hosts, https, the checksum still required.
+describe('a document from a maker\'s website', () => {
+  const sha256 = 'b'.repeat(64)
+  it('takes the named hosts only, over https', () => {
+    const ok = readDelivery(JSON.stringify({ path: '/Distributors/KT Medical/Firebird/a.pdf', url: 'https://orthofix.com/wp-content/uploads/a.pdf', sha256 }))
+    expect(ok.url).toBe('https://orthofix.com/wp-content/uploads/a.pdf')
+    expect(readDelivery(JSON.stringify({ path: '/Distributors/x/a.pdf', url: 'https://evil.example/a.pdf', sha256 })).error).toBe('url not allowed')
+    expect(readDelivery(JSON.stringify({ path: '/Distributors/x/a.pdf', url: 'http://orthofix.com/a.pdf', sha256 })).error).toBe('url not allowed')
+    expect(readDelivery(JSON.stringify({ path: '/Distributors/x/a.pdf', url: 'https://orthofix.com/a.pdf' })).error).toBe('checksum missing')
+  })
+  it('never writes into the usage tree', () => {
+    expect(readDelivery(JSON.stringify({ path: '/ALL SURGEON USAGE/a.pdf', url: 'https://orthofix.com/a.pdf', sha256 })).error).toBe('path not allowed')
   })
 })
