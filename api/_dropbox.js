@@ -247,8 +247,10 @@ export async function thumbnail(path, { size = 'w1024h768' } = {}) {
 }
 
 /** One file's bytes (not under the locked usage tree). */
-export async function downloadFile(path) {
-  assertUsageReadable(path)
+export async function downloadFile(path, { portalFiled = false } = {}) {
+  // `portalFiled`: a file the portal itself filed (the caller has checked),
+  // as for temporaryLink — the rest of the usage tree stays locked.
+  if (!portalFiled) assertUsageReadable(path)
   const res = await fetch('https://content.dropboxapi.com/2/files/download', {
     method: 'POST',
     headers: { ...(await authHeaders()), 'Dropbox-API-Arg': apiArg({ path }) }

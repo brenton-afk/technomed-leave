@@ -773,6 +773,31 @@ export default function UsageScan({ user, switcher, initialPages, onReadAsResupp
     }
   }
 
+  // From Past scans: a filed case whose email never went, sent with the scan
+  // the portal filed (no pages on this phone needed).
+  const [sendingId, setSendingId] = useState(null)
+  async function sendFromHistory(h) {
+    setBusy(true); setSendingId(h.id); setError(''); setNotice('')
+    try {
+      const res = await fetch('/api/usage/agent?action=email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({ usageId: h.id })
+      })
+      const data = await readJson(res)
+      const went = (data.results || []).filter(r => r.ok && !r.test).map(r => r.name)
+      const missed = (data.results || []).filter(r => !r.ok && !r.held).map(r => `${r.name}: ${r.error || 'not sent'}`)
+      if (!data.results) throw new Error(data.error || 'The usage email could not be sent — try again.')
+      if (went.length) setNotice(`Sent to ${went.join(', ')}${data.scanAttached ? ', with the filed scan' : ` — without the scan (${data.scanError || 'not found'})`}.`)
+      if (missed.length) setError(`Not sent — ${missed.join('; ')}`)
+      if (!went.length && !missed.length) setNotice('Nothing left to send — every distributor already had it.')
+      loadHistory()
+    } catch (err) {
+      setError(err.message)
+    }
+    setBusy(false); setSendingId(null)
+  }
+
   // The earlier filing of this same usage, emailed now with this scan's pages.
   async function sendEarlierCase(usageId) {
     setBusy(true); setError(''); setNotice('')
@@ -900,6 +925,15 @@ export default function UsageScan({ user, switcher, initialPages, onReadAsResupp
                   {sent > 0 && <span style={{ fontSize: 11, fontWeight: 600, padding: '3px 9px', borderRadius: 20, background: '#eaf4fc', color: BLUE }}>{sent} emailed</span>}
                   {failed > 0 && <span style={{ fontSize: 11, fontWeight: 600, padding: '3px 9px', borderRadius: 20, background: '#fdecea', color: '#c0392b' }}>{failed} failed</span>}
                   {heldBack > 0 && <span style={{ fontSize: 11, fontWeight: 600, padding: '3px 9px', borderRadius: 20, background: AMBER, color: AMBER_TEXT }}>{heldBack} held — already sent</span>}
+                  {/* Filed but never emailed — the phone lost signal after
+                      filing (Aimee, 30 Nov 2026). Sent from here with the
+                      scan the portal filed, so nobody scans it again. */}
+                  {h.unsent?.length > 0 && (
+                    <button type="button" data-send-unsent={h.id} onClick={() => sendFromHistory(h)} disabled={busy}
+                      style={{ fontSize: 12, fontWeight: 700, padding: '4px 12px', minHeight: 32, borderRadius: 20, cursor: busy ? 'default' : 'pointer', border: 'none', background: '#c0392b', color: 'white' }}>
+                      {busy && sendingId === h.id ? 'Sending…' : 'Not emailed — send now'}
+                    </button>
+                  )}
                   {h.amendments > 0 && <span style={{ fontSize: 11, fontWeight: 600, padding: '3px 9px', borderRadius: 20, background: '#fff3cd', color: '#856404' }}>Amended{h.amendments > 1 ? ` ×${h.amendments}` : ''}</span>}
                   {/* Something missed after it had gone — Aimee's cross link. */}
                   {(user?.isAdmin || (h.createdByEmail && h.createdByEmail === user?.email)) && (

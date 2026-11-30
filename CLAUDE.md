@@ -3293,6 +3293,13 @@ Invariants worth preserving:
   the usage email now** (`data-send-earlier`) → `action=email` on the earlier
   case with this scan's pages; a distributor that already had it is held as
   usual.
+  And **without scanning again** (Brent: "The scan is saved though so we can
+  leave the hospital without double scanning?"): Past scans shows **Not
+  emailed — send now** (`data-send-unsent`, from `unsent` on `action=list`) on
+  such a case; `action=email` with no pages attaches the scan the portal filed
+  (`{folder}_Usage_Scan.pdf`, only when in `filesSaved`, read with
+  `downloadFile(path, { portalFiled: true })` — the rest of the usage tree
+  stays locked).
   **Remove duplicate** (admins, or whoever scanned it) takes a case off history,
   Still owed and matching — `removeUsageRecord`, kept under `usage:removed`,
   never erased; Dropbox and the email log are untouched.

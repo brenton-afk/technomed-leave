@@ -72,3 +72,10 @@ describe('a filed case the email never left (30 Nov 2026)', () => {
     expect(unsentDistributors({ items, emailsSent: [{ key: 'signus', ok: true, test: true }, { key: 'device', ok: false }] })).toEqual(['signus', 'device'])
   })
 })
+
+describe('Past scans says which filed cases were never emailed', () => {
+  it('a removed or fully sent case is not offered', () => {
+    expect(unsentDistributors({ items: [{ distributorKey: 'signus', excluded: true }], emailsSent: [] })).toEqual([])
+    expect(unsentDistributors({ items: [{ distributorKey: 'signus', manualReview: true }], emailsSent: [] })).toEqual([])
+  })
+})

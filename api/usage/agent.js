@@ -25,11 +25,11 @@ import { splitBoostReadings, boostPagesFromWhole, cleanBoostPages, splitPages } 
 import { splitDtbvReadings, dtbvPagesFromWhole, splitFormPages, DTBV_FORM_FILE } from '../_dtbvPages.js'
 import {
   caseFolderPath, saveUsageFiles, dropboxConfigured,
-  listFolder, temporaryLink, resourcesRoot, usageRoot, patientHistory, uploadFile, caseFoldersOnDay
+  listFolder, temporaryLink, resourcesRoot, usageRoot, patientHistory, uploadFile, caseFoldersOnDay, downloadFile
 } from '../_dropbox.js'
 import { amendItems, changesByDistributor, amendGaps } from '../_usageAmend.js'
 import { earlierSends } from '../_usageRepeat.js'
-import { findDuplicate, freeFolderName } from '../_usageDuplicate.js'
+import { findDuplicate, freeFolderName, unsentDistributors } from '../_usageDuplicate.js'
 import { sendUsageEmail, sendBoostTrackingEmail, sendDtbvFormEmail } from '../_email.js'
 import { getNoticeSettings, usageGreetingsFrom } from '../_bookingNotices.js'
 import { sendStocktakeCopy, sweepStocktakeSoon, liveDeps, stocktakeLive } from '../_stocktakeCopy.js'
@@ -605,6 +605,22 @@ async function handleEmail(req, res, session) {
     }
   }
 
+  // No pages with the request — sent later from Past scans, after the phone
+  // lost signal between filing and sending (Aimee, 30 Nov 2026). The scan the
+  // portal filed for this case is attached instead: it is the usage pages
+  // only, as a distributor's scan is.
+  if (!scanPdf && !(Array.isArray(pages) && pages.length) && record.dropboxPath && dropboxConfigured()) {
+    const name = `${record.folderName}_Usage_Scan.pdf`
+    if ((record.filesSaved || []).includes(name)) {
+      try {
+        scanPdf = await downloadFile(`${record.dropboxPath.replace(/\/+$/, '')}/${name}`, { portalFiled: true })
+        scanError = ''
+      } catch (err) {
+        scanError = `the filed scan could not be read from Dropbox (${err.message})`
+      }
+    }
+  }
+
   const results = []
   let trackingFiled = ''
 
@@ -1161,6 +1177,8 @@ async function handleList(req, res) {
       dropboxPath: r.dropboxPath,
       filesSaved: r.filesSaved || [],
       emailsSent: r.emailsSent || [],
+      // Filed, but the email never reached these distributors.
+      unsent: r.removed ? [] : unsentDistributors(r),
       amendments: (r.amendments || []).length,
       // A Boost case, and whether its tracking form has gone (scan/BoostForm.jsx).
       hasBoost: (r.items || []).some(i => i.distributorKey === 'device_boost' && !i.excluded),
