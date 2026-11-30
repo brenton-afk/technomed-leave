@@ -3064,7 +3064,7 @@ labels onto multi-label glossy sheets … generate the right number of labels
 onto the right sized sheet"). On A4, `PrintSheet.jsx` offers the label's own
 Avery layout or a blank sheet from `src/labels/sheetStocks.js` (`STOCKS`: Avery
 L7765 gloss 8-up, 980014 gloss 14-up — layout estimated, `check`, test print
-first — L7165, L7163, J8162 / L7162, L7160, L7169, L7168, L7651; `stocksFor`
+first — L7165, L7163, J8162 / L7162, L7160, **L7157** (64 × 24.3, 33 a sheet — the office's box of Avery 936108, Brent 30 Nov 2026), L7169, L7168, L7651; `stocksFor`
 puts the sheets the design fits first), remembered per label
 (`tm_label_stock:{id}`). One label **fills the sheet** from the start place by
 itself until a quantity is typed (**Fill the sheet** puts it back); a picture

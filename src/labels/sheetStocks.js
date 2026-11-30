@@ -17,6 +17,11 @@ export const STOCKS = [
   { id: 'L7163', name: 'Avery L7163 · 99.1 × 38.1 · 14 per sheet', note: 'Address labels.', label: { w: 99.1, h: 38.1 }, across: 2, down: 7, left: 4.65, top: 15.15, pitchX: 101.6, pitchY: 38.1 },
   { id: 'J8162', name: 'Avery J8162 / L7162 · 99.1 × 33.9 · 16 per sheet', label: { w: 99.1, h: 33.9 }, across: 2, down: 8, left: 4.65, top: 12.9, pitchX: 101.6, pitchY: 33.9 },
   { id: 'L7160', name: 'Avery L7160 · 63.5 × 38.1 · 21 per sheet', note: 'Address labels.', label: { w: 63.5, h: 38.1 }, across: 3, down: 7, left: 7.21, top: 15.15, pitchX: 66.04, pitchY: 38.1 },
+  // Brent, 30 Nov 2026: the box in the office — Avery Eco white address labels,
+  // 936108, template L7157. 3 × 11, no gap between rows, 2 mm between columns,
+  // centred on the A4 sheet (Avery's template).
+  { id: 'L7157', name: 'Avery L7157 · 64 × 24.3 · 33 per sheet', note: 'White address labels, laser or inkjet (Avery 936108 — the box in the office).',
+    label: { w: 64, h: 24.3 }, across: 3, down: 11, left: 7, top: 14.85, pitchX: 66, pitchY: 24.3 },
   { id: 'L7169', name: 'Avery L7169 · 99.1 × 139 · 4 per sheet', label: { w: 99.1, h: 139 }, across: 2, down: 2, left: 4.65, top: 9.5, pitchX: 101.6, pitchY: 139 },
   { id: 'L7168', name: 'Avery L7168 · 199.6 × 143.5 · 2 per sheet', label: { w: 199.6, h: 143.5 }, across: 1, down: 2, left: 5.2, top: 5, pitchX: 0, pitchY: 143.5 },
   { id: 'L7651', name: 'Avery L7651 · 38.1 × 21.2 · 65 per sheet', label: { w: 38.1, h: 21.2 }, across: 5, down: 13, left: 4.75, top: 10.7, pitchX: 40.64, pitchY: 21.2 }
