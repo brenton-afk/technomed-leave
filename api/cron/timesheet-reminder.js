@@ -18,6 +18,7 @@ import { ingestBookings } from '../calendar/today.js'
 import { archiveChat } from '../_chatArchive.js'
 import { resourceCatalogue } from '../_resources.js'
 import { refreshPriceBook } from '../_priceStore.js'
+import { sweepStocktakeSoon } from '../_stocktakeCopy.js'
 
 // ─── The two daily runs ──────────────────────────────────────────────────────
 // Vercel's Hobby plan allows two scheduled jobs, so both share this function
@@ -109,7 +110,9 @@ export default async function handler(req, res) {
       try { out[start] = (await advancePayRun(start, { notify: sendPayRunEmail })).step }
       catch (err) { console.error('pay run failed:', err.message); out[start] = { error: err.message } }
     }
-    return res.status(200).json({ ran: 'payrun', periods: out })
+    // Ben's stock-take copies of the week's Signus usages (until 7pm Fri 4 Dec 2026).
+    const stocktake = await sweepStocktakeSoon().catch(err => ({ error: err.message }))
+    return res.status(200).json({ ran: 'payrun', periods: out, stocktake })
   }
 
   // Overnight (Vercel Pro, Brent 6 Nov 2026): yesterday's chat to the Dropbox

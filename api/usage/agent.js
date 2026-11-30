@@ -32,6 +32,7 @@ import { earlierSends } from '../_usageRepeat.js'
 import { findDuplicate, freeFolderName } from '../_usageDuplicate.js'
 import { sendUsageEmail, sendBoostTrackingEmail, sendDtbvFormEmail } from '../_email.js'
 import { getNoticeSettings, usageGreetingsFrom } from '../_bookingNotices.js'
+import { sendStocktakeCopy, sweepStocktakeSoon, liveDeps, stocktakeLive } from '../_stocktakeCopy.js'
 
 // Usage scanning lives in this one function, routed by ?action=, for the same
 // reason as api/meetings/agent.js: Vercel's Hobby plan caps a deployment at 12
@@ -755,6 +756,12 @@ async function handleEmail(req, res, session) {
     })()
   if (!test) await saveUsageRecord(updated)
 
+  // Ben's stock-take copy of a Signus usage, until 7pm Fri 4 Dec 2026
+  // (api/_stocktakeCopy.js). Its own email; never stops this one.
+  if (!test && stocktakeLive() && results.some(r => r.key === 'signus' && r.ok && !r.test)) {
+    try { await sendStocktakeCopy(updated, await liveDeps()) } catch (err) { console.error('stock take copy:', err.message) }
+  }
+
   const failed = results.filter(r => !r.ok)
   return res.status(failed.length && failed.length === results.length ? 502 : 200).json({
     results,
@@ -1136,6 +1143,9 @@ async function handleSalesCheck(req, res) {
 
 async function handleList(req, res) {
   const limit = Math.min(parseInt(req.query.limit || '50', 10) || 50, 100)
+  // Any Signus usage of the week still owed Ben's stock-take copy goes now
+  // (throttled to once every ten minutes; nothing after 7pm Fri 4 Dec).
+  if (stocktakeLive()) await sweepStocktakeSoon().catch(err => console.error('stock take sweep:', err.message))
   const history = await getUsageHistory(limit)
   return res.status(200).json({
     records: history.map(r => ({

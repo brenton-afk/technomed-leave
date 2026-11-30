@@ -592,6 +592,11 @@ export async function sendBoostTrackingEmail({ to, cc, subject, pdf, pdfFilename
  * DTBV item (api/_dtbvPages.js; Brent, 26 Nov 2026). Usually it travels inside
  * the DTBV usage email instead.
  */
+/** The stock-take copy of a Signus usage to Ben (api/_stocktakeCopy.js). From the portal. */
+export async function sendStocktakeEmail(args) {
+  return send(args)
+}
+
 export async function sendDtbvFormEmail({ to, cc, subject, pdf, pdfFilename, test, sender, caseId }) {
   const body = 'Please find the DTBV allograft usage record attached.'
   const heading = `${test ? '[TEST] ' : ''}DTBV allograft form – ${subject}`

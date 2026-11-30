@@ -3393,6 +3393,20 @@ Invariants worth preserving:
   surgeon (it would make a new surgeon folder) unless `newSurgeonConfirmed`. A
   record already saved wrong is corrected on read by `api/_usageFixes.js` —
   keyed by a SHA-256 of its old folder name, never the name.
+- **Signus usage copied to Ben for the stock take** (Brent, 30 Nov 2026:
+  "From 4pm today until 7pm Friday 4/12/26 all Signus usages need to be sent
+  separately to Ben, just with a simplified version of the excel spreadsheet",
+  plus the week's Signus usages already sent). `api/_stocktakeCopy.js`: a
+  case whose usage really went to Signus (not a test) since Mon 30 Nov 00:00
+  Hobart gets one email to `STOCKTAKE_TO` (ben@ only, from the portal, label
+  "Stock take") with a sheet of its Signus lines — details, then Reference,
+  Description, Size, Lot, Qty, Stock (`stocktakeWorkbook`) — once
+  (`stocktakeCopy` on the record, claimed as `signus_stocktake`). Sent right
+  after `action=email`, and swept for any still owed from Past scans
+  (`action=list`) and the hourly cron, under a shared ten-minute lock
+  (`stocktake:sweep`). Nothing goes after `STOCKTAKE_UNTIL` (7pm AEDT Fri
+  4 Dec 2026) — then this can be removed. Off under vitest unless
+  `STOCKTAKE=on`. `api/stocktakeCopy.test.js`.
 - **Tap a past usage to see its files** (Brent, 9 Nov 2026: "tap the usage
   from past scanned usages and see your scanned files"). In Past scans the
   case's name is a button (`data-open-usage`) that opens `scan/CaseFiles.jsx`:
