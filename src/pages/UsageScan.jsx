@@ -773,6 +773,29 @@ export default function UsageScan({ user, switcher, initialPages, onReadAsResupp
     }
   }
 
+  // The rep emailed it themselves (Aimee, 30 Nov 2026): record it, so the
+  // portal stops offering to send it again.
+  async function markSentByHand(h) {
+    const sure = window.confirm(`Mark ${h.folderName} as already emailed?\n\n`
+      + 'Only if you sent it to every distributor on it yourself. The portal will stop offering to send it — nothing is emailed from here.')
+    if (!sure) return
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const res = await fetch('/api/usage/agent?action=mark-sent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({ usageId: h.id })
+      })
+      const data = await readJson(res)
+      if (data.error) throw new Error(data.error)
+      setNotice(`Marked as sent by hand${data.marked?.length ? ` to ${data.marked.join(', ')}` : ''}.`)
+      loadHistory()
+    } catch (err) {
+      setError('Could not mark it: ' + err.message)
+    }
+    setBusy(false)
+  }
+
   // From Past scans: a filed case whose email never went, sent with the scan
   // the portal filed (no pages on this phone needed).
   const [sendingId, setSendingId] = useState(null)
@@ -933,6 +956,15 @@ export default function UsageScan({ user, switcher, initialPages, onReadAsResupp
                       style={{ fontSize: 12, fontWeight: 700, padding: '4px 12px', minHeight: 32, borderRadius: 20, cursor: busy ? 'default' : 'pointer', border: 'none', background: '#c0392b', color: 'white' }}>
                       {busy && sendingId === h.id ? 'Sending…' : 'Not emailed — send now'}
                     </button>
+                  )}
+                  {h.unsent?.length > 0 && (user?.isAdmin || (h.createdByEmail && h.createdByEmail === user?.email)) && (
+                    <button type="button" data-mark-sent={h.id} onClick={() => markSentByHand(h)} disabled={busy}
+                      style={{ fontSize: 12, fontWeight: 700, padding: '4px 12px', minHeight: 32, borderRadius: 20, cursor: busy ? 'default' : 'pointer', border: `1px solid ${BORDER}`, background: 'white', color: NAVY }}>
+                      I sent it myself
+                    </button>
+                  )}
+                  {(h.emailsSent || []).some(e => e.manual) && (
+                    <span style={{ fontSize: 11, fontWeight: 600, padding: '3px 9px', borderRadius: 20, background: '#eaf4fc', color: BLUE }}>Sent by hand</span>
                   )}
                   {h.amendments > 0 && <span style={{ fontSize: 11, fontWeight: 600, padding: '3px 9px', borderRadius: 20, background: '#fff3cd', color: '#856404' }}>Amended{h.amendments > 1 ? ` ×${h.amendments}` : ''}</span>}
                   {/* Something missed after it had gone — Aimee's cross link. */}

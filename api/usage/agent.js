@@ -115,6 +115,7 @@ export default async function handler(req, res) {
     if (action === 'amend') return await handleAmend(req, res, session)
     if (action === 'boost-form') return await handleBoostForm(req, res, session)
     if (action === 'remove-duplicate') return await handleRemoveDuplicate(req, res, session)
+    if (action === 'mark-sent') return await handleMarkSent(req, res, session)
     if (action === 'resupply-read') return await handleResupplyRead(req, res)
     if (action === 'resupply-compare') return await handleResupplyCompare(req, res)
     if (action === 'resupply-find') return await handleResupplyFind(req, res)
@@ -1403,6 +1404,41 @@ async function saveClaimedResupply(req, res, session, { id, usageId, resupply: g
 // sit in history and on Still owed asking for a second Boost resupply. An
 // admin, or whoever scanned it, can take it off — kept, marked removed, never
 // erased. Dropbox and the email log are left as they are.
+// ─── Sent by hand (Aimee, 30 Nov 2026) ───────────────────────────────────────
+// The usage was filed but the portal's email never went, and the rep emailed
+// it themselves. Recorded so the portal stops offering to send it (which would
+// reach the distributor twice) and so what follows a send — Ben's stock-take
+// copy — still happens. Nothing is emailed to a distributor from here.
+async function handleMarkSent(req, res, session) {
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+  const { usageId } = req.body || {}
+  if (!usageId) throw badRequest('No usage case chosen')
+  const record = await getUsageRecord(usageId)
+  if (!record || record.removed) return res.status(404).json({ error: 'That usage case could not be found' })
+  const admin = STAFF.some(s => s.email === session.email && s.isAdmin)
+  if (!admin && record.createdByEmail !== session.email) {
+    return res.status(403).json({ error: 'Only an admin, or whoever scanned it, can mark it as sent' })
+  }
+  const keys = unsentDistributors(record)
+  if (!keys.length) return res.status(200).json({ marked: [], record })
+  const at = new Date().toISOString()
+  const marked = keys.map(key => ({
+    key, name: DISTRIBUTORS[key]?.name || key, to: [], itemCount: (groupByDistributor(record.items).get(key) || []).length,
+    ok: true, manual: true, sentAt: at, markedBy: session.name, markedByEmail: session.email
+  }))
+  const fresh = (await getUsageRecord(record.id)) || record
+  const updated = {
+    ...fresh,
+    emailsSent: [...(fresh.emailsSent || []).filter(e => !keys.includes(e.key)), ...marked],
+    updatedAt: at
+  }
+  await saveUsageRecord(updated)
+  if (stocktakeLive() && keys.includes('signus')) {
+    try { await sendStocktakeCopy(updated, await liveDeps()) } catch (err) { console.error('stock take copy:', err.message) }
+  }
+  return res.status(200).json({ marked: marked.map(m => m.name), record: updated })
+}
+
 async function handleRemoveDuplicate(req, res, session) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   const { usageId, reason } = req.body || {}

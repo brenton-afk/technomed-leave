@@ -16,3 +16,18 @@ describe('a filed case that was never emailed', () => {
     expect(agent).toMatch(/filesSaved \|\| \[\]\)\.includes\(name\)/)
   })
 })
+
+describe('emailed by hand instead (Aimee, 30 Nov 2026)', () => {
+  const page = readFileSync('src/pages/UsageScan.jsx', 'utf8')
+  const agent = readFileSync('api/usage/agent.js', 'utf8')
+  it('offers I sent it myself, for whoever scanned it or an admin', () => {
+    expect(page).toMatch(/data-mark-sent/)
+    expect(page).toMatch(/I sent it myself/)
+  })
+  it('records it as sent without emailing any distributor', () => {
+    const fn = agent.slice(agent.indexOf('async function handleMarkSent'), agent.indexOf('async function handleRemoveDuplicate'))
+    expect(fn).toMatch(/manual: true/)
+    expect(fn).not.toMatch(/sendUsageEmail/)
+    expect(fn).toMatch(/createdByEmail !== session\.email/)
+  })
+})

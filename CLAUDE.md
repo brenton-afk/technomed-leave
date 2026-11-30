@@ -3300,6 +3300,11 @@ Invariants worth preserving:
   (`{folder}_Usage_Scan.pdf`, only when in `filesSaved`, read with
   `downloadFile(path, { portalFiled: true })` — the rest of the usage tree
   stays locked).
+  **I sent it myself** (Aimee, same day — she emailed it by hand):
+  `data-mark-sent` beside it (admins or whoever scanned it) → `action=mark-sent`
+  records each unsent distributor as `{ok, manual: true, sentAt, markedBy}` —
+  nothing is emailed — so Send now goes away (no double send) and Ben's
+  stock-take copy follows for a Signus case. The row then says "Sent by hand".
   **Remove duplicate** (admins, or whoever scanned it) takes a case off history,
   Still owed and matching — `removeUsageRecord`, kept under `usage:removed`,
   never erased; Dropbox and the email log are untouched.
