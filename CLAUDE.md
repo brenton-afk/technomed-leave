@@ -1871,7 +1871,13 @@ the loop after the transfer is complete"): `draftKitEmail({ isReturn })` says
 return — …", the move sheet shows When / Note and the email step for a return
 too (no case picker). Only an office-to-office move tells nobody. **Hospital emails are off
 (`kits:settings`) until an admin turns them on after the stock-take** — until
-then a move shows the email it would have sent and sends nothing. A move whose
+then a move shows the email it would have sent and sends nothing. **Turned on
+30 Nov 2026** (Brent: "Turn on the kit movement emails but still allow us to
+check and edit them before they send") by the one-time correction
+`kit-emails-on-2026-11-30` (`seed: 'emails-on'` → `saveKitSettings`); the ⚙
+switch still turns them off. Nothing changed about sending: every move shows
+the email, its wording editable (`EmailPreview`), and only **Send** sends
+(`confirmMove` sends the edited `text`). `api/kitEmailsOn.test.js`. A move whose
 email fails is not recorded, so it can be retried.
 
 **Tray lists** (`kits:list:{id}`): what each tray should hold, `{code,

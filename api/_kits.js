@@ -102,7 +102,12 @@ export const KIT_CORRECTIONS = [
   // the agreement (Brent, 22 Nov 2026); the signed PDF was a grey scan.
   { id: 'corpectomy-colour-2026-11-22', seed: 'corpectomy-colour' },
   // The TM Screw Removal tray in colour, as it is now (Brent, 23 Nov 2026).
-  { id: 'screw-removal-colour-2026-11-23', seed: 'screw-removal-colour' }
+  { id: 'screw-removal-colour-2026-11-23', seed: 'screw-removal-colour' },
+  // Hospital emails on for kit moves (Brent, 30 Nov 2026: "Turn on the kit
+  // movement emails but still allow us to check and edit them before they
+  // send"). Once: the switch in ⚙ still turns them off again. Every email is
+  // still shown, editable, and sent only on the person's Send.
+  { id: 'kit-emails-on-2026-11-30', seed: 'emails-on' }
 ]
 
 /** Applies corrections not yet applied. Returns null when nothing changed. */
@@ -241,6 +246,10 @@ export async function getDefs() {
  * cannot be filed is saved without it.
  */
 async function runSeed(name) {
+  if (name === 'emails-on') {
+    await saveKitSettings({ emailsOn: true }, 'Brent (asked Claude, 30 Nov 2026)')
+    return
+  }
   if (name === 'shoreline') {
     const { runShorelineFix } = await import('./_kitShorelineFix.js')
     await runShorelineFix()
