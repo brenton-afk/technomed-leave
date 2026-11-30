@@ -48,10 +48,18 @@ export function slotOf(name = '') {
   return ''
 }
 
+// Systems we carry that are on the Resources tab only — not in the bookings
+// inventory, so nothing about booking them changes (Brent, 30 Nov 2026: "add
+// Poseidon to resources" — Signus's expandable VBR, a loan kit sent to the
+// hospital for each case).
+export const RESOURCE_ONLY_SYSTEMS = [{ system: 'Poseidon ST', distributor: 'signus' }]
+
 /** The systems on the tab: what the portal carries, competitors left out. */
-export function carriedSystems(inventory = INVENTORY) {
-  return inventory.filter(i => !i.competitor && i.distributor && DISTRIBUTOR_FOLDERS[i.distributor])
+export function carriedSystems(inventory = INVENTORY, extra = RESOURCE_ONLY_SYSTEMS) {
+  const out = inventory.filter(i => !i.competitor && i.distributor && DISTRIBUTOR_FOLDERS[i.distributor])
     .map(i => ({ system: i.system, distributor: i.distributor }))
+  for (const e of extra) if (!out.some(s => s.system.toLowerCase() === e.system.toLowerCase())) out.push({ ...e })
+  return out
 }
 
 const GENERIC = new Set(['tm', 'technomed', 'system', 'systems', 'the', 'and', 'kit', 'set', 'spine', 'mis', 'open'])

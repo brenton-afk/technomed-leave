@@ -123,3 +123,18 @@ describe('names the gap hunt found', () => {
     expect(systemsForFile('/Distributors/E4 Surgical/Reform MC Surgical Technique (Lumbar).pdf', e4)).toEqual([])
   })
 })
+
+describe('Poseidon ST on the tab (Brent, 30 Nov 2026)', () => {
+  it('is listed under Signus without being a bookings system', () => {
+    expect(carriedSystems()).toContainEqual({ system: 'Poseidon ST', distributor: 'signus' })
+    expect(carriedSystems([], []).length).toBe(0)
+  })
+  it('takes its technique from the Signus folder', () => {
+    const signus = carriedSystems().filter(s => s.distributor === 'signus')
+    const path = '/Distributors/Signus/POSEIDON/POSEIDON ST Surgical Technique - POSEIDON ST_PI_GB_2023-01-02.pdf'
+    expect(slotOf(path.split('/').pop())).toBe('technique')
+    expect(systemsForFile(path, signus)).toEqual(['Poseidon ST'])
+    // The shared IFU names Athlet and Poseidon; it is never a technique.
+    expect(slotOf('IFU_ATHLET-PALIO-POSEIDON-POSEIDON ST_GB_2021-08-06.pdf')).toBe('')
+  })
+})

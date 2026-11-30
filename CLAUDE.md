@@ -297,6 +297,13 @@ found in email and on the makers' sites were filed through the Claude Inbox
 Still to ask for: KT's ARTGs (Lonestar, Firebird, Forza XP), current Diplomat
 and MOBIS techniques (Signus), a Catenary technique (E4 sent only quick
 reference cards), and whether 275794 covers the Mariner Outrigger.
+**Poseidon ST** (Brent, 30 Nov 2026: "add Poseidon to resources"): Signus's
+expandable VBR is on the tab through `RESOURCE_ONLY_SYSTEMS` in
+`_resources.js` — not in `inventory.js`, so booking it is unchanged. Its
+technique (Signus's "Product Information" booklet, `POSEIDON ST_PI_GB_2023-01-02`,
+the technique from page 14) was filed from Laura Zengerle's launch email to
+`/Distributors/Signus/POSEIDON/` named "… Surgical Technique …" so `slotOf`
+reads it; rebate codes by range `poseidon` (`RANGE_RULES`).
 **Upload into a slot** (Aimee, 17 Nov 2026: "it doesn't allow you to upload a
 document … uploaded the Shoreline one to the distributor folder but it didn't
 appear"): the Change sheet has **Upload a file** (`resources=upload`; ≤2.8 MB

@@ -20,6 +20,7 @@ export const RANGE_RULES = [
   ['Athlet', l => /^athlet/.test(r(l.range))],
   ['MOBIS', l => /^mobis/.test(r(l.range))],
   ['CYLOX', l => /^cylox/.test(r(l.range))],
+  ['Poseidon ST', l => /^poseidon/.test(r(l.range))],
   ['Catenary ALIF', l => /^global bmd|catenary/.test(r(l.range)) && /\balif\b|catenary/.test(r(`${l.description} ${l.type} ${l.range}`))],
   ['Global BMD PLIF', l => /^global bmd/.test(r(l.range)) && !/\balif\b|catenary/.test(r(`${l.description} ${l.type}`))],
   ['Dakota', l => /^dakota/.test(r(l.range))],
