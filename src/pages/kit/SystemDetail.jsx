@@ -10,7 +10,7 @@ import TrayList from './TrayList.jsx'
 import KitDocs from './KitDocs.jsx'
 import { PLACE_ORDER, setLabel, traysByPlace, caseFor, DIST_SHORT } from '../../kit/systems.js'
 import { DISTRIBUTOR_NAMES as DIST_NAME } from '../../clinicalPlan/turnAround.js'
-import { CasePick, useCasesAt } from './moveParts.jsx'
+import { CasePick, useCasesAt, EmailPreview } from './moveParts.jsx'
 import { todayStr } from '../../clinicalPlan/week.js'
 
 // ─── One system: every tray, by the shelf it is on ──────────────────────────
@@ -306,29 +306,64 @@ export function KeepForCase({ kit, user, post, onDone, onCancel }) {
   const [caseId, setCaseId] = useState('')
   const [saving, setSaving] = useState(false)
   const [err, setErr] = useState('')
+  const [email, setEmail] = useState(null)
+  const [body, setBody] = useState('')
   const cases = useCasesAt(kit.at, todayStr(), user?.token)
   const chosen = (cases || []).find(c => c.id === caseId)
-  async function save() {
-    if (!chosen) return
+  const which = chosen ? { kitId: kit.id, caseDate: chosen.date, surname: chosen.surname, surgeon: chosen.surgeon } : null
+  async function draft() {
+    if (!which) return
     setSaving(true); setErr('')
     try {
-      await post('keep-for-case', { kitId: kit.id, caseDate: chosen.date, surname: chosen.surname, surgeon: chosen.surgeon })
+      const r = await post('keep-for-case', { ...which, preview: true })
+      if (r?.email) { setEmail(r.email); setBody(r.email.text) } else setErr('No loans contact for this hospital — keep it without an email, or add one in Admin → Supplier notices.')
+    } catch (e) { setErr(e.message) }
+    setSaving(false)
+  }
+  async function save(send) {
+    if (!which) return
+    setSaving(true); setErr('')
+    try {
+      await post('keep-for-case', send ? { ...which, send: true, text: body } : which)
       await onDone?.()
     } catch (e) { setErr(e.message) }
     setSaving(false)
   }
+  const btn = (primaryFace, off) => ({ ...(primaryFace ? face.primary : face.secondary), ...text('bodyStrong'), padding: `${space.sm}px ${space.md}px`, borderRadius: radius.control, opacity: off ? 0.5 : 1, cursor: off ? 'default' : 'pointer' })
   return (
     <div data-keep-sheet style={{ padding: `0 ${space.md}px ${space.md}px` }}>
-      <CasePick to={kit.at} cases={cases} value={caseId} onChange={setCaseId} />
+      {!email && <CasePick to={kit.at} cases={cases} value={caseId} onChange={setCaseId} />}
+      {email && (
+        <div data-keep-email>
+          <EmailPreview email={email} body={body} onBody={setBody} />
+        </div>
+      )}
       {err && <div style={{ ...text('caption'), color: colour.danger, marginTop: space.xs }}>{err}</div>}
-      <div style={{ display: 'flex', gap: space.sm, marginTop: space.sm }}>
-        <button data-keep-save disabled={!chosen || saving} onClick={save}
-          style={{ ...face.primary, ...text('bodyStrong'), padding: `${space.sm}px ${space.md}px`, borderRadius: radius.control, opacity: !chosen || saving ? 0.5 : 1, cursor: !chosen || saving ? 'default' : 'pointer' }}>
-          {saving ? 'Saving…' : 'Keep it here for this case'}
-        </button>
-        <button onClick={onCancel} style={{ ...face.secondary, ...text('bodyStrong'), padding: `${space.sm}px ${space.md}px`, borderRadius: radius.control, cursor: 'pointer' }}>Cancel</button>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: space.sm, marginTop: space.sm }}>
+        {!email ? (
+          <>
+            <button data-keep-draft disabled={!chosen || saving} onClick={draft} style={btn(true, !chosen || saving)}>
+              {saving ? 'Drafting…' : 'Next: email the loans team'}
+            </button>
+            <button data-keep-save disabled={!chosen || saving} onClick={() => save(false)} style={btn(false, !chosen || saving)}>
+              Keep it here without an email
+            </button>
+          </>
+        ) : (
+          <>
+            <button data-keep-send disabled={saving} onClick={() => save(true)} style={btn(true, saving)}>
+              {saving ? 'Sending…' : 'Send and keep it here'}
+            </button>
+            <button data-keep-save disabled={saving} onClick={() => save(false)} style={btn(false, saving)}>
+              Keep it here without an email
+            </button>
+          </>
+        )}
+        <button onClick={onCancel} style={btn(false, false)}>Cancel</button>
       </div>
-      <div style={{ ...text('caption'), color: colour.inkFaint, marginTop: space.xs }}>Nothing moves and no email is sent.</div>
+      <div style={{ ...text('caption'), color: colour.inkFaint, marginTop: space.xs }}>
+        Nothing moves. The email is sent only when you tap Send.
+      </div>
     </div>
   )
 }

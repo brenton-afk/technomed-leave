@@ -2233,7 +2233,17 @@ cases for the next fortnight, `CasePick` / `useCasesAt` from `moveParts.jsx`)
 the set's stored place keeps where it is and since when; only `caseDate` /
 `surname` / `surgeon` change, the old case kept as `previousCase`, who as
 `keptBy`; a `keep` history line "Kept at RHH for pt … (was pt …)". Nothing
-moves, no email. `api/kitKeepForCase.test.js`, `kit/keepForCase.test.jsx`.
+moves. **The loans team is asked to turn it around** (Brent, same day:
+"draft an email to RHH loans to keep the kit and ask them to turn it around"):
+**Next: email the loans team** (`data-keep-draft`, `preview: true`) shows
+`draftKeepEmail` — to the loans contact of the hospital the set is at, cc
+bookings@ and the clinical team, "please keep the Calvary … set at RHH after pt
+… and turn it around for … pt … · surgeon · day", its trays, priority when the
+case is today or tomorrow — editable (`EmailPreview`); **Send and keep it
+here** (`send: true`, the edited `text`) sends first and keeps only once sent;
+**Keep it here without an email** as before. Recipients only from the server.
+Keeping again for the same case is how the email is re-sent.
+`api/kitKeepForCase.test.js`, `kit/keepForCase.test.jsx`.
 **Catenary ALIF** (Brent, 21 Nov 2026: "This is the Global BMD ALIF. It
 needs to be called Catenary ALIF"): renamed in `inventory.js` (old names kept
 as `aka`), `systems.js`, `systemSuggestions.js` and the kit room

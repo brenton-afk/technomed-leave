@@ -681,20 +681,87 @@ export function reassignedLoc(loc, { caseDate = '', surname = '', surgeon = '' }
   }
 }
 
-export async function reassignCase({ kitId, caseDate, surname, surgeon }, sender) {
+/**
+ * The email for a set kept where it is for another case (Brent, 30 Nov 2026:
+ * "draft an email to RHH loans to keep the kit and ask them to turn it
+ * around"). To the loans team of the hospital the set is at. Pure.
+ */
+export function draftKeepEmail({ kit, at, caseDate, surname, surgeon, previous, today, contacts, team }) {
+  const person = contacts.find(c => c.id === HOSPITAL_CONTACT[at])
+  if (!person) return null
+  const toList = [...new Set(person.to || [])]
+  const lower = toList.map(x => x.toLowerCase())
+  const ccList = [...new Set([...(person.cc || []), 'bookings@technomed.com.au', ...team])]
+    .filter(a => !lower.includes(String(a).toLowerCase()))
+  const home = kit.home && kit.home !== at && PLACES[kit.home] ? `${PLACES[kit.home].short} ` : ''
+  const what = `${home}${kit.system || kit.name} ${KIND_WORD[kit.kind] || ''} set`.replace(/\s+/g, ' ').trim()
+  const trays = kit.trays || []
+  const after = previous?.surname ? ` after pt ${previous.surname}'s case` : ''
+  const lines = [
+    `Hi ${person.greeting || person.name},`,
+    '',
+    `Could you please keep the ${what} at ${PLACES[at]?.short || at}${after}, and turn it around for another case:`,
+    '',
+    `Pt ${surname || '—'}${surgeon ? ` · ${surgeon}` : ''} · ${longDate(caseDate)}`,
+    ''
+  ]
+  if (trays.length) {
+    lines.push(`${kit.system || kit.name}:`)
+    for (const t of trays) lines.push(`- ${t}`)
+    lines.push('')
+  }
+  const soon = today && caseDate && caseDate <= addDays(today, 1)
+  lines.push(soon ? "It's needed again within a day — please process it as a priority." : 'Please reprocess it and hold it for that case rather than sending it back.')
+  lines.push('')
+  lines.push('Any questions, let me know.')
+  const subject = `TechnoMed kit — please keep and turn around ${kit.system || kit.name} at ${PLACES[at]?.short || at} for ${shortDate(caseDate)}`
+  return { to: toList, cc: ccList, subject, text: lines.join('\n') }
+}
+
+function addDays(dateStr, n) {
+  const d = new Date(`${dateStr}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + n)
+  return d.toISOString().slice(0, 10)
+}
+
+/**
+ * Keep a set where it is for another case. With `preview` it only returns the
+ * email; with `send` the email (its `text` as edited) goes first and the set is
+ * kept only once it has; without either, it is kept and nobody is told.
+ * Asking again for the same case is fine — that is how an email is re-sent.
+ */
+export async function reassignCase({ kitId, caseDate, surname, surgeon, preview = false, send = false, text = '', today = '' }, sender, sendEmail) {
   const kit = (await getDefs()).find(k => k.id === kitId)
   if (!kit) throw new Error('That kit is not on the list')
   const loc = await getLoc(kitId)
   if (!loc?.at || loc.at === kit.home) throw new Error('This set is at home — use Move to send it somewhere')
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(caseDate || ''))) throw new Error('Choose the case it is staying for')
   const next = reassignedLoc(loc, { caseDate, surname, surgeon }, sender)
+  // The case it came for: the one already on the set, unless this is a re-send
+  // for the same case, when it is the one before that.
+  const sameCase = loc.caseDate === next.caseDate && String(loc.surname || '').toLowerCase() === next.surname.toLowerCase()
+  const previous = sameCase ? loc.previousCase : next.previousCase
+  if (sameCase) next.previousCase = loc.previousCase || null
+  let email = null
+  if (preview || send) {
+    const { contacts } = await getNoticeSettings()
+    email = draftKeepEmail({ kit, at: loc.at, caseDate: next.caseDate, surname: next.surname, surgeon: next.surgeon, previous, today, contacts, team: clinicalTeam() })
+  }
+  if (preview) return { email }
+  let emailed = false
+  if (send) {
+    if (!email) throw new Error(`No loans contact for ${PLACES[loc.at]?.short || loc.at} — add one in Admin → Supplier notices`)
+    const body = String(text || '').trim() ? String(text).slice(0, 8000) : email.text
+    await sendEmail({ ...email, text: body }, sender)
+    emailed = true
+  }
   await setLoc(kitId, next)
-  const was = next.previousCase?.surname ? ` (was pt ${next.previousCase.surname})` : ''
+  const was = previous?.surname ? ` (was pt ${previous.surname})` : ''
   await addHistory({
     kind: 'keep', kitId, kitName: kit.name, from: loc.at, to: loc.at, by: sender?.firstName || sender?.email,
-    text: `Kept at ${PLACES[loc.at]?.short || loc.at} for pt ${next.surname || '—'}${next.caseDate ? ` · ${next.caseDate}` : ''}${was}`
+    text: `Kept at ${PLACES[loc.at]?.short || loc.at} for pt ${next.surname || '—'}${next.caseDate ? ` · ${next.caseDate}` : ''}${was}${emailed ? ' · loans team emailed' : ''}`
   })
-  return { ok: true }
+  return { ok: true, emailed }
 }
 
 // ─── Moving something else (Brent, 23 Nov 2026) ─────────────────────────────

@@ -742,8 +742,14 @@ async function handleKits(req, res, session) {
     if (what === 'keep-for-case') {
       return res.status(200).json(await reassignCase({
         kitId: String(body.kitId || ''), caseDate: String(body.caseDate || ''),
-        surname: String(body.surname || ''), surgeon: String(body.surgeon || '')
-      }, sender))
+        surname: String(body.surname || ''), surgeon: String(body.surgeon || ''),
+        preview: body.preview === true, send: body.send === true, text: String(body.text || ''),
+        today: hobartToday()
+      }, sender, (email, from) => sendBookingNotice({
+        to: email.to, cc: email.cc, subject: email.subject, text: email.text,
+        sender: { name: from.name, email: from.email },
+        label: 'Kit kept for a case', badge: 'Kit move'
+      })))
     }
     if (what === 'courier-called') {
       await logCourierCall({ kitId: String(body.kitId || ''), courierId: String(body.courierId || ''), itemName: String(body.itemName || '') }, who)
