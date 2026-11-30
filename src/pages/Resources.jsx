@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useBackLayer } from '../backButton.js'
-import { upload } from '@vercel/blob/client'
 import { Page, Header, Body, Banner, EmptyState, Skeleton, Overlay } from '../design/Shell.jsx'
 import { colour, text, space, radius, border } from '../design/tokens.js'
 import { IconFolder } from '../design/icons.jsx'
@@ -16,9 +15,19 @@ import RebateCodes from './RebateCodes.jsx'
 // them where they are); "Change" picks another, or says there is none, for
 // everyone. The tray list opens the system's kit in the Kit room.
 
-// Through the request up to this; larger goes through the same upload store the
-// Kit room's documents use (a request body tops out at 4.5 MB).
+// Through the request up to this; larger goes straight to Dropbox in pieces of
+// PART, through the portal (a request body tops out at 4.5 MB). It went through
+// Vercel Blob until Aimee's upload sat on "Uploading…" for ever (30 Nov 2026).
 const SMALL = 2.8 * 1024 * 1024
+export const PART = 2 * 1024 * 1024
+const PIECE_MS = 60000
+
+/** The pieces a file goes up in: [start, end) byte ranges. Pure. */
+export function pieces(size, part = PART) {
+  const out = []
+  for (let start = 0; start < size; start += part) out.push([start, Math.min(size, start + part)])
+  return out.length ? out : [[0, 0]]
+}
 const ACCEPT = '.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt'
 
 function asBase64(file) {
@@ -51,8 +60,10 @@ export default function Resources({ user, onOpenKit, onBack }) {
   const [choices, setChoices] = useState(null)
   const [note, setNote] = useState('')
   const [uploading, setUploading] = useState('')
+  const [progress, setProgress] = useState(0)
+  const uploadStop = useRef(null)
   const [codesFor, setCodesFor] = useState('')
-  useBackLayer(Boolean(changing), () => { if (!uploading) setChanging(null) })
+  useBackLayer(Boolean(changing), () => closeChanging())
   const fileInput = useRef(null)
 
   const load = useCallback(async (fresh = false) => {
@@ -113,31 +124,64 @@ export default function Resources({ user, onOpenKit, onBack }) {
   async function uploadInto(file) {
     const c = changing
     if (!file || !c) return
-    setUploading(file.name); setNote('')
-    try {
-      let payload
-      if (file.size <= SMALL) payload = { data: await asBase64(file) }
-      else {
-        const up = await upload(`kitdocs/${Date.now()}-${file.name.replace(/[^\w.\- ]+/g, '_')}`, file, {
-          access: 'public', contentType: file.type || 'application/octet-stream',
-          handleUploadUrl: '/api/meetings/agent?action=blob-upload',
-          clientPayload: JSON.stringify({ token: user?.token || null })
-        })
-        payload = { url: up.url }
+    const stop = new AbortController()
+    uploadStop.current = stop
+    setUploading(file.name); setProgress(0); setNote('')
+    // One request, with a time limit, retried once; Cancel aborts it.
+    const send = async (what, body) => {
+      for (let attempt = 0; ; attempt++) {
+        const timedOut = new AbortController()
+        const timer = setTimeout(() => timedOut.abort(), PIECE_MS)
+        const onStop = () => timedOut.abort()
+        stop.signal.addEventListener('abort', onStop)
+        try {
+          const res = await fetch(`/api/guides?resources=${what}`, {
+            method: 'POST', signal: timedOut.signal,
+            headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+          })
+          const json = await res.json().catch(() => ({}))
+          if (!res.ok) throw new Error(json.error || 'Could not upload that file')
+          return json
+        } catch (err) {
+          if (stop.signal.aborted) throw new Error('cancelled')
+          if (attempt >= 1) throw err.name === 'AbortError' ? new Error('The connection is too slow — try again on Wi-Fi') : err
+        } finally {
+          clearTimeout(timer)
+          stop.signal.removeEventListener('abort', onStop)
+        }
       }
-      const res = await fetch('/api/guides?resources=upload', {
-        method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ system: c.system, slot: c.slot, filename: file.name, ...payload })
-      })
-      const json = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(json.error || 'Could not upload that file')
+    }
+    try {
+      const target = { system: c.system, slot: c.slot, filename: file.name }
+      if (file.size <= SMALL) {
+        await send('upload', { ...target, data: await asBase64(file) })
+      } else {
+        let session = ''
+        const parts = pieces(file.size)
+        for (let i = 0; i < parts.length; i++) {
+          const [start, end] = parts[i]
+          const last = i === parts.length - 1
+          const out = await send('upload-part', {
+            data: await asBase64(file.slice(start, end)), offset: start, session,
+            ...(last ? { last: true, ...target } : {})
+          })
+          if (!last) session = out.session
+          setProgress(end / file.size)
+        }
+      }
       setChanging(null)
       await load()
     } catch (err) {
-      setNote(`${file.name}: ${err.message}`)
-      setChanging(null)
+      if (err.message !== 'cancelled') { setNote(`${file.name}: ${err.message}`); setChanging(null) }
     }
-    setUploading('')
+    uploadStop.current = null
+    setUploading(''); setProgress(0)
+  }
+
+  // Cancel always closes the sheet, and stops an upload under way.
+  function closeChanging() {
+    uploadStop.current?.abort()
+    setChanging(null)
   }
 
   const groups = useMemo(() => {
@@ -222,7 +266,7 @@ export default function Resources({ user, onOpenKit, onBack }) {
 
       {codesFor && <RebateCodes system={codesFor} user={user} onClose={() => setCodesFor('')} />}
       {changing && (<Overlay>
-        <div role="dialog" aria-label={`Choose the ${SLOT_LABELS[changing.slot]}`} onClick={() => !uploading && setChanging(null)}
+        <div role="dialog" aria-label={`Choose the ${SLOT_LABELS[changing.slot]}`} onClick={() => !uploading && closeChanging()}
           style={{ position: 'fixed', inset: 0, zIndex: 3600, background: 'rgba(4,39,70,0.45)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
           <div onClick={e => e.stopPropagation()} style={{ background: colour.surface, width: '100%', maxWidth: 640, maxHeight: '80dvh', overflowY: 'auto', overflowX: 'hidden', borderRadius: `${radius.card}px ${radius.card}px 0 0`, padding: space.md, paddingBottom: `calc(${space.md}px + env(safe-area-inset-bottom, 0px))` }}>
             <div style={{ ...text('heading'), color: colour.ink }}>{changing.system} — {SLOT_LABELS[changing.slot]}</div>
@@ -240,13 +284,19 @@ export default function Resources({ user, onOpenKit, onBack }) {
               onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; uploadInto(f) }} />
             <button type="button" data-resource-upload disabled={Boolean(uploading)} onClick={() => fileInput.current?.click()}
               style={{ ...text('bodyStrong'), width: '100%', minHeight: 44, marginTop: space.sm, borderRadius: radius.control, border: `1px solid ${colour.accent}`, background: colour.accent, color: 'white', cursor: 'pointer' }}>
-              {uploading ? `Uploading ${uploading}…` : 'Upload a file'}
+              {uploading ? `Uploading ${uploading}… ${Math.round(progress * 100)}%` : 'Upload a file'}
             </button>
+            {uploading && (
+              <div data-upload-progress role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)}
+                style={{ height: 6, borderRadius: 3, background: colour.line, marginTop: 6, overflow: 'hidden' }}>
+                <div style={{ height: '100%', width: `${Math.max(4, Math.round(progress * 100))}%`, background: colour.accent, transition: 'width 0.3s' }} />
+              </div>
+            )}
             <div style={{ ...text('caption'), color: colour.inkFaint, marginTop: 4 }}>Saved in {changing.system}'s folder in Dropbox and used here for everyone.</div>
             <div style={{ display: 'flex', gap: space.sm, marginTop: space.sm, flexWrap: 'wrap' }}>
               <button type="button" onClick={() => pick('none')} style={link}>There isn't one</button>
               {changing.current?.picked && <button type="button" onClick={() => pick(null)} style={link}>Let the portal choose</button>}
-              <button type="button" onClick={() => setChanging(null)} style={link}>Cancel</button>
+              <button type="button" data-resource-cancel onClick={closeChanging} style={link}>{uploading ? 'Stop the upload' : 'Cancel'}</button>
             </div>
           </div>
         </div>

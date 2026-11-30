@@ -306,7 +306,16 @@ filed with `keep` in the system's shallowest folder of that distributor (else
 Rebate Codes} - {name}` unless its name already says both (`uploadPathFor`),
 and picked for the slot for everyone. The choices list reads Dropbox **fresh**
 (`resources=files`, that distributor's folders only). "Surgical_Tech" names
-count as techniques. **Fast to open** (Brent, 18 Nov 2026: "The resources
+count as techniques. **Big files go straight to Dropbox in pieces** (Aimee,
+30 Nov 2026: "upload a file doesn't seem to be working today, no progress on
+uploading and cancel not working very well" — over 2.8 MB went through Vercel
+Blob, which hangs, with no time limit). Now `resources=upload-part`: 2 MB pieces
+(`pieces` / `PART` in `Resources.jsx`) into a Dropbox upload session
+(`uploadSessionStart` / `Append` / `Finish` in `_dropbox.js`), the path worked
+out on the last piece, never sent; each piece 60s and one retry; a progress bar
+(`data-upload-progress`, "Uploading … 40%"); Cancel (`data-resource-cancel`,
+"Stop the upload" while one runs) and the phone's back abort
+it. `api/uploadPieces.test.js`. **Fast to open** (Brent, 18 Nov 2026: "The resources
 page takes AGES to load" — the catalogue had been cut to 30 minutes, so the
 next visitor waited while all eight folders were read one after another): the
 catalogue is kept until rebuilt (8 days) and rebuilt in the nightly cron,

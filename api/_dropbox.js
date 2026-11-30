@@ -293,6 +293,42 @@ export async function uploadFile(path, buffer, { keep = false } = {}) {
   try { return JSON.parse(text) } catch { return { path_display: path } }
 }
 
+/**
+ * A file too big for one request, in pieces (Aimee, 30 Nov 2026: a Resources
+ * upload over 2.8 MB sat on "Uploading…" for ever — it went through Blob,
+ * which hangs). Dropbox's own upload session: start with the first piece,
+ * append the middle ones at their offset, finish with the last and the path.
+ * Nothing is in Dropbox until finish; an abandoned session lapses by itself.
+ */
+async function contentCall(endpoint, arg, buffer, what) {
+  const res = await fetch(`https://content.dropboxapi.com/2/${endpoint}`, {
+    method: 'POST',
+    headers: { ...(await authHeaders()), 'Content-Type': 'application/octet-stream', 'Dropbox-API-Arg': apiArg(arg) },
+    body: buffer
+  })
+  const text = await res.text()
+  if (!res.ok) {
+    let summary = text
+    try { summary = JSON.parse(text).error_summary || text } catch { /* keep raw */ }
+    throw dropboxFault(what, res.status, summary)
+  }
+  try { return JSON.parse(text) } catch { return {} }
+}
+export async function uploadSessionStart(buffer) {
+  const out = await contentCall('files/upload_session/start', { close: false }, buffer, 'start an upload')
+  if (!out.session_id) throw new Error('Dropbox did not start the upload')
+  return out.session_id
+}
+export async function uploadSessionAppend(sessionId, offset, buffer) {
+  await contentCall('files/upload_session/append_v2', { cursor: { session_id: sessionId, offset }, close: false }, buffer, 'take the next piece')
+}
+export async function uploadSessionFinish(sessionId, offset, buffer, path, { keep = true } = {}) {
+  return contentCall('files/upload_session/finish', {
+    cursor: { session_id: sessionId, offset },
+    commit: { path, mode: keep ? 'add' : 'overwrite', autorename: keep, mute: true, strict_conflict: false }
+  }, buffer, 'finish the upload')
+}
+
 export async function saveUsageFiles({ folderPath, folderName, scanPdf, usageSheet }) {
   await ensureFolder(folderPath)
 

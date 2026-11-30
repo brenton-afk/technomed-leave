@@ -12,7 +12,7 @@ import {
   getCouriers, saveCouriers, logCourierCall, resetAllLocations, renameSystem,
   saveKitDef, removeKitDef, getKitSettings, saveKitSettings, getTrayList, saveTrayList, isTrayPhotoPath, editTrayList
 } from './_kits.js'
-import { temporaryLink, dropboxConnectUrl, finishDropboxConnect, dropboxStatus, uploadFile, thumbnail } from './_dropbox.js'
+import { temporaryLink, dropboxConnectUrl, finishDropboxConnect, dropboxStatus, uploadFile, thumbnail, uploadSessionStart, uploadSessionAppend, uploadSessionFinish } from './_dropbox.js'
 import { gallery, photoById } from './_eventPhotos.js'
 import { randomUUID } from 'node:crypto'
 import { redis } from './_redis.js'
@@ -255,6 +255,16 @@ async function handleEvents(req, res, session) {
   } catch (err) { return sendError(res, err) }
 }
 
+// A Resources upload piece: 2 MB of file, 2.7 MB as base64, under Vercel's 4.5 MB.
+const PART_MAX = 2 * 1024 * 1024
+
+/** An uploaded reference file, chosen for its slot so it shows at once however the portal would rank it. */
+async function settleUpload({ system, slot, distributor, saved }) {
+  const catalogue = await resourceCatalogue({ fresh: true, distributor })
+  if (openablePath(saved, catalogue)) await setPick(system, slot, saved, catalogue)
+  return { ok: true, path: saved }
+}
+
 export default async function handler(req, res) {
   // Dropbox sends the browser back here with no session header of ours, so
   // this one is answered before the session check — and trusts nothing but a
@@ -424,6 +434,29 @@ async function handleResources(req, res, session) {
       await setPick(String(system || ''), String(slot || ''), path ? String(path) : null, await resourceCatalogue())
       return res.status(200).json({ ok: true })
     }
+    if (what === 'upload-part' && req.method === 'POST') {
+      // A big file in pieces straight to Dropbox (Aimee, 30 Nov 2026: Blob hung).
+      // The phone sends each piece with the offset it starts at; the last one
+      // carries the system and slot, and the path is worked out here, never sent.
+      const body = req.body || {}
+      const piece = typeof body.data === 'string' ? Buffer.from(body.data, 'base64') : null
+      const offset = Number(body.offset) || 0
+      const session = String(body.session || '')
+      if (!piece || piece.length > PART_MAX) return res.status(400).json({ error: 'Upload the file again' })
+      if (session && !/^[A-Za-z0-9_\-:.]{6,200}$/.test(session)) return res.status(400).json({ error: 'Upload the file again' })
+      if (!body.last) {
+        if (!session) return res.status(200).json({ session: await uploadSessionStart(piece), offset: piece.length })
+        await uploadSessionAppend(session, offset, piece)
+        return res.status(200).json({ session, offset: offset + piece.length })
+      }
+      const system = String(body.system || '')
+      const slot = String(body.slot || '')
+      const { path, distributor } = uploadPathFor({ system, slot, filename: body.filename, catalogue: await resourceCatalogue() })
+      const up = session
+        ? await uploadSessionFinish(session, offset, piece, path, { keep: true })
+        : await uploadFile(path, piece, { keep: true })
+      return res.status(200).json(await settleUpload({ system, slot, distributor, saved: up?.path_display || path }))
+    }
     if (what === 'upload' && req.method === 'POST') {
       // A file from the phone or computer, into the distributor's Dropbox
       // folder, chosen for the slot (Aimee, 17 Nov 2026).
@@ -448,11 +481,7 @@ async function handleResources(req, res, session) {
       } else return res.status(400).json({ error: 'Upload the file again' })
       if (!buffer.length) return res.status(400).json({ error: 'That file is empty' })
       const up = await uploadFile(path, buffer, { keep: true })
-      const saved = up?.path_display || path
-      const catalogue = await resourceCatalogue({ fresh: true, distributor })
-      // Chosen for the slot, so it shows at once however the portal would rank it.
-      if (openablePath(saved, catalogue)) await setPick(system, slot, saved, catalogue)
-      return res.status(200).json({ ok: true, path: saved })
+      return res.status(200).json(await settleUpload({ system, slot, distributor, saved: up?.path_display || path }))
     }
     return res.status(400).json({ error: 'Unknown resources action' })
   } catch (err) {
