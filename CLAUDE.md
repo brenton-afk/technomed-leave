@@ -3073,7 +3073,7 @@ draws a smaller design at actual size, centred (or enlarged, **Enlarge the
 design to fill each label**, `tm_label_fill`), and shrinks a bigger one,
 proportions kept; **Line up with the sheet** nudges every label in mm
 (`tm_label_offset`, ±10). `sheetFor` in `print.js` picks the layout;
-`placeOnSheets` in `pdf.js` takes `fit` and `offset`. `sheetStocks.test.js`.
+`placeOnSheets` in `pdf.js` takes `fit` and `offset`. `sheetStocks.test.js`. **The sheet list fits a phone** (Brent, 30 Nov 2026: "you can't read the whole size … cut off at the right hand side"): each option is short (`shortStock`: "L7157 · 64 × 24.3 mm · 33", "(shrunk)" when the design is made smaller), the box is the sheet's width, and the chosen sheet's full name and note are written under it (`data-stock-name`); checked at 390px, nothing past the edge.
 
 **Tidy all labels** (Brent, 25 Nov 2026: "sweep all the labels … make all
 the fonts, sizes, orientations etc consistent"; chose option A of

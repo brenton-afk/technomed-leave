@@ -8,7 +8,7 @@ import { colour, text, space, radius, face, border } from '../design/tokens.js'
 import { useBackLayer } from '../backButton.js'
 import LabelSvg from './LabelSvg.jsx'
 import { makeLabelPdf, printPdf, downloadPdf, openPdf, pdfName, sheetFor } from './print.js'
-import { STOCKS, stocksFor, fitInSlot } from './sheetStocks.js'
+import { STOCKS, stocksFor, fitInSlot, stockById } from './sheetStocks.js'
 import { shareReady } from '../kit/share.js'
 import { hasOwnSize, sizeText, trimSize } from './model.js'
 
@@ -31,6 +31,10 @@ function SheetPicture({ sheet, start, count }) {
 const btn = { ...text('bodyStrong'), padding: `${space.sm + 2}px ${space.lg}px`, borderRadius: radius.control, cursor: 'pointer', font: 'inherit' }
 const fieldStyle = { ...text('field'), width: 64, padding: '6px 8px', textAlign: 'center', border: border.hairline, borderRadius: radius.control }
 
+// A phone's list box shows the whole option, so it is kept short ("L7157 · 64 × 24.3 · 33")
+// and the full name is written under it (Brent, 30 Nov 2026: the size was cut off).
+export const shortStock = st => `${st.id} · ${st.label.w} × ${st.label.h} mm · ${st.across * st.down}${st.gloss ? ' · gloss' : ''}`
+
 export default function PrintSheet({ jobs, logos, onChange, onClose }) {
   useBackLayer(true, onClose)
   const [busy, setBusy] = useState('')
@@ -43,6 +47,7 @@ export default function PrintSheet({ jobs, logos, onChange, onClose }) {
   const [start, setStart] = useState(1)
   // Which blank sheet: '' is the label's own Avery layout (or as many as fit on A4).
   const [stock, setStockState] = useState(() => remembered(`tm_label_stock:${jobs[0]?.label.id || 'new'}`, ''))
+  const chosenStock = stockById(stock)
   const [fill, setFill] = useState(() => remembered('tm_label_fill', false))
   const [offset, setOffset] = useState(() => remembered('tm_label_offset', { x: 0, y: 0 }))
   const firstSheet = jobs[0] ? sheetFor(jobs[0].label, stock) : null
@@ -125,21 +130,22 @@ export default function PrintSheet({ jobs, logos, onChange, onClose }) {
             ))}
           </div>
           {layout === 'sheet' && firstSheet && (
-            <div data-sheet-controls style={{ marginTop: space.md, display: 'grid', gap: space.sm }}>
-              <label style={{ ...text('caption'), color: colour.inkMuted, display: 'grid', gap: 4 }}>
+            <div data-sheet-controls style={{ marginTop: space.md, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: space.sm, minWidth: 0 }}>
+              <label style={{ ...text('caption'), color: colour.inkMuted, display: 'grid', gap: 4, minWidth: 0 }}>
                 Label sheet
                 <select data-print-stock aria-label="Label sheet" value={stock} onChange={e => setStock(e.target.value)}
-                  style={{ ...text('field'), padding: '8px 10px', border: border.hairline, borderRadius: radius.control, background: colour.surface, color: colour.ink }}>
+                  style={{ ...text('field'), width: '100%', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', padding: '8px 10px', border: border.hairline, borderRadius: radius.control, background: colour.surface, color: colour.ink }}>
                   <option value="">{jobs[0]?.label.sheet ? `Its own: ${jobs[0].label.sheet.name}` : `As many as fit on A4 (${sheetFor(jobs[0].label, '').slots.length})`}</option>
                   {(design ? stocksFor(design) : STOCKS).map(st => {
                     const ok = design && design.w <= st.label.w + 0.5 && design.h <= st.label.h + 0.5
-                    return <option key={st.id} value={st.id}>{st.name}{ok ? '' : ' — design shrunk to fit'}</option>
+                    return <option key={st.id} value={st.id}>{shortStock(st)}{ok ? '' : ' (shrunk)'}</option>
                   })}
                 </select>
+                {chosenStock && <span data-stock-name style={{ overflowWrap: 'anywhere' }}>{chosenStock.name}{chosenStock.note ? ` — ${chosenStock.note}` : ''}</span>}
               </label>
-              <div style={{ display: 'flex', gap: space.md, alignItems: 'flex-start' }}>
+              <div data-sheet-row style={{ display: 'flex', gap: space.md, alignItems: 'flex-start', minWidth: 0 }}>
                 <SheetPicture sheet={firstSheet} start={start} count={jobs.length === 1 ? Math.min(total, places - start + 1) : Math.min(total, places)} />
-                <div style={{ display: 'grid', gap: space.sm, ...text('caption'), color: colour.inkMuted, minWidth: 0 }}>
+                <div style={{ display: 'grid', gap: space.sm, ...text('caption'), color: colour.inkMuted, minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}>
                   <div>{places} label{places === 1 ? '' : 's'} a sheet{firstSheet.slot ? ` · ${firstSheet.slot.w} × ${firstSheet.slot.h} mm` : ''}{fitted && fitted.scale !== 1 ? ` · design drawn at ${Math.round(fitted.scale * 100)}%` : ''}{sheetsNeeded > 1 ? ` · ${sheetsNeeded} sheets` : ''}</div>
                   {firstSheet.check && <div style={{ color: colour.warning }}>Layout not from Avery&rsquo;s template — print one on plain paper and hold it against a sheet first.</div>}
                   {places > 1 && (
