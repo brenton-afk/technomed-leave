@@ -375,8 +375,11 @@ function Banner({ tone, children }) {
  * or sent; this says what was, and offers the right next step — which is
  * almost never filing it again.
  */
-export function AlreadyFiled({ duplicate, busy, onDiscard, onAmend, onSeparate }) {
+export function AlreadyFiled({ duplicate, busy, onDiscard, onAmend, onSeparate, onSendEarlier }) {
   const { kind, earlier, added } = duplicate
+  // Offered when the earlier case is this very usage and has not gone to every
+  // distributor it should (the server says which — `unsent`).
+  const sendEarlier = Boolean(onSendEarlier && kind === 'identical' && earlier.id && earlier.unsent?.length)
   const when = earlier.at
     ? new Date(earlier.at).toLocaleString('en-AU', { timeZone: 'Australia/Hobart', weekday: 'short', hour: 'numeric', minute: '2-digit' })
     : ''
@@ -410,8 +413,24 @@ export function AlreadyFiled({ duplicate, busy, onDiscard, onAmend, onSeparate }
           Amend the earlier case
         </button>
       )}
+      {/* Filed but the email never went (Aimee, 30 Nov 2026: signal dropped
+          between filing and sending). The same case sent now, with this scan's
+          pages; a distributor that already had it is held, never sent twice. */}
+      {sendEarlier && (
+        <>
+          <div data-not-sent style={{ fontSize: 13, lineHeight: 1.5, marginTop: 6, fontWeight: 700 }}>
+            {earlier.sentTo?.length
+              ? 'It may not have reached every distributor.'
+              : 'It was filed but the usage email was never sent.'}
+          </div>
+          <button type="button" data-send-earlier onClick={onSendEarlier} disabled={busy}
+            style={{ ...button, background: '#189a85', color: 'white', border: 'none' }}>
+            {busy ? 'Sending…' : earlier.sentTo?.length ? 'Send it to anyone it missed' : 'Send the usage email now'}
+          </button>
+        </>
+      )}
       <button type="button" onClick={onDiscard} disabled={busy}
-        style={{ ...button, background: kind === 'adds' ? 'white' : AMBER_TEXT, color: kind === 'adds' ? AMBER_TEXT : 'white', border: kind === 'adds' ? `1px solid ${AMBER_TEXT}` : 'none' }}>
+        style={{ ...button, background: kind === 'adds' || sendEarlier ? 'white' : AMBER_TEXT, color: kind === 'adds' || sendEarlier ? AMBER_TEXT : 'white', border: kind === 'adds' || sendEarlier ? `1px solid ${AMBER_TEXT}` : 'none' }}>
         Discard this scan
       </button>
       <button type="button" onClick={onSeparate} disabled={busy}
@@ -752,6 +771,38 @@ export default function UsageScan({ user, switcher, initialPages, onReadAsResupp
     } catch (err) {
       setError('Could not remove it: ' + err.message)
     }
+  }
+
+  // The earlier filing of this same usage, emailed now with this scan's pages.
+  async function sendEarlierCase(usageId) {
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const sendPages = await fitPages(pages)
+      const res = await fetch('/api/usage/agent?action=email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({ usageId, note, pages: sendPages })
+      })
+      const emailed = await readJson(res)
+      if (!emailed.record) throw new Error(emailed.error || 'The usage email could not be sent — try again.')
+      setDuplicate(null)
+      setCaseRecord(c => ({ ...c, id: emailed.record.id }))
+      setResult({
+        record: emailed.record,
+        dropboxPath: emailed.record.dropboxPath,
+        filesSaved: emailed.record.filesSaved,
+        emails: emailed.results || [],
+        emailError: emailed.error || '',
+        scanAttached: Boolean(emailed.scanAttached),
+        scanError: emailed.scanError || '',
+        test: false
+      })
+      setStep('done')
+      loadHistory()
+    } catch (err) {
+      setError(err.message)
+    }
+    setBusy(false)
   }
 
   async function resendFailed({ held = false } = {}) {
@@ -1135,7 +1186,8 @@ export default function UsageScan({ user, switcher, initialPages, onReadAsResupp
             <AlreadyFiled duplicate={duplicate} busy={busy}
               onDiscard={() => { startNew(); setShowCamera(false); setStep(desktop ? 'history' : 'capture') }}
               onAmend={() => { setAmending(duplicate.earlier.id); setDuplicate(null); setStep('history'); loadHistory() }}
-              onSeparate={() => confirmAndSend({ separate: true })} />
+              onSeparate={() => confirmAndSend({ separate: true })}
+              onSendEarlier={() => sendEarlierCase(duplicate.earlier.id)} />
           )}
           {/* The Boost tracking form found in this scan (Brent, 14 Nov 2026). */}
           {(caseRecord.boostPages || []).length > 0 && (

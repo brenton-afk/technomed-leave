@@ -1,3 +1,4 @@
+import { groupByDistributor } from './_distributors.js'
 // ─── Is this case already filed? (Brent, 6 Nov 2026) ─────────────────────────
 // "Make sure these errors don't continue … a check should be 'is there
 // already a folder in Dropbox?' That would prompt the portal to not double it
@@ -64,6 +65,12 @@ export function newLines(items, earlierItems) {
  * @param folders  Dropbox case-folder names for this patient and day
  * @returns null, or { kind: 'identical' | 'adds' | 'folder', earlier, added }
  */
+/** Distributor keys a case should have gone to and has not. Pure. */
+export function unsentDistributors(record) {
+  const sent = new Set((record?.emailsSent || []).filter(e => e && e.ok && !e.test && !e.testOnly).map(e => e.key))
+  return [...groupByDistributor(record?.items || []).keys()].filter(k => !sent.has(k))
+}
+
 export function findDuplicate(record, records, folders = []) {
   const surname = norm(record?.patientSurname)
   if (!surname || !record?.date) return null
@@ -79,7 +86,10 @@ export function findDuplicate(record, records, folders = []) {
       kind: added.length ? 'adds' : 'identical',
       earlier: {
         id: r.id, folderName: r.folderName, by: r.repName || '', at: r.createdAt || '',
-        sentTo: (r.emailsSent || []).filter(e => e.ok && !e.test).map(e => e.name)
+        sentTo: (r.emailsSent || []).filter(e => e.ok && !e.test).map(e => e.name),
+        // Distributors this case has items for that have not had it — the
+        // usage was filed but the email never went (signal lost, app closed).
+        unsent: unsentDistributors(r)
       },
       added
     }

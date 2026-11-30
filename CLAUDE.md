@@ -3286,6 +3286,13 @@ Invariants worth preserving:
   land in or overwrite an existing folder. A folder of exactly this case's name
   and no record is a retry of the same save and passes. After a save the
   screen keeps the case id, so a test then the real send update one case.
+  **Filed but never emailed** (Aimee, 30 Nov 2026: signal dropped between
+  filing and sending; her rescan hit "already filed" with no way to send):
+  `findDuplicate` returns `earlier.unsent` (`unsentDistributors` — keys with
+  items and no real send), and on an identical scan AlreadyFiled offers **Send
+  the usage email now** (`data-send-earlier`) → `action=email` on the earlier
+  case with this scan's pages; a distributor that already had it is held as
+  usual.
   **Remove duplicate** (admins, or whoever scanned it) takes a case off history,
   Still owed and matching — `removeUsageRecord`, kept under `usage:removed`,
   never erased; Dropbox and the email log are untouched.

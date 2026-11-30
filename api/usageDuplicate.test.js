@@ -62,3 +62,13 @@ describe('a case filed separately on purpose', () => {
     expect(freeFolderName('New', ['Old'])).toBe('New')
   })
 })
+
+import { unsentDistributors } from './_usageDuplicate.js'
+describe('a filed case the email never left (30 Nov 2026)', () => {
+  it('names the distributors still owed it', () => {
+    const items = [{ distributorKey: 'signus' }, { distributorKey: 'device' }]
+    expect(unsentDistributors({ items, emailsSent: [] })).toEqual(['signus', 'device'])
+    expect(unsentDistributors({ items, emailsSent: [{ key: 'signus', ok: true }] })).toEqual(['device'])
+    expect(unsentDistributors({ items, emailsSent: [{ key: 'signus', ok: true, test: true }, { key: 'device', ok: false }] })).toEqual(['signus', 'device'])
+  })
+})

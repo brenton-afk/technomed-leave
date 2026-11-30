@@ -32,3 +32,19 @@ describe('a scan of a case already filed', () => {
     expect(onSeparate).toHaveBeenCalled()
   })
 })
+
+describe('filed but never emailed (Aimee, 30 Nov 2026: signal dropped)', () => {
+  it('offers to send the earlier case now', () => {
+    const onSendEarlier = vi.fn()
+    render(<AlreadyFiled duplicate={{ kind: 'identical', earlier: { ...earlier, sentTo: [], unsent: ['signus'] }, added: [] }}
+      onDiscard={() => {}} onAmend={() => {}} onSeparate={() => {}} onSendEarlier={onSendEarlier} />)
+    expect(screen.getByText(/never sent/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Send the usage email now' }))
+    expect(onSendEarlier).toHaveBeenCalled()
+  })
+  it('does not when every distributor had it', () => {
+    render(<AlreadyFiled duplicate={{ kind: 'identical', earlier: { ...earlier, unsent: [] }, added: [] }}
+      onDiscard={() => {}} onAmend={() => {}} onSeparate={() => {}} onSendEarlier={() => {}} />)
+    expect(document.querySelector('[data-send-earlier]')).toBeNull()
+  })
+})
