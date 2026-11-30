@@ -663,6 +663,40 @@ export async function confirmMove({ id, send, text }, sender, sendEmail) {
   return { ok: true, emailed }
 }
 
+// ─── Keep it here for another case (Brent, 30 Nov 2026) ─────────────────────
+// "An option to be able to keep this kit on site at RHH and reallocate it to
+// another case for Wednesday." A set away from home is given a new case where
+// it is: nothing moves, no email goes; the case it was for is kept on the
+// history line. Pure: `reassignedLoc`.
+export function reassignedLoc(loc, { caseDate = '', surname = '', surgeon = '' } = {}, who = {}) {
+  if (!loc || !loc.at) throw new Error('This set is at home — use Move to send it somewhere')
+  return {
+    ...loc,
+    caseDate: String(caseDate || '').slice(0, 10),
+    surname: String(surname || '').slice(0, 60),
+    surgeon: String(surgeon || '').slice(0, 60),
+    keptBy: who.firstName || who.email || '',
+    keptAt: new Date().toISOString(),
+    previousCase: loc.surname || loc.caseDate ? { caseDate: loc.caseDate || '', surname: loc.surname || '', surgeon: loc.surgeon || '' } : (loc.previousCase || null)
+  }
+}
+
+export async function reassignCase({ kitId, caseDate, surname, surgeon }, sender) {
+  const kit = (await getDefs()).find(k => k.id === kitId)
+  if (!kit) throw new Error('That kit is not on the list')
+  const loc = await getLoc(kitId)
+  if (!loc?.at || loc.at === kit.home) throw new Error('This set is at home — use Move to send it somewhere')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(caseDate || ''))) throw new Error('Choose the case it is staying for')
+  const next = reassignedLoc(loc, { caseDate, surname, surgeon }, sender)
+  await setLoc(kitId, next)
+  const was = next.previousCase?.surname ? ` (was pt ${next.previousCase.surname})` : ''
+  await addHistory({
+    kind: 'keep', kitId, kitName: kit.name, from: loc.at, to: loc.at, by: sender?.firstName || sender?.email,
+    text: `Kept at ${PLACES[loc.at]?.short || loc.at} for pt ${next.surname || '—'}${next.caseDate ? ` · ${next.caseDate}` : ''}${was}`
+  })
+  return { ok: true }
+}
+
 // ─── Moving something else (Brent, 23 Nov 2026) ─────────────────────────────
 // "An entry page ... for kit transfers that aren't part of our day to day kit
 // ... when we get asked to transfer the Brainlab trays on behalf of the

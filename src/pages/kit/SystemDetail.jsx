@@ -10,6 +10,8 @@ import TrayList from './TrayList.jsx'
 import KitDocs from './KitDocs.jsx'
 import { PLACE_ORDER, setLabel, traysByPlace, caseFor, DIST_SHORT } from '../../kit/systems.js'
 import { DISTRIBUTOR_NAMES as DIST_NAME } from '../../clinicalPlan/turnAround.js'
+import { CasePick, useCasesAt } from './moveParts.jsx'
+import { todayStr } from '../../clinicalPlan/week.js'
 
 // ─── One system: every tray, by the shelf it is on ──────────────────────────
 // Brent, 21 Nov 2026, from the layouts he picked ("Inside a system"): a plain
@@ -28,6 +30,8 @@ export default function SystemDetail({ system, distributor = '', canEdit, user, 
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [docs, setDocs] = useState(false)
+  // Keep a set where it is for the next case (Brent, 30 Nov 2026).
+  const [keeping, setKeeping] = useState('')
   // Rename the system itself — the name on its tile (Brent, 21 Nov 2026).
   const [naming, setNaming] = useState(null)
   async function rename() {
@@ -216,7 +220,15 @@ export default function SystemDetail({ system, distributor = '', canEdit, user, 
                                 : <button disabled={busy === kit.id} onClick={() => check(kit)} aria-label={`${setName(kit)}: it's here`}
                                     style={{ ...pillBtn(false), border: `1px solid ${colour.accent}`, color: colour.accentDeep }}>{busy === kit.id ? '…' : "It's here"}</button>)}
                               <button onClick={() => onMoveKit?.(kit)} aria-label={`Move all of the ${setName(kit)}`} style={pillBtn(false)}>{g.key === 'loan' && kit.kind !== 'loan' ? 'Send it back' : 'Move all'}</button>
+                              {kit.away && canEdit && (
+                                <button data-keep-for-case={kit.id} onClick={() => setKeeping(k => (k === kit.id ? '' : kit.id))}
+                                  style={pillBtn(false)}>Keep it here for another case</button>
+                              )}
                             </div>
+                            {keeping === kit.id && kit.away && (
+                              <KeepForCase kit={kit} user={user} post={post}
+                                onDone={async () => { setKeeping(''); await onChanged?.() }} onCancel={() => setKeeping('')} />
+                            )}
                           </div>
                           <div style={{ padding: `0 ${space.sm}px ${space.sm}px`, display: 'flex', flexDirection: 'column', gap: space.xs }}>
                             <TrayList kit={kit} canEdit={canEdit} user={user} post={post} onSaved={onChanged} compact showWhere={false}
@@ -283,5 +295,40 @@ export default function SystemDetail({ system, distributor = '', canEdit, user, 
         </div>
       </div>
     </Overlay>
+  )
+}
+
+// ─── Keep it here for another case (Brent, 30 Nov 2026) ─────────────────────
+// "Keep this kit on site at RHH and reallocate it to another case for
+// Wednesday." The set stays where it is; only the case it is for changes.
+// Nothing moves and no email goes.
+export function KeepForCase({ kit, user, post, onDone, onCancel }) {
+  const [caseId, setCaseId] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [err, setErr] = useState('')
+  const cases = useCasesAt(kit.at, todayStr(), user?.token)
+  const chosen = (cases || []).find(c => c.id === caseId)
+  async function save() {
+    if (!chosen) return
+    setSaving(true); setErr('')
+    try {
+      await post('keep-for-case', { kitId: kit.id, caseDate: chosen.date, surname: chosen.surname, surgeon: chosen.surgeon })
+      await onDone?.()
+    } catch (e) { setErr(e.message) }
+    setSaving(false)
+  }
+  return (
+    <div data-keep-sheet style={{ padding: `0 ${space.md}px ${space.md}px` }}>
+      <CasePick to={kit.at} cases={cases} value={caseId} onChange={setCaseId} />
+      {err && <div style={{ ...text('caption'), color: colour.danger, marginTop: space.xs }}>{err}</div>}
+      <div style={{ display: 'flex', gap: space.sm, marginTop: space.sm }}>
+        <button data-keep-save disabled={!chosen || saving} onClick={save}
+          style={{ ...face.primary, ...text('bodyStrong'), padding: `${space.sm}px ${space.md}px`, borderRadius: radius.control, opacity: !chosen || saving ? 0.5 : 1, cursor: !chosen || saving ? 'default' : 'pointer' }}>
+          {saving ? 'Saving…' : 'Keep it here for this case'}
+        </button>
+        <button onClick={onCancel} style={{ ...face.secondary, ...text('bodyStrong'), padding: `${space.sm}px ${space.md}px`, borderRadius: radius.control, cursor: 'pointer' }}>Cancel</button>
+      </div>
+      <div style={{ ...text('caption'), color: colour.inkFaint, marginTop: space.xs }}>Nothing moves and no email is sent.</div>
+    </div>
   )
 }

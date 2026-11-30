@@ -9,7 +9,7 @@ import {
 import { firstNameFor, STAFF } from '../src/staffConfig.js'
 import {
   listKits, kitHistory, prepareMove, confirmMove, prepareOtherMove, confirmOtherMove, returnKit, checkKit, getKitOrder, saveKitOrder, logKitEvent,
-  getCouriers, saveCouriers, logCourierCall, resetAllLocations, renameSystem,
+  getCouriers, saveCouriers, logCourierCall, resetAllLocations, renameSystem, reassignCase,
   saveKitDef, removeKitDef, getKitSettings, saveKitSettings, getTrayList, saveTrayList, isTrayPhotoPath, editTrayList
 } from './_kits.js'
 import { temporaryLink, dropboxConnectUrl, finishDropboxConnect, dropboxStatus, uploadFile, thumbnail, uploadSessionStart, uploadSessionAppend, uploadSessionFinish } from './_dropbox.js'
@@ -738,6 +738,12 @@ async function handleKits(req, res, session) {
       const { kitVocabulary } = await import('../src/kit/moveRequest.js')
       const text = await transcribe(audio, String(body.contentType || 'audio/webm'), kitVocabulary(await listKits()))
       return res.status(200).json({ text })
+    }
+    if (what === 'keep-for-case') {
+      return res.status(200).json(await reassignCase({
+        kitId: String(body.kitId || ''), caseDate: String(body.caseDate || ''),
+        surname: String(body.surname || ''), surgeon: String(body.surgeon || '')
+      }, sender))
     }
     if (what === 'courier-called') {
       await logCourierCall({ kitId: String(body.kitId || ''), courierId: String(body.courierId || ''), itemName: String(body.itemName || '') }, who)

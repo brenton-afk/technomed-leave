@@ -2224,6 +2224,16 @@ kept on the move (`META` in `trayPlaces.js`) and shown: on the set's card
 (`data-set-case`, "For pt … · Gupta · Tue 24 Nov", `caseFor` in
 `src/kit/systems.js`), on a moved tray's box, and on the tile ("TM loan set at
 Calvary · for pt …"). A move made before this has no surgeon.
+**Keep it here for another case** (Brent, 30 Nov 2026: "keep this kit on
+site at RHH and reallocate it to another case for Wednesday"). On any set away
+from its home, beside Send it back: **Keep it here for another case**
+(`data-keep-for-case`) → `KeepForCase` in `SystemDetail.jsx` (the hospital's
+cases for the next fortnight, `CasePick` / `useCasesAt` from `moveParts.jsx`)
+→ `kits=keep-for-case` → `reassignCase` in `_kits.js` (pure `reassignedLoc`):
+the set's stored place keeps where it is and since when; only `caseDate` /
+`surname` / `surgeon` change, the old case kept as `previousCase`, who as
+`keptBy`; a `keep` history line "Kept at RHH for pt … (was pt …)". Nothing
+moves, no email. `api/kitKeepForCase.test.js`, `kit/keepForCase.test.jsx`.
 **Catenary ALIF** (Brent, 21 Nov 2026: "This is the Global BMD ALIF. It
 needs to be called Catenary ALIF"): renamed in `inventory.js` (old names kept
 as `aka`), `systems.js`, `systemSuggestions.js` and the kit room
