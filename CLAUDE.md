@@ -581,7 +581,17 @@ everything that treats leave as "not here" does the same; `whoIsAway` carries
 with Fowler from the Grape colour): `PORTAL_STATUS` in `parse.js`
 (`isNotACase`) — "Name — Away / RDO / Training / Leave …" is never read as a
 booking, timed or all day. Brent's own appointments go on the Staff Leave
-calendar as "Brent — Away · Appointment {time}" — the time only, never what. `clinicalPlan/away.test.js`, `cases/AwaySheet.test.jsx`.
+calendar as "Brent — Away · Appointment {time}" — the time only, never what.
+**Never a second entry for the same day** (Brent, 30 Nov 2026: "There is a
+double up in the portal and calendar for my RDO this Friday"). His RDO had
+been on Staff Leave since March as "Brent - RDO"; adding it in the portal wrote
+"Brent — RDO" again — and onto the bookings calendar, because the write to
+Staff Leave was refused and `leaveCalendarRequest` fell back. `addAway` now
+reads both calendars first (`alreadyOnCalendar`, GETs that no longer bump
+`cal:version`) and `sameStatusEvent` in `away.js` (pure) finds an all-day entry
+for that first name, any dash, saying the same status over those days; if
+there is one the portal keeps it and only records it (`adopted: true`) — Remove
+still takes it off. The duplicate was deleted by hand. `clinicalPlan/away.test.js`, `cases/AwaySheet.test.jsx`.
 
 ### Cases is just cases — the Team button (option B, Brent 25 Nov 2026)
 

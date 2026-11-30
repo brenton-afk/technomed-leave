@@ -306,7 +306,7 @@ export async function leaveCalendarRequest(method, calendarId, path = '', body =
       ...(body ? { body: JSON.stringify(body) } : {})
     })
     if (res.ok || (method === 'DELETE' && (res.status === 404 || res.status === 410))) {
-      calendarChanged()
+      if (method !== 'GET') calendarChanged()
       return { ok: true, calendarId: way.id, data: method === 'DELETE' ? null : await res.json().catch(() => ({})) }
     }
     last = `${res.status}`

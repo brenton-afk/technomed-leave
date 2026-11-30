@@ -106,3 +106,30 @@ describe('a timed status entry is never a case (Brent, 28 Nov 2026)', () => {
     expect(brent.reason['2026-12-08']).toBe('Appointment 12:45–1:30pm')
   })
 })
+
+// Brent, 30 Nov 2026: "There is a double up in the portal and calendar for my
+// RDO this Friday. I just want one entry."
+import { sameStatusEvent } from './away.js'
+describe('an entry already on the calendar', () => {
+  const brent = { firstName: 'Brent', name: 'Brenton Lovering', email: 'brenton@technomed.com.au' }
+  const rdo = { person: brent, kind: 'away', reason: 'RDO', from: '2026-12-04', to: '2026-12-04', allDay: true }
+  const ev = (summary, start = '2026-12-04', end = '2026-12-05') => ({ id: 'x', summary, start: { date: start }, end: { date: end } })
+  it('finds one typed by hand, any dash', () => {
+    expect(sameStatusEvent([ev('Brent - RDO')], rdo)?.id).toBe('x')
+    expect(sameStatusEvent([ev('Brent — RDO')], rdo)?.id).toBe('x')
+  })
+  it('not someone else, another status, or other days', () => {
+    expect(sameStatusEvent([ev('Ben - RDO')], rdo)).toBeNull()
+    expect(sameStatusEvent([ev('Brent - Leave')], rdo)).toBeNull()
+    expect(sameStatusEvent([ev('Brent - RDO', '2026-12-05', '2026-12-06')], rdo)).toBeNull()
+    expect(sameStatusEvent([{ ...ev('Brent - RDO'), status: 'cancelled' }], rdo)).toBeNull()
+  })
+  it('a longer entry that covers the days counts; a timed one does not', () => {
+    expect(sameStatusEvent([ev('Brent - RDO', '2026-12-03', '2026-12-07')], rdo)?.id).toBe('x')
+    expect(sameStatusEvent([ev('Brent - RDO')], { ...rdo, allDay: false })).toBeNull()
+  })
+  it('leave and training by their words', () => {
+    expect(sameStatusEvent([ev('Brent - Leave')], { ...rdo, kind: 'leave', reason: '' })?.id).toBe('x')
+    expect(sameStatusEvent([ev('Brent — Training · Melbourne')], { ...rdo, kind: 'training', reason: '', where: 'Melbourne' })?.id).toBe('x')
+  })
+})

@@ -166,3 +166,33 @@ export function awayWhen(e) {
   const days = e.from === e.to ? f(e.from) : `${f(e.from)} – ${f(e.to)}`
   return e.allDay === false ? `${days} · ${e.start}–${e.end}` : days
 }
+
+/**
+ * An entry already on a calendar saying the same thing for the same person
+ * over the same days (Brent, 30 Nov 2026: his RDO was on Staff Leave since
+ * March as "Brent - RDO", and adding it in the portal wrote "Brent — RDO" a
+ * second time). All-day entries only; the title is "{first name} - …" with
+ * any dash, and says RDO / Leave / Training / the reason, as the new entry
+ * would. Returns the event, or null. Pure.
+ */
+export function sameStatusEvent(events = [], entry) {
+  if (!entry?.allDay || !entry.person) return null
+  const first = String(entry.person.firstName || '').toLowerCase()
+  const kind = entry.kind || 'away'
+  const reason = String(entry.reason || '').toLowerCase()
+  const says = t => {
+    if (kind === 'leave') return /\bleave\b/.test(t)
+    if (kind === 'training') return /\btraining\b/.test(t) || (entry.where && t.includes(String(entry.where).toLowerCase()))
+    if (reason === 'rdo') return /\brdo\b/.test(t)
+    return (reason && t.includes(reason)) || (!reason && /\baway\b/.test(t))
+  }
+  const dayBefore = d => new Date(Date.parse(`${d}T00:00:00Z`) - 86400000).toISOString().slice(0, 10)
+  for (const e of events) {
+    if (e?.status === 'cancelled' || !e?.start?.date || !e?.end?.date) continue
+    const t = String(e.summary || '').toLowerCase().replace(/[–—]/g, '-').replace(/\s+/g, ' ').trim()
+    if (!new RegExp(`^${first.replace(/[^a-z]/g, '')}\\s*-\\s*`).test(t)) continue
+    if (!says(t.replace(/^[a-z]+\s*-\s*/, ''))) continue
+    if (e.start.date <= entry.from && dayBefore(e.end.date) >= entry.to) return e
+  }
+  return null
+}
