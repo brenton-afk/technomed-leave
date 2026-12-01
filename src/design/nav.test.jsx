@@ -40,7 +40,7 @@ describe('bottom navigation', () => {
     render(<App />)
     const nav = screen.getByRole('navigation', { name: 'Main' })
     const labels = [...nav.querySelectorAll('button')].map(b => b.textContent)
-    expect(labels).toEqual(['Cases', 'Scan', 'Projects', 'Kit', 'Me'])
+    expect(labels).toEqual(['Cases', 'Scan', 'Projects', 'Kit', 'Office', 'Me'])
   })
 
   it('shows a rep the same bar', () => {
@@ -48,31 +48,33 @@ describe('bottom navigation', () => {
     render(<App />)
     const nav = screen.getByRole('navigation', { name: 'Main' })
     const labels = [...nav.querySelectorAll('button')].map(b => b.textContent)
-    expect(labels).toEqual(['Cases', 'Scan', 'Projects', 'Kit', 'Me'])
+    expect(labels).toEqual(['Cases', 'Scan', 'Projects', 'Kit', 'Office', 'Me'])
     expect(labels).not.toContain('Admin')
   })
 
-  it('still gets an admin to the admin portal, from Me', () => {
+  // Option B (Brent, 1 Dec 2026): Admin's sections are rows on the Office tab.
+  it('gets an admin to the admin sections, from Office', () => {
     signIn(ADMIN)
     render(<App />)
-    fireEvent.click(screen.getByRole('button', { name: 'Me' }))
-    expect(screen.getByText('Approvals, invoices, commissions, notices and system')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Office' }))
+    expect(screen.getByText('Invoices & quotes')).toBeInTheDocument()
+    expect(screen.getByText('Staff PINs')).toBeInTheDocument()
   })
 
-  it('does not offer the admin portal to anybody else', () => {
+  it('does not offer the admin sections to anybody else', () => {
     signIn(REP)
     render(<App />)
-    fireEvent.click(screen.getByRole('button', { name: 'Me' }))
-    expect(screen.queryByText('Approvals, invoices, commissions, notices and system')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Office' }))
+    expect(screen.getByText('Policies & procedures')).toBeInTheDocument()
+    expect(screen.queryByText('Invoices & quotes')).not.toBeInTheDocument()
   })
 
-  it('opens Messages from Me', async () => {
+  it('has no Messages on Me any more', async () => {
     signIn(REP)
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: /^Me$/ }))
-    fireEvent.click(await screen.findByText('Messages'))
-    // Loaded when opened, so it arrives a moment later. See lazyScreens.jsx.
-    expect(await screen.findByText('Channels')).toBeInTheDocument()
+    await screen.findByText('Log out')
+    expect(screen.queryByText('Messages')).not.toBeInTheDocument()
   })
 
   it('keeps the bar to six tabs', () => {
@@ -122,7 +124,11 @@ describe('bottom navigation', () => {
     expect(movedTarget({ tab: 'resources' })).toMatchObject({ tab: 'kit', sub: 'resources' })
     expect(movedTarget({ tab: 'kit', sub: 'resources' })).toEqual({ tab: 'kit', sub: 'resources' })
     expect(movedTarget({ tab: 'kit', sub: 'teamlead' })).toMatchObject({ tab: 'cases', sub: 'teamlead' })
-    expect(movedTarget({ tab: 'messages' })).toMatchObject({ tab: 'me', sub: 'messages' })
+    expect(movedTarget({ tab: 'messages' })).toMatchObject({ tab: 'me', sub: null })
+    expect(movedTarget({ tab: 'me', sub: 'policies' })).toMatchObject({ tab: 'office', sub: 'policies' })
+    expect(movedTarget({ tab: 'me', sub: 'treasury' })).toMatchObject({ tab: 'office', sub: 'treasury' })
+    expect(movedTarget({ tab: 'me', sub: 'patient' })).toMatchObject({ tab: 'scan', sub: 'patient' })
+    expect(movedTarget({ tab: 'me', sub: 'leave' })).toEqual({ tab: 'me', sub: 'leave' })
     expect(movedTarget({ tab: 'kit', sub: 'kitroom' })).toEqual({ tab: 'kit', sub: 'kitroom' })
   })
 })
@@ -159,11 +165,13 @@ describe('hub contents (the agreed structure)', () => {
     expect(screen.queryByText('Calendar view')).not.toBeInTheDocument()
   })
 
-  it('Me carries timesheets, leave, payslips, files and account', async () => {
+  it('Me carries timesheets, leave, payslips and account — personal only', async () => {
     signIn(REP)
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: /^Me$/ }))
-    for (const label of ['Timesheets', 'Leave', 'Payslips', 'Filed usage sheets', 'Sign-in & Face ID', 'Log out']) {
+    expect(screen.queryByText('Filed usage sheets')).not.toBeInTheDocument()
+    expect(screen.queryByText('Incidents')).not.toBeInTheDocument()
+    for (const label of ['Timesheets', 'My leave', 'Payslips', 'Sign-in & Face ID', 'Log out']) {
       await waitFor(() => expect(screen.getAllByText(label).length).toBeGreaterThan(0))
     }
   })
@@ -172,7 +180,7 @@ describe('hub contents (the agreed structure)', () => {
     signIn(ADMIN) // hasTimesheets: false
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: /^Me$/ }))
-    await waitFor(() => expect(screen.getAllByText('Leave').length).toBeGreaterThan(0))
+    await waitFor(() => expect(screen.getAllByText('My leave').length).toBeGreaterThan(0))
     expect(screen.queryByText('Timesheets')).not.toBeInTheDocument()
   })
 

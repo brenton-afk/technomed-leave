@@ -34,7 +34,7 @@ afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 async function fileLeave() {
   render(<App />)
   fireEvent.click(screen.getByRole('button', { name: 'Me' }))
-  fireEvent.click(screen.getAllByText('Leave')[0])
+  fireEvent.click(screen.getAllByText('Apply for leave')[0])
   fireEvent.click(await screen.findByRole('button', { name: '13 October' }))
   fireEvent.click(screen.getByRole('button', { name: '14 October' }))
   fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
@@ -53,7 +53,7 @@ describe('after a leave application has gone', () => {
     await fileLeave()
     const nav = screen.getByRole('navigation', { name: 'Main' })
     expect([...nav.querySelectorAll('button')].map(b => b.textContent))
-      .toEqual(['Cases', 'Scan', 'Projects', 'Kit', 'Me'])
+      .toEqual(['Cases', 'Scan', 'Projects', 'Kit', 'Office', 'Me'])
   })
 
   it('offers two ways on, both saying what they do', async () => {

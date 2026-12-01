@@ -21,13 +21,13 @@ const GuestPage = React.lazy(() => import('./pages/events/GuestPage.jsx'))
 const GUEST_TOKEN = typeof location !== 'undefined' ? (/^\/e\/([\w-]{16,40})\/?$/.exec(location.pathname) || [])[1] || null : null
 const OPEN_ON_TREASURY = 'tm_open_treasury'
 import { rememberUser } from './lastUser.js'
-import { KitHub, MeHub, ComingSoonSection } from './pages/Hubs.jsx'
+import { KitHub, MeHub, OfficeHub, ComingSoonSection } from './pages/Hubs.jsx'
 import PromptBanner from './pages/PromptBanner.jsx'
 import RecordingBar from './pages/projects/RecordingBar.jsx'
 import { colour, text, font, radius } from './design/tokens.js'
 import { useIsDesktop } from './design/viewport.js'
 import {
-  IconScan, IconCases, IconKit, IconMe, IconChat, IconTasks, IconFolder,
+  IconScan, IconCases, IconKit, IconMe, IconOffice, IconChat, IconTasks, IconFolder,
   IconStock, IconPayslip, IconLock, IconBack
 } from './design/icons.jsx'
 import { useNewBuild, applyWhenSafe } from './appVersion.js'
@@ -36,7 +36,6 @@ import { useOfflineQueue, dismissChange } from './offlineQueue.js'
 import NoticeSheet from './pages/cases/NoticeSheet.jsx'
 import { isFrozenCopy, canonicalUrl } from './canonicalHost.js'
 import { watchZoom, blockPinch } from './lockZoom.js'
-import { useUnread } from './chat/unread.js'
 import { weekdayName } from './clinicalPlan/week.js'
 import { startBackButton, pushPage, replacePage, backTo } from './backButton.js'
 
@@ -66,6 +65,9 @@ const TABS = [
   // the Kit room, Stock take and Theatre guides (Brent, 21 Nov 2026) — five tabs.
   { id: 'projects', label: 'Projects', Icon: IconTasks },
   { id: 'kit', label: 'Kit', Icon: IconKit },
+  // Office (Brent, 1 Dec 2026, option B): policies, incidents, events and
+  // Admin — the business's, not yours. Me is personal only.
+  { id: 'office', label: 'Office', Icon: IconOffice },
   { id: 'me', label: 'Me', Icon: IconMe }
   // Admin is deliberately not here any more. Five is the limit a bottom bar
   // stays scannable at, an admin is one of two people, and Admin has a card at
@@ -80,7 +82,8 @@ const SELF_BACK = new Set([
   'resources', 'guides', 'messages', 'stock', 'usagefiles', 'patient', 'security',
   'notifications', 'payslips',
   // Migrated to design/Shell.jsx's Header, so they draw their own.
-  'kitroom', 'projects', 'teamlead', 'timesheets', 'leave', 'treasury', 'events'
+  'kitroom', 'projects', 'teamlead', 'timesheets', 'leave', 'treasury', 'events',
+  'myleave', 'policies', 'incidents'
 ])
 
 // Matches the server-side session TTL in api/_auth.js.
@@ -177,7 +180,6 @@ export default function App() {
   const [unlockingAdmin, setUnlockingAdmin] = useState(false)
   // The number on the Messages tab. Below the state it reads and above every
   // early return, which is the only place both rules are satisfied.
-  const unread = useUnread(user?.token)
   // Whether to show the Treasury card. Asked of the server, which answers 404
   // for everyone not on TREASURY_USERS — so for them nothing appears.
   const [treasuryAllowed, setTreasuryAllowed] = useState(false)
@@ -218,9 +220,9 @@ export default function App() {
       // The address is tidied in an effect below, not here: an initialiser
       // runs twice under StrictMode, and the second run must still see it.
       if (go === 'treasury' || params.get('treasury')) {
-        return { tab: 'me', sub: 'treasury', notice: params.get('treasury') || null }
+        return { tab: 'office', sub: 'treasury', notice: params.get('treasury') || null }
       }
-      try { if (localStorage.getItem(OPEN_ON_TREASURY) === '1') return { tab: 'me', sub: 'treasury' } } catch { /* storage blocked */ }
+      try { if (localStorage.getItem(OPEN_ON_TREASURY) === '1') return { tab: 'office', sub: 'treasury' } } catch { /* storage blocked */ }
       // Back from Dropbox: the admin portal opens on System with the result.
       // The address keeps ?dropbox= until System has read it.
       if (new URLSearchParams(window.location.search).get('dropbox')) return { tab: 'admin', sub: null }
@@ -485,7 +487,12 @@ export default function App() {
       )
     }
 
-    if (tab === 'scan') return <ScanTab user={user} />
+    if (tab === 'scan') {
+      // Patient history and filed usage sheets, moved from Me (Brent, 1 Dec 2026).
+      if (sub === 'usagefiles') return <FileBrowser user={user} root="usage" eyebrow="Scan" title="Filed usage" onBack={back} />
+      if (sub === 'patient') return <PatientHistory user={user} onBack={back} />
+      return <ScanTab user={user} onNavigate={navigate} />
+    }
 
     if (tab === 'projects') return <Projects user={user} />
 
@@ -505,38 +512,39 @@ export default function App() {
       }
     }
 
-    if (tab === 'me') {
+    if (tab === 'office') {
       switch (sub) {
-        case 'messages': return <Chat user={user} onRead={unread.refresh} />
-        case 'timesheets': return <Timesheets user={user} onBack={back} />
-        case 'leave': return <LeaveForm user={user} onSuccess={setSubmitted} onBack={back} />
-        // Your leave coming up, requested and approved (Toni, 26 Nov 2026).
-        case 'myleave': return <MyLeave user={user} onBack={back} onApply={() => navigate({ tab: 'me', sub: 'leave' })} />
         // Report an incident (Brent, 1 Dec 2026).
         case 'incidents': return <Incidents user={user} onBack={back} />
         // Policies and procedures from Dropbox (Brent, 1 Dec 2026).
         case 'policies': return <Policies user={user} onBack={back} />
-        case 'usagefiles':
-          return <FileBrowser user={user} root="usage" eyebrow="Your files" title="Filed usage" onBack={back} />
-        case 'patient':
-          return <PatientHistory user={user} onBack={back} />
+        case 'treasury':
+          return <Treasury user={user} notice={nav.notice} onBack={back} />
+        case 'events':
+          return <Events user={user} onBack={back} />
+        default: return <OfficeHub user={user} onNavigate={navigate} treasury={treasuryAllowed} events={eventsAllowed} />
+      }
+    }
+
+    if (tab === 'me') {
+      switch (sub) {
+        case 'timesheets': return <Timesheets user={user} onBack={back} />
+        case 'leave': return <LeaveForm user={user} onSuccess={setSubmitted} onBack={back} />
+        // Your leave coming up, requested and approved (Toni, 26 Nov 2026).
+        case 'myleave': return <MyLeave user={user} onBack={back} onApply={() => navigate({ tab: 'me', sub: 'leave' })} />
         case 'notifications':
           return <Notifications user={user} onBack={back} />
         case 'security':
           return <ComingSoonSection eyebrow="Account" title="Sign-in & Face ID" icon={IconLock} onBack={back}
             detail="Face ID is offered on the case plan the first time you sign in on a device. Managing enrolled devices from here is next." />
-        case 'treasury':
-          return <Treasury user={user} notice={nav.notice} onBack={back} />
-        case 'events':
-          return <Events user={user} onBack={back} />
         case 'payslips':
           return <ComingSoonSection eyebrow="Pay" title="Payslips" icon={IconPayslip} onBack={back}
             detail="Pay run history appears here once Xero payslip access is enabled." />
-        default: return <MeHub user={user} onNavigate={navigate} onLogout={handleLogout} treasury={treasuryAllowed} events={eventsAllowed} unread={unread.count} />
+        default: return <MeHub user={user} onNavigate={navigate} onLogout={handleLogout} />
       }
     }
 
-    if (tab === 'admin') return <AdminPortal user={user} section={nav.sub} onExit={() => navigate({ tab: 'me', sub: null })} />
+    if (tab === 'admin') return <AdminPortal user={user} section={nav.sub} onExit={() => navigate({ tab: 'office', sub: null })} />
 
     return null
   }
@@ -700,9 +708,8 @@ export default function App() {
             Done here rather than in CSS because these styles are inline, and an
             inline style cannot be overridden by a media query. */}
         {tabs.map(({ id, label, desktopLabel, Icon }) => {
-          const active = nav.tab === id
-          // Cleared by opening the tab, which is what marks the channel read.
-          const waiting = id === 'me' && nav.sub !== 'messages' ? unread.count : 0
+          // Admin's sections are opened from Office, so Office stays lit there.
+          const active = nav.tab === id || (id === 'office' && nav.tab === 'admin')
           return (
             <button key={id} onClick={() => navigate({ tab: id })}
               aria-current={active ? 'page' : undefined}
@@ -726,19 +733,6 @@ export default function App() {
                   looking like one family instead of two icon styles. */}
               <span style={{ position: 'relative', display: 'inline-flex' }}>
                 <Icon size={desktop ? 20 : 22} strokeWidth={active ? 2.1 : 1.6} />
-                {waiting > 0 && (
-                  <span
-                    aria-label={`${waiting} unread message${waiting === 1 ? '' : 's'}`}
-                    style={{
-                      position: 'absolute', top: -5, left: '55%',
-                      minWidth: 16, height: 16, padding: '0 4px', boxSizing: 'border-box',
-                      borderRadius: 999, background: colour.danger, color: 'white',
-                      ...text('micro'), fontWeight: 700, lineHeight: '16px',
-                      textAlign: 'center'
-                    }}>
-                    {waiting > 9 ? '9+' : waiting}
-                  </span>
-                )}
               </span>
               <span style={{
                 ...text(desktop ? 'bodyStrong' : 'micro'),
@@ -770,7 +764,11 @@ export function movedTarget(nav) {
   if (nav?.tab === 'kit' && nav.sub === 'projects') return { ...nav, tab: 'projects', sub: null }
   if (nav?.tab === 'resources') return { ...nav, tab: 'kit', sub: 'resources' }
   if (nav?.tab === 'kit' && nav.sub === 'teamlead') return { ...nav, tab: 'cases', sub: 'teamlead' }
-  if (nav?.tab === 'messages') return { ...nav, tab: 'me', sub: 'messages' }
+  // Messages is gone for now (Brent, 1 Dec 2026: "we aren't using it").
+  if (nav?.tab === 'messages' || (nav?.tab === 'me' && nav.sub === 'messages')) return { ...nav, tab: 'me', sub: null }
+  // Option B of 1 Dec 2026 (Brent): the business's things to Office, files to Scan.
+  if (nav?.tab === 'me' && ['incidents', 'policies', 'events', 'treasury'].includes(nav.sub)) return { ...nav, tab: 'office' }
+  if (nav?.tab === 'me' && ['patient', 'usagefiles'].includes(nav.sub)) return { ...nav, tab: 'scan' }
   return nav
 }
 

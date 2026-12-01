@@ -3,7 +3,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { MeHub } from '../Hubs.jsx'
+import { OfficeHub as MeHub } from '../Hubs.jsx'
 import Treasury from './Treasury.jsx'
 
 // ─── The Treasury, as other staff see it: not at all ─────────────────────────
@@ -13,7 +13,7 @@ const ERIN = { name: 'Erin', email: 'erin@technomed.com.au', token: 't', isAdmin
 afterEach(() => vi.unstubAllGlobals())
 
 describe('the card', () => {
-  it('is not on the Me hub unless the server has said yes', () => {
+  it('is not on the Office hub unless the server has said yes', () => {
     render(<MeHub user={ERIN} onNavigate={() => {}} onLogout={() => {}} />)
     expect(screen.queryByText('Treasury')).toBeNull()
   })
@@ -26,7 +26,7 @@ describe('the card', () => {
   it('appears for someone on the list who is not an admin, too', () => {
     render(<MeHub user={{ ...ERIN, isAdmin: false }} onNavigate={() => {}} onLogout={() => {}} treasury />)
     expect(screen.getByText('Treasury')).toBeInTheDocument()
-    expect(screen.queryByText('Approvals, invoices, commissions, notices and system')).toBeNull()
+    expect(screen.queryByText('Invoices & quotes')).toBeNull()
   })
 })
 

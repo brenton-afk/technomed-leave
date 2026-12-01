@@ -303,7 +303,10 @@ export default function AdminPortal({ user, section, onExit }) {
           to the hub. Replaces the row of chips. */}
       <Header title={domain === 'stock' && stockScreen ? (STOCK_TITLES[stockScreen] || 'Stock on hand') : domain ? (sections.find(([id]) => id === domain)?.[2] || 'Admin') : 'Admin'}
         eyebrow={domain === 'stock' && stockScreen ? 'Stock on hand (preview)' : domain ? 'Admin' : undefined}
-        onBack={domain === 'stock' && stockScreen ? () => setStockScreen(null) : domain ? () => { setStockScreen(null); setDomain(null) } : onExit} />
+        onBack={domain === 'stock' && stockScreen ? () => setStockScreen(null)
+          // Opened on a section from the Office tab: back goes to Office (Brent, 1 Dec 2026).
+          : domain && domain === section ? onExit
+          : domain ? () => { setStockScreen(null); setDomain(null) } : onExit} />
       {domain === 'leave' && (
         <div data-leave-tabs style={{ display:'flex', gap:8, padding:'12px 16px 0', overflowX:'auto', flexWrap:'nowrap' }}>
           {tabs.map(t => (

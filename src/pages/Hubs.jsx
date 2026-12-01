@@ -1,10 +1,10 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 import { Page, Header, Body, NavCard, NavGroup, IconTile, SectionLabel, Banner } from '../design/Shell.jsx'
 import { STAFF } from '../staffConfig.js'
 import { colour, text, space, radius, border } from '../design/tokens.js'
 import {
   IconKit, IconStock, IconFolder, IconTasks,
-  IconClock, IconLeave, IconPayslip, IconLock, IconFile, IconLogout, IconAdmin, IconChart, IconChat, IconAlert
+  IconClock, IconLeave, IconPayslip, IconLock, IconFile, IconLogout, IconAdmin, IconChart, IconChat, IconAlert, IconWallet
 } from '../design/icons.jsx'
 
 // ─── Section hubs ─────────────────────────────────────────────────────────────
@@ -75,51 +75,31 @@ function QuickTile({ icon, tint, label, badge, onClick }) {
   )
 }
 
-export function MeHub({ user, onNavigate, onLogout, treasury = false, events = false, unread = 0 }) {
+export function MeHub({ user, onNavigate, onLogout }) {
+  // Me is personal only since 1 Dec 2026 (Brent, option B of the mock-ups):
+  // your pay, your leave, your account. Events, policies, incidents and Admin
+  // moved to the Office tab; Messages is gone ("we aren't using it"); patient
+  // history and filed usage sheets went to Scan.
   const hasTimesheets = user?.staff?.hasTimesheets === true
   const me = STAFF.find(s => s.email === user?.email)
   const role = [user?.staff?.role || me?.role, me?.division].filter(Boolean).join(' · ') || 'Staff'
   const go = target => () => onNavigate(target)
 
-  // The three most opened, as tiles: Messages and Leave for everyone, then
-  // Timesheets for those who file one, else patient history. Admin is never a
-  // tile — it is one row under Administration (Brent, 15 Nov 2026: "I have
-  // admin button at the top right and admin portal as another option").
-  const third = hasTimesheets
-    ? { icon: IconClock, tint: 'ocean', label: 'Timesheets', to: { tab: 'me', sub: 'timesheets' } }
-    : { icon: IconFile, tint: 'slate', label: 'Patient history', to: { tab: 'me', sub: 'patient' } }
+  const first = hasTimesheets
+    ? { icon: IconClock, tint: 'ocean', label: 'Timesheet', to: { tab: 'me', sub: 'timesheets' } }
+    : { icon: IconPayslip, tint: 'slate', label: 'Payslips', to: { tab: 'me', sub: 'payslips' } }
 
   return (
     <Page>
       <Header lead={<Avatar name={user?.name} />} eyebrow={role} title={user?.name || 'You'} subtitle={user?.email} />
       <Body>
         <div data-quick-tiles style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: space.sm, marginBottom: space.lg, maxWidth: 560 }}>
-          {/* Messages, until it has its own app (Brent, 12 Nov 2026). */}
-          <QuickTile icon={IconChat} tint="teal" label="Messages" badge={unread} onClick={go({ tab: 'me', sub: 'messages' })} />
-          <QuickTile icon={IconLeave} tint="grape" label="Leave" onClick={go({ tab: 'me', sub: 'leave' })} />
-          <QuickTile icon={third.icon} tint={third.tint} label={third.label} onClick={go(third.to)} />
+          <QuickTile icon={first.icon} tint={first.tint} label={first.label} onClick={go(first.to)} />
+          <QuickTile icon={IconLeave} tint="grape" label="My leave" onClick={go({ tab: 'me', sub: 'myleave' })} />
+          <QuickTile icon={IconLeave} tint="teal" label="Apply" onClick={go({ tab: 'me', sub: 'leave' })} />
         </div>
 
-        {(user?.isAdmin || treasury || events) && (
-          <NavGroup label="Administration" first>
-            {/* Dinners, in-services and RSVPs (Brent, 25 Nov 2026). */}
-            {events && (
-              <NavCard icon={IconChat} label="Events" tint="teal"
-                detail="Invitations, RSVPs, dietary and coffee orders, check-in" onClick={go({ tab: 'me', sub: 'events' })} />
-            )}
-            {user?.isAdmin && (
-              <NavCard icon={IconAdmin} label="Admin" tint="navy"
-                detail="Approvals, invoices, commissions, notices and system" onClick={go({ tab: 'admin', sub: null })} />
-            )}
-            {/* Only when the server has said this person may see it. */}
-            {treasury && (
-              <NavCard icon={IconChart} label="Treasury" tint="amber"
-                detail="Private · cash, ATO, Bitcoin and the trust" onClick={go({ tab: 'me', sub: 'treasury' })} />
-            )}
-          </NavGroup>
-        )}
-
-        <NavGroup label="Pay and time" first={!user?.isAdmin && !treasury && !events}>
+        <NavGroup label="Pay and leave" first>
           {/* Only for the people who file one (Brent, 12 Nov 2026). */}
           {hasTimesheets && (
             <NavCard icon={IconClock} label="Timesheets" tint="ocean"
@@ -134,27 +114,11 @@ export function MeHub({ user, onNavigate, onLogout, treasury = false, events = f
             detail="Not set up yet" onClick={go({ tab: 'me', sub: 'payslips' })} />
         </NavGroup>
 
-        {/* Broken implants and instruments, kit problems, near misses (Brent, 1 Dec 2026). */}
-        <NavGroup label="Policies and safety">
-          {/* Policies and procedures from Dropbox (Brent, 1 Dec 2026). */}
-          <NavCard icon={IconFile} label="Policies & procedures" tint="navy"
-            detail="Leave, WHS, accounts, EAP and more — read on your phone" onClick={go({ tab: 'me', sub: 'policies' })} />
-          <NavCard icon={IconAlert} label="Incidents" tint="rose"
-            detail="Report an incident — written up for the distributor" onClick={go({ tab: 'me', sub: 'incidents' })} />
-        </NavGroup>
-
-        <NavGroup label="Your files">
-          <NavCard icon={IconFile} label="Patient history" tint="sky"
-            detail="Every case filed under a surname, whichever surgeon" onClick={go({ tab: 'me', sub: 'patient' })} />
-          <NavCard icon={IconFile} label="Filed usage sheets" tint="ocean"
-            detail="Everything saved to Dropbox from a scan" onClick={go({ tab: 'me', sub: 'usagefiles' })} />
-        </NavGroup>
-
         <NavGroup label="Account">
-          <NavCard icon={IconLock} label="Notifications" tint="slate"
-            detail="Messages on your phone, on or off" onClick={go({ tab: 'me', sub: 'notifications' })} />
           <NavCard icon={IconLock} label="Sign-in & Face ID" tint="navy"
             detail="Manage this device" onClick={go({ tab: 'me', sub: 'security' })} />
+          <NavCard icon={IconLock} label="Notifications" tint="slate"
+            detail="Alerts on your phone, on or off" onClick={go({ tab: 'me', sub: 'notifications' })} />
           <NavCard icon={IconLogout} label="Log out" tint="rose"
             detail={user?.email} onClick={onLogout} />
         </NavGroup>
@@ -168,6 +132,92 @@ export function MeHub({ user, onNavigate, onLogout, treasury = false, events = f
             day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Australia/Hobart' })}`}
           {' · tap to refresh'}
         </button>
+      </Body>
+    </Page>
+  )
+}
+
+/**
+ * The Office tab (Brent, 1 Dec 2026, option B): what belongs to the business
+ * rather than to you. Policies, incidents and events for everyone; Admin's
+ * sections for admins, each one tap away; Treasury for whoever the server says.
+ */
+export function OfficeHub({ user, onNavigate, treasury = false, events = false }) {
+  const go = target => () => onNavigate(target)
+  const admin = user?.isAdmin === true
+  const [pendingLeave, setPendingLeave] = useState(0)
+  const [extras, setExtras] = useState({ commissions: false, stock: false })
+  useEffect(() => {
+    if (!admin) return
+    const headers = { Authorization: `Bearer ${user?.token || ''}` }
+    fetch('/api/admin/applications', { headers })
+      .then(r => r.json()).then(d => setPendingLeave(Array.isArray(d?.pending) ? d.pending.length : 0)).catch(() => {})
+    // Commissions and the stock preview only when the server says so (Brent alone).
+    fetch('/api/xero/info?action=commission-access', { headers })
+      .then(async r => {
+        if (!r?.ok) return
+        const j = await r.json().catch(() => ({}))
+        setExtras({ commissions: true, stock: Boolean(j?.stock) })
+      }).catch(() => {})
+  }, [admin, user?.token])
+  const section = id => go({ tab: 'admin', sub: id })
+
+  return (
+    <Page>
+      <Header eyebrow="TechnoMed" title="Office" />
+      <Body>
+        <NavGroup label="For everyone" first>
+          {/* Policies and procedures from Dropbox (Brent, 1 Dec 2026). */}
+          <NavCard icon={IconFile} label="Policies & procedures" tint="navy"
+            detail="Leave, WHS, accounts, EAP and more — read on your phone" onClick={go({ tab: 'office', sub: 'policies' })} />
+          {/* Broken implants and instruments, kit problems, near misses (Brent, 1 Dec 2026). */}
+          <NavCard icon={IconAlert} label="Incidents" tint="rose"
+            detail="Report an incident — written up for the distributor" onClick={go({ tab: 'office', sub: 'incidents' })} />
+          {/* Dinners, in-services and RSVPs (Brent, 25 Nov 2026). */}
+          {events && (
+            <NavCard icon={IconChat} label="Events" tint="teal"
+              detail="Invitations, RSVPs, dietary and coffee orders, check-in" onClick={go({ tab: 'office', sub: 'events' })} />
+          )}
+        </NavGroup>
+
+        {admin && (
+          <div data-office-admin>
+            <NavGroup label="Admin · approvals">
+              <NavCard icon={IconLeave} tint="grape" label="Leave" detail="Applications to approve, decline, amend or cancel"
+                badge={pendingLeave || undefined} onClick={section('leave')} />
+              <NavCard icon={IconClock} tint="ocean" label="Timesheets" detail="Approve, try a timesheet as someone, check Xero setup" onClick={section('timesheets')} />
+              <NavCard icon={IconClock} tint="teal" label="TOIL" detail="Balances and the ledger" onClick={section('toil')} />
+            </NavGroup>
+            <NavGroup label="Admin · money">
+              <NavCard icon={IconWallet} tint="amber" label="Invoices & quotes" detail="POs, self-funding quotes, supplier quotes, sales reports" onClick={section('invoices')} />
+              <NavCard icon={IconFile} tint="navy" label="Brainlab invoice" detail="Each month's AIRO and navigation cases" onClick={section('brainlab')} />
+              <NavCard icon={IconFile} tint="teal" label="Price lists" detail="Every distributor's prices and rebate codes" onClick={section('prices')} />
+              {extras.commissions && (
+                <NavCard icon={IconChart} tint="navy" label="Commissions" detail="Worked out from Xero before the 1st" onClick={section('commissions')} />
+              )}
+            </NavGroup>
+            <NavGroup label="Admin · products">
+              <NavCard icon={IconStock} tint="sky" label="Labels" detail="Implant labels — edit and print on the Epson" onClick={section('labels')} />
+              {extras.stock && (
+                <NavCard icon={IconStock} tint="teal" label="Stock on hand (preview)" detail="The stock mock-ups to try — only you see this" onClick={section('stock')} />
+              )}
+            </NavGroup>
+            <NavGroup label="Admin · email and system">
+              <NavCard icon={IconChat} tint="sky" label="Supplier notices" detail="Who is told about bookings and loan sets" onClick={section('notices')} />
+              <NavCard icon={IconFile} tint="slate" label="Sent email" detail="Every email the portal has sent" onClick={section('email')} />
+              <NavCard icon={IconLock} tint="rose" label="Staff PINs" detail="Reset a PIN" onClick={section('pins')} />
+              <NavCard icon={IconAdmin} tint="navy" label="System" detail="Xero, Dropbox and connections" onClick={section('system')} />
+            </NavGroup>
+          </div>
+        )}
+
+        {/* Only when the server has said this person may see it. */}
+        {treasury && (
+          <NavGroup label="Private">
+            <NavCard icon={IconChart} label="Treasury" tint="amber"
+              detail="Private · cash, ATO, Bitcoin and the trust" onClick={go({ tab: 'office', sub: 'treasury' })} />
+          </NavGroup>
+        )}
       </Body>
     </Page>
   )

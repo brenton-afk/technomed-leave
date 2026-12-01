@@ -71,8 +71,8 @@ describe('opening the admin portal', () => {
   const goAdmin = async () => {
     signedIn()
     render(<App />)
-    fireEvent.click(screen.getByRole('button', { name: 'Me' }))
-    fireEvent.click(screen.getByText('Approvals, invoices, commissions, notices and system'))
+    fireEvent.click(screen.getByRole('button', { name: 'Office' }))
+    fireEvent.click(screen.getByText('Staff PINs'))
   }
 
   it('goes straight in', async () => {
@@ -86,7 +86,7 @@ describe('opening the admin portal', () => {
     // The prompt was a WebAuthn call. Not reaching for it at all is the
     // difference between "turned off" and "turned off but still asking".
     await goAdmin()
-    await waitFor(() => expect(screen.queryByText('Approvals, invoices, commissions, notices and system')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByText('Policies & procedures')).not.toBeInTheDocument())
     expect(authenticate).not.toHaveBeenCalled()
   })
 

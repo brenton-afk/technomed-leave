@@ -441,7 +441,7 @@ export function AlreadyFiled({ duplicate, busy, onDiscard, onAmend, onSeparate, 
   )
 }
 
-export default function UsageScan({ user, switcher, initialPages, onReadAsResupply }) {
+export default function UsageScan({ user, switcher, extra, initialPages, onReadAsResupply }) {
   // Usage forms are scanned on a phone, held over the paper on a theatre bench.
   // Nobody has ever scanned one with a laptop and nobody is going to — there is
   // no camera pointed at the right thing and no hand free to hold it.
@@ -986,6 +986,8 @@ export default function UsageScan({ user, switcher, initialPages, onReadAsResupp
               </div>
             )
           })}
+          {/* Patient history and filed usage sheets, moved from Me (Brent, 1 Dec 2026). */}
+          {extra}
         </div>
       </div>
     )

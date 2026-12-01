@@ -67,6 +67,16 @@ export const IconMe = p => (
   </Svg>
 )
 
+// A building: the Office tab (policies, incidents, events, admin — Brent, 1 Dec 2026).
+export const IconOffice = p => (
+  <Svg {...p}>
+    <path d="M5 20.5V5.5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v15" />
+    <path d="M15 9.5h3a1 1 0 0 1 1 1v10" />
+    <path d="M3.5 20.5h17" />
+    <path d="M8.5 8h3M8.5 11.5h3M8.5 15h3" />
+  </Svg>
+)
+
 // Sliders rather than a gear: a gear's teeth turn to mush at 24px.
 export const IconAdmin = p => (
   <Svg {...p}>
