@@ -2,8 +2,8 @@ import { getApplication, updateApplicationStatus, redisSetBody, redis } from '..
 import { requireAdmin } from '../_auth.js'
 import { submitToXero } from '../_xeroClient.js'
 import { amendXeroLeave } from '../_xeroClient.js'
-import { addCalendarEvent, updateLeaveEvent } from '../_googleCalendar.js'
-import { sendApprovalEmail, sendDeclineEmail, sendLeaveAmendedEmail } from '../_email.js'
+import { addCalendarEvent, updateLeaveEvent, removeLeaveEvent } from '../_googleCalendar.js'
+import { sendApprovalEmail, sendDeclineEmail, sendLeaveAmendedEmail, sendLeaveCancelledEmail } from '../_email.js'
 import { cleanLeaveHours, totalHours } from '../../src/leaveHours.js'
 import { STAFF } from '../../src/staffConfig.js'
 
@@ -45,6 +45,9 @@ export default async function handler(req, res) {
 
   // ── Amend: new dates or hours (Brent, 11 Nov 2026) ──
   if (action === 'amend') return amend(req, res, application, session)
+  // ── Cancel: keep the record (Erin, 1 Dec 2026) ──
+  if (action === 'cancel') return cancel(req, res, application, session)
+  if (action === 'xero-removed') return xeroRemoved(res, application, session)
 
   if (application.status !== 'pending') {
     return res.status(409).json({ error: `Application has already been ${application.status}` })
@@ -227,4 +230,71 @@ async function amend(req, res, application, session) {
   } finally {
     await redis('del', claim).catch(() => {})
   }
+}
+
+// ─── Cancelling leave (Erin, 1 Dec 2026) ─────────────────────────────────────
+// "I have the option to amend someone's leave … but I can't cancel it. Could I
+// have a 'cancel leave' button, where I can add in a note, cancel the leave and
+// keep the record." Pending or approved leave becomes `cancelled` — moved off
+// leave:pending / leave:approved onto leave:cancelled, so nothing that counts
+// leave (balances, timesheets, who's where) counts it, and kept whole with who,
+// when, the note and what it was. Approved leave also comes off the calendar.
+// Xero is not changed by the portal: the payroll API this portal uses cannot
+// cancel a leave application, so leave that reached Xero is flagged "still in
+// Xero" until someone deletes it there and taps "Removed in Xero".
+export function cancelledRecord(application, { by, note, at = new Date().toISOString() }) {
+  const wasStatus = application.status
+  return {
+    ...application,
+    status: 'cancelled',
+    updatedAt: at,
+    cancelled: {
+      at, by, note: String(note || '').trim().slice(0, 500), wasStatus,
+      xeroToRemove: wasStatus === 'approved' && Boolean(application.xero?.ok)
+    }
+  }
+}
+
+async function cancel(req, res, application, session) {
+  if (!['pending', 'approved'].includes(application.status)) {
+    return res.status(409).json({ error: `A ${application.status} application cannot be cancelled` })
+  }
+  const note = String(req.body?.note || req.body?.declineReason || '').trim()
+  if (!note) return res.status(400).json({ error: 'Add a note saying why the leave is cancelled' })
+  const claim = `leave:acting:${application.id}`
+  if (await redis('set', claim, session.email, 'NX', 'EX', '120') !== 'OK') {
+    return res.status(409).json({ error: 'Someone is already changing this application.' })
+  }
+  try {
+    const by = STAFF.find(s => s.email === session.email)?.firstName || session.email
+    const fresh = (await getApplication(application.id)) || application
+    if (!['pending', 'approved'].includes(fresh.status)) return res.status(409).json({ error: `Already ${fresh.status}` })
+    const next = cancelledRecord(fresh, { by, note })
+    await redisSetBody(`leave:${application.id}`, JSON.stringify(next))
+    await redis('lrem', 'leave:pending', '0', application.id)
+    await redis('lrem', 'leave:approved', '0', application.id)
+    await redis('lpush', 'leave:cancelled', application.id)
+
+    let calendarResult = null, calendarError = null, emailError = null
+    if (fresh.status === 'approved') {
+      try {
+        calendarResult = await removeLeaveEvent(fresh)
+        if (!calendarResult.removed) calendarError = 'The calendar entry could not be found — delete it in Google Calendar by hand.'
+      } catch (err) { calendarError = err.message }
+    }
+    try { await sendLeaveCancelledEmail(next, `${note} (cancelled by ${by})`) } catch (err) { emailError = err.message }
+    return res.status(200).json({ success: true, status: 'cancelled', application: next,
+      xeroToRemove: next.cancelled.xeroToRemove, calendarResult, calendarError, emailError })
+  } finally {
+    await redis('del', claim).catch(() => {})
+  }
+}
+
+/** Someone deleted the cancelled leave in Xero by hand. */
+async function xeroRemoved(res, application, session) {
+  if (application.status !== 'cancelled' || !application.cancelled) return res.status(409).json({ error: 'Not a cancelled application' })
+  const by = STAFF.find(s => s.email === session.email)?.firstName || session.email
+  const next = { ...application, cancelled: { ...application.cancelled, xeroToRemove: false, xeroRemoved: { by, at: new Date().toISOString() } } }
+  await redisSetBody(`leave:${application.id}`, JSON.stringify(next))
+  return res.status(200).json({ success: true, application: next })
 }

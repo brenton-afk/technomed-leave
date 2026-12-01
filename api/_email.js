@@ -29,6 +29,14 @@ const VARIANTS = {
     badgeText: '#1a7a6e',
     banner: { bg: '#fff4e5', text: '#8a5200', label: '✏️ This leave has been changed — the details below replace the earlier ones.' }
   },
+  cancelled: {
+    heading: 'Leave Cancelled',
+    label: 'Leave cancelled',
+    tone: 'danger',
+    badge: '#fdecea',
+    badgeText: '#c0392b',
+    banner: { bg: '#fdecea', text: '#c0392b', label: 'This leave has been cancelled.' }
+  },
   declined: {
     heading: 'Leave Declined',
     label: 'Leave declined',
@@ -110,6 +118,7 @@ function buildEmailHtml(application, variant, declineReason) {
   if (variant === 'declined' && declineReason) rows.push(['Decline reason', declineReason])
   // For an amendment, `declineReason` carries what changed and who changed it.
   if (variant === 'amended' && declineReason) rows.push(['Changed', declineReason])
+  if (variant === 'cancelled' && declineReason) rows.push(['Note', declineReason])
 
   // The portal's one letterhead (api/_emailLayout.js), labelled LEAVE.
   return emailShell({
@@ -370,6 +379,19 @@ export async function sendLeaveAmendedEmail(application, change = '') {
     html: buildEmailHtml(application, 'amended', change),
     text: summaryText(application, `Leave amended for ${application.name}`,
       `${application.totalHours ? `\nHours: ${application.totalHours}` : ''}${change ? `\nChanged: ${change}` : ''}`)
+  })
+}
+
+// Sent to the employee (cc approvers) when an admin cancels their leave
+// (Erin, 1 Dec 2026). `note` is the admin's note, with who cancelled it.
+export async function sendLeaveCancelledEmail(application, note = '') {
+  const leaveLabel = LEAVE_LABELS[application.leaveType] || application.leaveType
+  return send({
+    kind: 'leave',
+    to: [employeeEmail(application), ...adminRecipients()],
+    subject: `Leave Cancelled — ${application.name} (${leaveLabel})`,
+    html: buildEmailHtml(application, 'cancelled', note),
+    text: summaryText(application, `Leave cancelled for ${application.name}`, note ? `\nNote: ${note}` : '')
   })
 }
 

@@ -70,6 +70,8 @@ export async function getAllApplications() {
   const pending = await getPendingApplications()
   const approvedIds = await redis('lrange', 'leave:approved', '0', '49') || []
   const declinedIds = await redis('lrange', 'leave:declined', '0', '49') || []
+  const cancelledIds = await redis('lrange', 'leave:cancelled', '0', '49') || []
+  const cancelled = await Promise.all(cancelledIds.map(id => getApplication(id)))
   const approved = await Promise.all(approvedIds.map(id => getApplication(id)))
   const declined = await Promise.all(declinedIds.map(id => getApplication(id)))
   // One-off corrections (api/_leaveFixes.js), each applied once.
@@ -81,7 +83,8 @@ export async function getAllApplications() {
   return {
     pending,
     approved: kept,
-    declined: declined.filter(Boolean)
+    declined: declined.filter(Boolean),
+    cancelled: cancelled.filter(Boolean)
   }
 }
 

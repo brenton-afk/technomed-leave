@@ -429,6 +429,52 @@ export async function updateLeaveEvent(before, after) {
   return { updated: false }
 }
 
+/**
+ * Takes a cancelled leave application's entry off the calendar (Erin, 1 Dec
+ * 2026: "a 'cancel leave' button … cancel the leave and keep the record").
+ * The entry kept at approval, else found by title on its first day, as
+ * updateLeaveEvent finds it. { removed, eventId } or { removed: false }.
+ */
+export async function removeLeaveEvent(app) {
+  const leaveCalendar = (process.env.GOOGLE_LEAVE_CALENDAR_ID || STAFF_LEAVE_CALENDAR_ID).trim()
+  const sa = await getGoogleToken(CALENDAR_SCOPE_WRITE)
+  const ways = [
+    async () => getGoogleToken(CALENDAR_SCOPE_EVENTS, { impersonate: CALENDAR_OWNER }),
+    async () => sa
+  ]
+  const dayAfter = d => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10) }
+  const candidates = app.calendar?.eventId
+    ? [{ calendarId: app.calendar.calendarId || leaveCalendar, eventId: app.calendar.eventId }]
+    : []
+  for (const calendarId of [leaveCalendar, GOOGLE_CALENDAR_ID]) {
+    if (candidates.length) break
+    for (const way of ways) {
+      let bearer
+      try { bearer = await way() } catch { continue }
+      const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events`
+        + `?timeMin=${encodeURIComponent(`${app.startDate}T00:00:00Z`)}&timeMax=${encodeURIComponent(`${dayAfter(app.startDate)}T23:59:59Z`)}`
+        + `&singleEvents=true&q=${encodeURIComponent(app.name)}`
+      const res = await fetch(url, { headers: { Authorization: `Bearer ${bearer}` } })
+      const data = await res.json().catch(() => ({}))
+      if (data.error) continue
+      const hit = (data.items || []).find(e => String(e.summary || '').startsWith(`${app.name} — `) && e.start?.date === app.startDate)
+      if (hit) { candidates.push({ calendarId, eventId: hit.id }); break }
+    }
+  }
+  for (const { calendarId, eventId } of candidates) {
+    for (const way of ways) {
+      let bearer
+      try { bearer = await way() } catch { continue }
+      const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`, {
+        method: 'DELETE', headers: { Authorization: `Bearer ${bearer}` }
+      })
+      // 410: already gone, which is the outcome wanted.
+      if (res.ok || res.status === 410) { calendarChanged(); return { removed: true, eventId, calendarId } }
+    }
+  }
+  return { removed: false }
+}
+
 // ─── Marking who attended a case ──────────────────────────────────────────────
 
 /** `(Brent)` — the form the team already writes by hand. */

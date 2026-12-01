@@ -115,13 +115,16 @@ const SECTIONS = [
 ]
 
 export default function AdminPortal({ user, section, onExit }) {
-  const [applications, setApplications] = useState({ pending: [], approved: [], declined: [] })
+  const [applications, setApplications] = useState({ pending: [], approved: [], declined: [], cancelled: [] })
   const [loading, setLoading] = useState(true)
   const [tab, setTab] = useState('pending')
   const [actionLoading, setActionLoading] = useState(null)
   const [declineModal, setDeclineModal] = useState(null)
   const [declineReason, setDeclineReason] = useState('')
   const [amending, setAmending] = useState(null)
+  // Cancel leave, keeping the record (Erin, 1 Dec 2026).
+  const [cancelling, setCancelling] = useState(null)
+  const [cancelNote, setCancelNote] = useState('')
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   // Back from connecting Dropbox (or Xero): open on System, where it says how
@@ -251,8 +254,44 @@ export default function AdminPortal({ user, section, onExit }) {
   const tabs = [
     { id: 'pending', label: 'Pending', count: applications.pending?.length || 0 },
     { id: 'approved', label: 'Approved', count: applications.approved?.length || 0 },
-    { id: 'declined', label: 'Declined', count: applications.declined?.length || 0 }
+    { id: 'declined', label: 'Declined', count: applications.declined?.length || 0 },
+    { id: 'cancelled', label: 'Cancelled', count: applications.cancelled?.length || 0 }
   ]
+
+  async function cancelLeave(app, note) {
+    setActionLoading(app.id + 'cancel')
+    try {
+      const res = await fetch('/api/admin/action', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({ id: app.id, action: 'cancel', note })
+      })
+      const data = await res.json()
+      if (data.error) throw new Error(data.error)
+      setCancelling(null); setCancelNote('')
+      await fetchApplications()
+      const problems = [data.calendarError && `Calendar: ${data.calendarError}`, data.emailError && `Email: ${data.emailError}`].filter(Boolean)
+      if (problems.length) setError(`Cancelled, but some steps failed — ${problems.join(' · ')}`)
+      setNotice(`Leave cancelled for ${app.name}.${data.calendarResult?.removed ? ' Taken off the calendar.' : ''}${!data.emailError ? ' Emailed.' : ''}`
+        + (data.xeroToRemove ? ' It is still in Xero — delete it there, then tap Removed in Xero.' : ''))
+    } catch (err) {
+      setError('Cancel failed: ' + err.message)
+    }
+    setActionLoading(null)
+  }
+
+  async function markXeroRemoved(app) {
+    setActionLoading(app.id + 'xero-removed')
+    try {
+      const res = await fetch('/api/admin/action', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({ id: app.id, action: 'xero-removed' })
+      })
+      const data = await res.json()
+      if (data.error) throw new Error(data.error)
+      await fetchApplications()
+    } catch (err) { setError(err.message) }
+    setActionLoading(null)
+  }
 
   const currentApps = applications[tab] || []
 
@@ -340,8 +379,8 @@ export default function AdminPortal({ user, section, onExit }) {
                 <div style={{ fontSize:15, fontWeight:700, color:'#042746' }}>{app.name}</div>
                 <div style={{ fontSize:12, color:'#6b7a8d', marginTop:2 }}>{app.division} · {LEAVE_LABELS[app.leaveType] || app.leaveType}</div>
               </div>
-              <span style={{ fontSize:11, fontWeight:600, padding:'4px 10px', borderRadius:20, background: app.status==='pending'?'#fff3cd':app.status==='approved'?'#e6f4f2':'#fdecea', color: app.status==='pending'?'#856404':app.status==='approved'?'#1a7a6e':'#c0392b' }}>
-                {app.status==='pending'?'⏳ Pending':app.status==='approved'?'✅ Approved':'❌ Declined'}
+              <span style={{ fontSize:11, fontWeight:600, padding:'4px 10px', borderRadius:20, background: app.status==='pending'?'#fff3cd':app.status==='approved'?'#e6f4f2':app.status==='cancelled'?'#eef0f3':'#fdecea', color: app.status==='pending'?'#856404':app.status==='approved'?'#1a7a6e':app.status==='cancelled'?'#4a5568':'#c0392b' }}>
+                {app.status==='pending'?'⏳ Pending':app.status==='approved'?'✅ Approved':app.status==='cancelled'?'⊘ Cancelled':'❌ Declined'}
               </span>
             </div>
             <div style={{ padding:'12px 16px' }}>
@@ -367,7 +406,15 @@ export default function AdminPortal({ user, section, onExit }) {
                   ✏️ Amended {app.amendments.length === 1 ? '' : `${app.amendments.length} times, last `}by {app.amendments[app.amendments.length - 1].by} on {new Date(app.amendments[app.amendments.length - 1].at).toLocaleDateString('en-AU')}
                 </div>
               ) : null}
-              <LeaveBalances who={app} balances={balances} />
+              {app.cancelled ? (
+                <div data-cancelled-note style={{ background:'#f4f5f7', borderRadius:8, padding:'10px 12px', fontSize:13, color:'#042746', marginBottom:8 }}>
+                  <div style={{ fontSize:11, color:'#6b7a8d', marginBottom:2 }}>
+                    Cancelled by {app.cancelled.by} on {new Date(app.cancelled.at).toLocaleDateString('en-AU')} · was {app.cancelled.wasStatus}
+                  </div>
+                  {app.cancelled.note}
+                </div>
+              ) : null}
+              {app.status !== 'cancelled' && <LeaveBalances who={app} balances={balances} />}
               {app.reason && <div style={{ background:'#f8f9fc', borderRadius:8, padding:'10px 12px', fontSize:13, color:'#042746' }}><span style={{ color:'#6b7a8d', fontSize:11 }}>Reason: </span>{app.reason}</div>}
             </div>
             {/* Approved, but Xero did not take it (or it was approved before
@@ -386,8 +433,28 @@ export default function AdminPortal({ user, section, onExit }) {
                 </button>
               </div>
             )}
+            {app.status === 'cancelled' && app.cancelled?.xeroToRemove && (
+              <div data-xero-to-remove style={{ padding:'10px 16px', borderTop:'1px solid rgba(26,43,74,0.06)', display:'flex', alignItems:'center', gap:10, flexWrap:'wrap' }}>
+                <div style={{ flex:'1 1 220px', fontSize:12.5, color:'#c0392b', lineHeight:1.45 }}>
+                  Still in Xero — delete this leave in Xero (Payroll → Leave), or it will still be paid as leave.
+                </div>
+                <button onClick={() => markXeroRemoved(app)} disabled={actionLoading === app.id + 'xero-removed'} data-xero-removed={app.id}
+                  style={{ padding:'8px 14px', background:'white', color:'#042746', border:'1px solid rgba(26,43,74,0.25)', borderRadius:8, fontSize:13, fontWeight:600, cursor:'pointer' }}>
+                  Removed in Xero ✓
+                </button>
+              </div>
+            )}
+            {app.status === 'cancelled' && app.cancelled?.xeroRemoved && (
+              <div style={{ padding:'8px 16px', borderTop:'1px solid rgba(26,43,74,0.06)', fontSize:12, color:'#6b7a8d' }}>
+                Removed in Xero by {app.cancelled.xeroRemoved.by} on {new Date(app.cancelled.xeroRemoved.at).toLocaleDateString('en-AU')}
+              </div>
+            )}
             {app.status === 'approved' && (
-              <div style={{ padding:'10px 16px', borderTop:'1px solid rgba(26,43,74,0.06)', display:'flex', justifyContent:'flex-end' }}>
+              <div style={{ padding:'10px 16px', borderTop:'1px solid rgba(26,43,74,0.06)', display:'flex', justifyContent:'flex-end', gap:8 }}>
+                <button onClick={() => { setCancelling(app); setCancelNote('') }} data-cancel-leave={app.id}
+                  style={{ padding:'8px 14px', background:'white', color:'#c0392b', border:'1px solid rgba(192,57,43,0.3)', borderRadius:8, fontSize:13, fontWeight:600, cursor:'pointer' }}>
+                  Cancel leave
+                </button>
                 <button onClick={() => setAmending(app)} data-amend={app.id}
                   style={{ padding:'8px 14px', background:'white', color:'#042746', border:'1px solid rgba(26,43,74,0.25)', borderRadius:8, fontSize:13, fontWeight:600, cursor:'pointer' }}>
                   ✏️ Amend
@@ -405,6 +472,14 @@ export default function AdminPortal({ user, section, onExit }) {
                 </button>
                 <button onClick={() => setDeclineModal(app)} style={{ flex:1, padding:12, background:'#fdecea', color:'#c0392b', border:'1px solid rgba(192,57,43,0.2)', borderRadius:8, fontSize:14, fontWeight:600, cursor:'pointer' }}>
                   ❌ Decline
+                </button>
+              </div>
+            )}
+            {app.status === 'pending' && (
+              <div style={{ padding:'0 16px 12px', display:'flex', justifyContent:'flex-end' }}>
+                <button onClick={() => { setCancelling(app); setCancelNote('') }} data-cancel-leave={app.id}
+                  style={{ padding:'6px 12px', background:'transparent', color:'#c0392b', border:'none', fontSize:13, fontWeight:600, cursor:'pointer', textDecoration:'underline' }}>
+                  Cancel leave
                 </button>
               </div>
             )}
@@ -426,6 +501,28 @@ export default function AdminPortal({ user, section, onExit }) {
             if (problems.length) setError(`Amended, but some steps failed — ${problems.join(' · ')}`)
             setNotice(`Amended — ${data.change}.${data.xeroResult ? ' Xero updated.' : ''}${data.calendarResult?.updated ? ' Calendar moved.' : ''}${!data.emailError ? ' Emailed.' : ''}`)
           }} />
+      )}
+
+      {cancelling && (
+        <div data-cancel-sheet style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.5)', display:'flex', alignItems:'center', justifyContent:'center', padding:20, zIndex:1000 }}>
+          <div style={{ background:'white', borderRadius:16, padding:24, width:'100%', maxWidth:400 }}>
+            <div style={{ fontSize:17, fontWeight:700, color:'#042746', marginBottom:6 }}>Cancel leave</div>
+            <div style={{ fontSize:13, color:'#6b7a8d', marginBottom:12, lineHeight:1.45 }}>
+              Cancelling <strong>{cancelling.name}</strong>'s {LEAVE_LABELS[cancelling.leaveType] || cancelling.leaveType}, {formatDate(cancelling.startDate)} – {formatDate(cancelling.endDate)}.
+              The record is kept under Cancelled{cancelling.status === 'approved' ? ', the calendar entry comes off' : ''} and {cancelling.name.split(' ')[0]} is emailed your note.
+              {cancelling.status === 'approved' && cancelling.xero?.ok ? ' It is in Xero — delete it there too; the portal will remind you.' : ''}
+            </div>
+            <textarea value={cancelNote} onChange={e => setCancelNote(e.target.value)} placeholder="Note — e.g. Leave no longer needed, trip postponed" rows={3} aria-label="Note"
+              style={{ width:'100%', padding:'12px 14px', border:'1px solid rgba(26,43,74,0.15)', borderRadius:10, fontSize: 16, resize:'none', outline:'none', boxSizing:'border-box', marginBottom:16, fontFamily:'inherit' }} />
+            <div style={{ display:'flex', gap:10 }}>
+              <button onClick={() => { setCancelling(null); setCancelNote('') }} style={{ flex:1, padding:12, background:'#f0f3f7', border:'none', borderRadius:8, fontSize:14, cursor:'pointer', color:'#6b7a8d' }}>Keep it</button>
+              <button onClick={() => cancelLeave(cancelling, cancelNote)} disabled={!cancelNote.trim() || actionLoading === cancelling.id + 'cancel'} data-cancel-confirm
+                style={{ flex:2, padding:12, background:'#c0392b', color:'white', border:'none', borderRadius:8, fontSize:14, fontWeight:600, cursor:'pointer', opacity:!cancelNote.trim()?0.5:1 }}>
+                {actionLoading === cancelling.id + 'cancel' ? 'Cancelling…' : 'Cancel this leave'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {declineModal && (

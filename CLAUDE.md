@@ -2714,7 +2714,21 @@ what the team already writes by hand. Notably, **`api/auth/pin.js` imports it ac
    hours card (7.6 a day, editable), and `api/submit.js` takes hours whenever
    sent.
 
-6. **My leave** (Toni, 26 Nov 2026: "the ME section of portal could hold all
+6. **Cancel leave, keeping the record** (Erin, 1 Dec 2026: "a 'cancel leave'
+   button, where I can add in a note, cancel the leave and keep the record").
+   Admin → Leave, on pending and approved leave (`data-cancel-leave`): a note
+   is required → `action: 'cancel'` in `api/admin/action.js`
+   (`cancelledRecord`, pure): the record kept whole as `status: 'cancelled'`
+   with `cancelled: {by, at, note, wasStatus, xeroToRemove}`, moved off
+   `leave:pending` / `leave:approved` onto `leave:cancelled` (so nothing counts
+   it), shown under a **Cancelled** tab; approved leave comes off the calendar
+   (`removeLeaveEvent` in `_googleCalendar.js`); the person and approvers are
+   emailed (`sendLeaveCancelledEmail`, label Leave cancelled). **Xero is not
+   changed** — the payroll 1.0 API cannot cancel a leave application — so leave
+   that reached Xero shows "Still in Xero — delete it there" with **Removed in
+   Xero ✓** (`action: 'xero-removed'`). `api/leaveCancel.test.js`.
+
+7. **My leave** (Toni, 26 Nov 2026: "the ME section of portal could hold all
    future leave dates for yourself that have been requested and already
    approved … generated from 'staff leave' calendar"). Me → Pay and time →
    **My leave** (`pages/leave/MyLeave.jsx`, sub `myleave`; the old Leave card
