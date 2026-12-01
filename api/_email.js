@@ -919,3 +919,26 @@ export async function sendPayRunEmail({ kind, start, end, missing = [], filled =
     text: `${title}\n\n${lines.map(l => `- ${l}`).join('\n')}`
   })
 }
+
+// ─── INCIDENT REPORT (Brent, 1 Dec 2026) ───────────────────
+// Written from the reporter's taps and edited by them (src/incidents/model.js),
+// sent as them so a reply reaches the person who was there. The subject
+// carries the patient's surname, as a usage email's does, so the log keeps a
+// label without it.
+export async function sendIncidentEmail({ to, cc, subject, greeting, title, text, attachments, sender, incidentId, label }) {
+  const html = emailShell({
+    label: 'Incident report',
+    body: [
+      para(`Hi ${greeting || 'team'},`),
+      para(title, { strong: true }),
+      ...String(text || '').replace(/\r\n?/g, '\n').split(/\n{2,}/).map(b => b.trim()).filter(Boolean).map(b => para(b)),
+      signoff({ closing: 'Kind regards,', ...personSignoff(sender) })
+    ].join('\n')
+  })
+  const plain = [`Hi ${greeting || 'team'},`, '', title, '', String(text || ''), '', 'Kind regards,', personSignoff(sender).name].join('\n')
+  return send({
+    to, cc, kind: 'incident', caseId: incidentId,
+    label: label || 'Incident report',
+    subject, html, text: plain, attachments, sender, replyTo: sender?.email
+  })
+}

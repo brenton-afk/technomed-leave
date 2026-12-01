@@ -32,6 +32,7 @@ import { earlierSends } from '../_usageRepeat.js'
 import { findDuplicate, freeFolderName, unsentDistributors } from '../_usageDuplicate.js'
 import { sendUsageEmail, sendBoostTrackingEmail, sendDtbvFormEmail } from '../_email.js'
 import { getNoticeSettings, usageGreetingsFrom } from '../_bookingNotices.js'
+import { listIncidents, getIncident, saveIncident, sendIncident, mayEdit } from '../_incidents.js'
 import { sendStocktakeCopy, sweepStocktakeSoon, liveDeps, stocktakeLive } from '../_stocktakeCopy.js'
 
 // Usage scanning lives in this one function, routed by ?action=, for the same
@@ -120,6 +121,8 @@ export default async function handler(req, res) {
     if (action === 'resupply-compare') return await handleResupplyCompare(req, res)
     if (action === 'resupply-find') return await handleResupplyFind(req, res)
     if (action === 'resupply-save') return await handleResupplySave(req, res, session)
+    // Incident reports (Brent, 1 Dec 2026): api/_incidents.js.
+    if (action === 'incidents') return await handleIncidents(req, res, session)
     return res.status(400).json({ error: 'Unknown or missing action' })
   } catch (err) {
     // err.message here is ours or the provider's; extracted content is never
@@ -1486,4 +1489,40 @@ async function handleRemoveDuplicate(req, res, session) {
     reason: String(reason || 'duplicate').slice(0, 200)
   })
   return res.status(200).json({ removed: Boolean(removed) })
+}
+
+// ─── Incident reports (api/_incidents.js) ──────────────────
+
+async function handleIncidents(req, res, session) {
+  const op = String(req.query.op || 'list')
+  try {
+    if (op === 'list') return res.status(200).json({ incidents: await listIncidents() })
+    if (op === 'get') {
+      const incident = await getIncident(String(req.query.id || ''))
+      if (!incident) return res.status(404).json({ error: 'That report was not found' })
+      return res.status(200).json({ incident, mayEdit: mayEdit(incident, session) })
+    }
+    if (op === 'case') {
+      // The usage of the case chosen on step one: what was implanted.
+      const record = await getUsageRecord(String(req.query.id || ''))
+      if (!record) return res.status(404).json({ error: 'That case was not found' })
+      return res.status(200).json({
+        case: caseSummary(record),
+        items: (record.items || []).filter(i => !i.excluded).map(i => ({
+          description: i.description || i.productName, referenceCode: i.referenceCode, size: i.size, lotNumber: i.lotNumber,
+          quantity: i.quantity, distributorKey: i.distributorKey, distributor: i.distributor
+        })),
+        scanFiled: Boolean(record.dropboxPath && (record.filesSaved || []).includes(`${record.folderName}_Usage_Scan.pdf`))
+      })
+    }
+    if (req.method !== 'POST') throw badRequest('POST required')
+    if (op === 'save') return res.status(200).json({ incident: await saveIncident(req.body || {}, session) })
+    if (op === 'send') {
+      return res.status(200).json({ incident: await sendIncident(String(req.body?.id || ''), session, { again: req.body?.again === true }) })
+    }
+    throw badRequest('Unknown incident action')
+  } catch (err) {
+    if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message, sent: err.sent })
+    throw err
+  }
 }

@@ -4,7 +4,7 @@ import { STAFF } from '../staffConfig.js'
 import { colour, text, space, radius, border } from '../design/tokens.js'
 import {
   IconKit, IconStock, IconFolder, IconTasks,
-  IconClock, IconLeave, IconPayslip, IconLock, IconFile, IconLogout, IconAdmin, IconChart, IconChat
+  IconClock, IconLeave, IconPayslip, IconLock, IconFile, IconLogout, IconAdmin, IconChart, IconChat, IconAlert
 } from '../design/icons.jsx'
 
 // ─── Section hubs ─────────────────────────────────────────────────────────────
@@ -132,6 +132,12 @@ export function MeHub({ user, onNavigate, onLogout, treasury = false, events = f
             detail="Annual, personal or TOIL" onClick={go({ tab: 'me', sub: 'leave' })} />
           <NavCard icon={IconPayslip} label="Payslips" tint="slate"
             detail="Not set up yet" onClick={go({ tab: 'me', sub: 'payslips' })} />
+        </NavGroup>
+
+        {/* Broken implants and instruments, kit problems, near misses (Brent, 1 Dec 2026). */}
+        <NavGroup label="Safety">
+          <NavCard icon={IconAlert} label="Incidents" tint="rose"
+            detail="Report an incident — written up for the distributor" onClick={go({ tab: 'me', sub: 'incidents' })} />
         </NavGroup>
 
         <NavGroup label="Your files">

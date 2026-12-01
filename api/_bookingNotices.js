@@ -62,7 +62,20 @@ export const DEFAULT_CONTACTS = [
   { id: 'hospital_transfers', name: 'Calvary ↔ RHH tray transfers (copied)', greeting: '',
     note: 'Copied on kit and tray moves between Calvary and RHH',
     // Kept as To here (a contact needs one); the transfer email copies them.
-    to: ['Brett.Battersby@calvarycare.org.au', 'Julie.Robinson@calvarycare.org.au', 'tobias.long@ths.tas.gov.au'], cc: [] }
+    to: ['Brett.Battersby@calvarycare.org.au', 'Julie.Robinson@calvarycare.org.au', 'tobias.long@ths.tas.gov.au'], cc: [] },
+  // Incident reports (Brent, 1 Dec 2026). Who at each distributor hears about
+  // an implant or instrument incident; Device's is Asher, as Brent's Mariner
+  // screw report went. The rest start from the people we already write to.
+  { id: 'incident_device', name: 'Device Technologies — incidents', greeting: 'Asher',
+    note: 'Incident reports (Report an incident)', to: ['asher.hammond@device.com.au'], cc: [] },
+  { id: 'incident_signus', name: 'Signus — incidents', greeting: 'Jasper and Amanda',
+    note: 'Incident reports (Report an incident)', to: ['J.Hanson@signus.com.au'], cc: ['A.Polites@signus.com.au'] },
+  { id: 'incident_e4', name: 'E4 Surgical — incidents', greeting: 'Eland',
+    note: 'Incident reports (Report an incident)', to: ['eland@e4surgical.com'], cc: ['e4@e4surgical.com'] },
+  { id: 'incident_kt', name: 'KT Medical — incidents', greeting: 'Ben',
+    note: 'Incident reports (Report an incident)', to: ['ben@ktmedical.com.au'], cc: ['kt@ktmedical.com.au'] },
+  { id: 'incident_globus', name: 'Globus / NuVasive — incidents', greeting: 'Globus team',
+    note: 'Incident reports (Report an incident)', to: ['jlagoon@globusmedical.com'], cc: [] }
 ]
 
 // Corrections to contacts already saved in Redis. A saved copy replaces the
@@ -82,6 +95,8 @@ export const CONTACT_CORRECTIONS = [
   { id: 'kit-repairs-2026-11-20', addContacts: ['rhh_repairs', 'calvary_repairs'] },
   // Brett, Julie and Toby copied on Calvary ↔ RHH tray moves (23 Nov 2026).
   { id: 'hospital-transfers-2026-11-23', addContacts: ['hospital_transfers'] },
+  // Incident reports (Brent, 1 Dec 2026).
+  { id: 'incidents-2026-12-01', addContacts: ['incident_device', 'incident_signus', 'incident_e4', 'incident_kt', 'incident_globus'] },
   // Device loan requests on, in a copy saved while they were offered but off.
   { id: 'device-loans-on-2026-11-02', enableLoans: 'device' },
   // The Dubey neurophys rule, added to a copy saved before it existed.

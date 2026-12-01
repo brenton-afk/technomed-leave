@@ -832,6 +832,41 @@ only listed ids are opened. **They are never copied into this repo, which is
 public.** Lab photos are of the team and the room, never a specimen or an
 operative field. `api/eventPhotos.test.js`.
 
+### Incident reports (Brent, 1 Dec 2026, option A)
+
+"An incident reporting feature which is a similar set up to the booking of a
+case with tabs and buttons you can choose to explain the situation/story";
+he chose A of `claude.ai/artifact/D7cc5b326br3z3w8FVQUbH` (three steps). Me →
+**Safety → Incidents** (`pages/incidents/Incidents.jsx`: every report, Draft /
+Sent; **Report an incident**) → `pages/incidents/ReportIncident.jsx`
+(`useBackLayer`): **1 What happened** — the case found from the usage scans
+(`resupply-find`), or "Not about a patient's case"; the kind (`KINDS`: implant,
+instrument, kit, sterility, patient harm, near miss, courier, other); the
+items from that usage, ticked. **2 Tell the story** — chip groups per kind
+(`STORY`), tapped once (happened), twice (looked for, not seen → "No evidence
+of …"), a third tap clears; whose product (`INCIDENT_DISTRIBUTORS`, from the
+items by `distributorFromItems` — Boost → Device, DTBV → KT); photos (shrunk on
+the phone, filed in Dropbox at `/Admin/Incidents/{YYYY}/{id}/`, ≤6, 2.5 MB);
+a note. **3 Check and send** — `draftReport` writes the title and text from
+the taps, every word editable ("Write it again from my taps"); attached:
+the photos, the usage scan the portal filed, and a usage sheet of that
+distributor's lines (`buildUsageWorkbook`); who hears: the distributor's
+`incident_*` contact (Admin → Supplier notices; Device is Asher, the rest from
+our usual contacts — correction `incidents-2026-12-01`), optionally RHH CSD /
+Calvary CSSD (`rhh_repairs` / `calvary_repairs`), and always Brent (incident
+log) and the clinical team copied; nobody outside ticked → to Brent only.
+**Save only** or **Send report** (asked once). Pure rules in
+`src/incidents/model.js` (`cleanIncident` — only these fields; `model.test.js`);
+store and send in `api/_incidents.js` on `api/usage/agent.js?action=incidents`
+(`op` list | get | case | save | send; no new function): `incident:{id}`,
+`incidents:index`; recipients only from the server (`recipientsFor`); sent as
+the reporter (`sendIncidentEmail`, letterhead label "Incident report"), once
+(`incident:sending:{id}`, 409 after, `again` to resend); a sent report cannot
+be changed; only its starter or an admin edits or sends; anyone signed in reads.
+The subject names the case like a usage email; the email log label does not.
+`api/incidents.test.js`. Not yet: a TGA report (Brent decides), an incident
+from Edit booking.
+
 ### Supplier booking notices (Tasks 8/9)
 
 `api/_bookingNotices.js` holds the rules and contacts (Redis `notices:settings`,
