@@ -1086,6 +1086,16 @@ reads the same) — on the booking once Save is tapped. The case gains
 `noImplantsUsed` (in `planSignature`) and `suppliesFor` shows one "No implants
 used" chip in place of the booked systems; the kit line is left as booked.
 Brainlab billing is unchanged — an AIRO spin is still an AIRO case.
+**It reaches the card** (Brent, same day: Switala still showed Mariner Open):
+`buildWeekPlan` had never copied `noImplantsUsed` or `navigationNotUsed` onto
+the case; it does now, and the chip row is "No implants used" plus an AIRO
+chip when navigation was used. **Signus and KT are told** (same day: "When no
+implants are used for Signus cases they need to be notified please, same for
+KT medical"): tapping No usage on returns `noImplantsNoticesFor` in
+`_bookingNotices.js` (pure; `NO_IMPLANTS_NOTIFY` = signus, kt; the booking
+kit's distributors, the same contacts as booking notices) through the
+ordinary notice sheet — "No implants used — {surname} {date} {hospital}",
+"nothing to resupply", sent only on confirm.
 `clinicalPlan/noImplantsUsed.test.js`.
 
 ### Brainlab billing, and the invoice from the bookings (Brent, 22 Nov 2026)

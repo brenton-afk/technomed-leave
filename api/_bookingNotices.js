@@ -427,6 +427,38 @@ export function noticesFor({ kind, before, after, eventId, settings }) {
   return out
 }
 
+/**
+ * "No implants used" for Signus and KT (Brent, 1 Dec 2026: "When no implants
+ * are used for Signus cases they need to be notified please, same for KT
+ * medical"). One per distributor on the booking's kit, to the same contact
+ * the booking notices go to; offered through the notice sheet like any other.
+ * `booking` is describeBooking's reading. Pure.
+ */
+export const NO_IMPLANTS_NOTIFY = ['signus', 'kt']
+export function noImplantsNoticesFor({ booking, eventId, settings }) {
+  if (!booking) return []
+  const contacts = new Map((settings?.contacts || []).map(c => [c.id, c]))
+  const out = []
+  for (const d of booking.distributors || []) {
+    if (!NO_IMPLANTS_NOTIFY.includes(d)) continue
+    const contact = contacts.get(d)
+    if (!contact?.to?.length) continue
+    const word = 'No implants used'
+    const subject = `${word} — ${booking.patient || 'patient TBC'} ${shortDate(booking.date)} ${booking.hospital}`
+    const rows = [['Patient', booking.patient || 'To be confirmed'],
+      ['Surgeon', booking.surgeon], ['Date', shortDate(booking.date)], ['Hospital', booking.hospital],
+      ['Procedure', booking.procedure], ['Kit booked', booking.kit]]
+    const greeting = `Hi ${contact.name.split(/[\s(/]/)[0]} team,`
+    const lines = ['No implants were used on this case, so there is nothing to resupply.']
+    const text = [greeting, '', ...lines, '', ...rows.map(([l, v]) => `${l}: ${v || '—'}`)].join('\n')
+    const html = [para(greeting), para(lines[0], { strong: true }), factsPanel(rows.map(([l, v]) => [l, v || '—']))].join('\n')
+    out.push({ ruleId: 'no-implants', contactId: contact.id, name: contact.name, to: contact.to, cc: contact.cc || [],
+      subject, text, html, badge: word, autoSend: false, eventId, kind: 'no-implants',
+      label: [`${word} → ${contact.name}`, booking.surgeon, booking.hospital, shortDate(booking.date)].filter(Boolean).join(' · ') })
+  }
+  return out
+}
+
 // ─── Held for confirmation ──────────────────────────────────────────────────
 // Stored for a day under an id the client gets back. Confirming sends exactly
 // what was shown; an id that has expired or been used sends nothing.

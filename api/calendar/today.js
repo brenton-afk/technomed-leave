@@ -14,7 +14,7 @@ import { addAway, removeAway, upcomingAway, awayBetween, mayEditAway } from '../
 import {
   getNoticeSettings, saveNoticeSettings, noticesFor, describeBooking,
   holdNotice, takeNotice, restoreNotice, previewOf, loanRequestsFor, loanStateFor, recordLoanRequest, loanLogFor,
-  hospitalLoanNoticesFor, DEFAULT_HOSPITAL_LOAN_NOTICES
+  hospitalLoanNoticesFor, DEFAULT_HOSPITAL_LOAN_NOTICES, noImplantsNoticesFor
 } from '../_bookingNotices.js'
 import { sendBookingNotice, escapeHtml } from '../_email.js'
 import { cachedLoanTrail, attachmentFor } from '../_loanTrail.js'
@@ -3174,8 +3174,19 @@ async function handleNoUsage(req, res) {
   const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {})
   const eventId = String(body.eventId || '').trim()
   if (!eventId) return res.status(400).json({ error: 'eventId is required' })
-  await markNoUsage(eventId, firstNameFor(session.email) || session.email, body.on !== false)
-  return res.status(200).json({ ok: true, noUsage: body.on !== false })
+  const on = body.on !== false
+  await markNoUsage(eventId, firstNameFor(session.email) || session.email, on)
+  // Signus and KT are told when nothing of theirs was used (Brent, 1 Dec
+  // 2026) — offered on the notice sheet, sent only when somebody confirms.
+  let notices = []
+  if (on) {
+    try {
+      const event = await getCalendarEvent(eventId)
+      const drafts = noImplantsNoticesFor({ booking: describeBooking(event), eventId, settings: await getNoticeSettings() })
+      for (const notice of drafts) notices.push(previewOf(notice, await holdNotice(notice)))
+    } catch { notices = [] }
+  }
+  return res.status(200).json({ ok: true, noUsage: on, notices })
 }
 
 /**

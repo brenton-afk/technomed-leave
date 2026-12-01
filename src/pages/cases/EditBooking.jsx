@@ -1443,6 +1443,9 @@ export default function EditBooking({
                             body: JSON.stringify({ eventId, on: next })
                           })
                           if (!res.ok) throw new Error()
+                          // Signus / KT told nothing of theirs was used — shown to confirm.
+                          const data = await res.json().catch(() => ({}))
+                          if (next && (data.notices || []).length) offerNotices(data)
                         } catch {
                           setNoUsage(!next)
                           setError('Could not save "No usage" — try again')

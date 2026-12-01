@@ -430,7 +430,13 @@ export function suppliesFor(surgicalCase) {
   if (!surgicalCase || surgicalCase.cancelled || surgicalCase.notRequired) return null
   // "No usage" tapped on the booking (Brent, 1 Dec 2026): the card says so in
   // place of the systems that were booked but not used.
-  if (surgicalCase.noImplantsUsed) return [{ system: 'No implants used', navigation: true, noImplants: true }]
+  // AIRO still beside it when it was used (Brent, 1 Dec 2026: "clear that there
+  // were no implants, but also that AIRO was used").
+  if (surgicalCase.noImplantsUsed) {
+    const nav = surgicalCase.navigation && !surgicalCase.navigationNotUsed
+      ? [{ system: /airo/i.test(surgicalCase.navigation) ? 'AIRO' : surgicalCase.navigation, navigation: true }] : []
+    return [{ system: 'No implants used', navigation: true, noImplants: true }, ...nav]
+  }
   // Navigation is not something anybody supplies. The badge says AIRO; a line
   // underneath reading "AIRO (Distributor Loan?)" says a tray is being chased
   // that nobody has ever ordered.

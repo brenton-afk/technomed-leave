@@ -608,6 +608,10 @@ export function buildWeekPlan(rawEvents, window, opts = {}) {
         // dropped — see leftoverOf in parse.js.
         unread: read.unread || undefined,
         navigation: read.navigation,
+        // Booked but not used on the day, and no implants used (Brent, 30 Nov /
+        // 1 Dec 2026). Read off the notes; the card says so.
+        navigationNotUsed: read.navigationNotUsed || undefined,
+        noImplantsUsed: read.noImplantsUsed || undefined,
         // Told about, not attending. Drawn quietly and labelled, rather than
         // looking like every other case on the day.
         notRequired: read.notRequired,
