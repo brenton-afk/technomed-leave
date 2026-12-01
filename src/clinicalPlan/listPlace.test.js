@@ -299,3 +299,24 @@ describe('moving a case within its own list', async () => {
       .toEqual([{ id: 'a', position: 2 }, { id: 'b', position: 3 }])
   })
 })
+
+describe('a numbered running order (Brent, 1 Dec 2026)', () => {
+  it('reads one case per number, not counts', async () => {
+    const { casesAhead, listBefore } = await import('./listPlace.js')
+    const words = 'Following after Ankush’s list is finished which is 1. transphenoidal, 2. PLIF, 3. ACDF, 4. Discectomy'
+    expect(casesAhead(words)).toEqual(['Transphenoidal', 'PLIF', 'ACDF', 'Discectomy'])
+    expect(listBefore(words)).toBe('Ankush')
+    expect(casesAhead('after 1) crani 2) lami')).toEqual(['Craniotomy', 'Laminectomy'])
+    expect(casesAhead('after a PLIF')).toEqual(['PLIF'])
+  })
+
+  it('shows another surgeon’s list ahead of a case that is 1st on its own', async () => {
+    const { parseListPlace } = await import('./listPlace.js')
+    const { rowsFor } = await import('../pages/cases/ListOrder.jsx')
+    const listPlace = parseListPlace('1st · afternoon · from Approx 4.30pm · Following after Ankush’s list is finished which is 1. transphenoidal, 2. PLIF, 3. ACDF, 4. Discectomy')
+    const rows = rowsFor([{ id: 'b', listPlace }])
+    expect(rows.filter(r => r.ahead).map(r => r.what)).toEqual(['Transphenoidal', 'PLIF', 'ACDF', 'Discectomy'])
+    expect(rows.find(r => r.before).what).toBe("Ankush's list first")
+    expect(rows.at(-1).at).toBe(1)
+  })
+})

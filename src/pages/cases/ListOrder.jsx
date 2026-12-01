@@ -1,6 +1,6 @@
 import React from 'react'
 import { colour, text, space, radius } from '../../design/tokens.js'
-import { bySession, casesAhead } from '../../clinicalPlan/listPlace.js'
+import { bySession, casesAhead, listBefore } from '../../clinicalPlan/listPlace.js'
 import { accentForCase } from '../../clinicalPlan/theme.js'
 import { weekdayName } from '../../clinicalPlan/week.js'
 
@@ -105,6 +105,18 @@ export function rowsFor(cases) {
       || (named.length && last === 0 ? named.length + 1 : null)
 
     const gap = at ? at - last - 1 : 0
+    // First on our surgeon's list, but after another surgeon's list in the
+    // same theatre (Brent, 1 Dec 2026: Berwick 1st for Thani "following after
+    // Ankush's list … 1. transphenoidal, 2. PLIF, 3. ACDF, 4. Discectomy").
+    // Those cases are not on this list's numbers, so they are shown ahead of
+    // it, unnumbered, under whose list they are.
+    if (gap === 0 && last === 0 && named.length && !(surgicalCase.listPlace?.position > 1)) {
+      const who = listBefore(words)
+      rows.push({ before: true, what: who ? `${who}'s list first` : 'Before this list', key: `before-${surgicalCase.id}` })
+      named.forEach((what, i) => rows.push({
+        ahead: true, at: null, n: i + 1, what, key: `ahead-before-${surgicalCase.id}-${i}`
+      }))
+    }
     if (gap > 0) {
       if (named.length > gap) {
         named.forEach((what, i) => rows.push({
@@ -157,7 +169,11 @@ function TheatreList({ surgeon, cases }) {
         </span>
       </div>
 
-      {rowsFor(cases).map(row => row.ahead ? (
+      {rowsFor(cases).map(row => row.before ? (
+        <div key={row.key} data-list-before style={{
+          ...text('micro'), color: colour.inkFaint, padding: '4px 0 0', textTransform: 'uppercase', letterSpacing: '0.04em'
+        }}>{row.what}</div>
+      ) : row.ahead ? (
         // A case in front of ours, named from what the team was told. Numbered
         // like the rest — it holds a real place on the hospital's list — and
         // set in the faint italic so it reads as somebody else's at a glance.
@@ -165,7 +181,7 @@ function TheatreList({ surgeon, cases }) {
           display: 'flex', gap: space.sm, padding: '3px 0',
           ...text('caption'), color: colour.inkFainter, fontStyle: 'italic'
         }}>
-          <span style={{ width: 18, flexShrink: 0, textAlign: 'right' }}>{row.at || '·'}</span>
+          <span style={{ width: 18, flexShrink: 0, textAlign: 'right' }}>{row.at || (row.n ? `${row.n}.` : '·')}</span>
           <span>{row.what}</span>
         </div>
       ) : row.gap ? (

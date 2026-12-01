@@ -1782,7 +1782,14 @@ line `inSituNoted` accepts and returns the systems it names, else the makers
 need to appear here. It is fine to just be in the list tab"): the case card
 no longer prints what is ahead ("Pt …, then a laminectomy …") under the kit —
 the place pill ("5th · AM") stays on the footer, the rest is in the ⇅ list view.
-**The list view names every case ahead of ours it knows** (`rowsFor` in
+**Another surgeon's list ahead, numbered** (Brent, 1 Dec 2026: Berwick 1st
+for Thani "following after Ankush's list … 1. transphenoidal, 2. PLIF, 3.
+ACDF, 4. Discectomy" — the view showed none of it). `casesAhead` reads a
+numbered running order as one case per number (`numberedCases`; it had read
+"4. Discectomy" as four discectomies), knows Transphenoidal / pituitary, and
+keeps PLIF / TLIF / ALIF as written. A case 1st on its own list whose words
+name cases ahead gets them drawn above it, numbered 1. 2. … under
+"Ankush's list first" (`listBefore`, `data-list-before`). **The list view names every case ahead of ours it knows** (`rowsFor` in
 `ListOrder.jsx`): from the List line's words, else a note starting "After …"
 (`aheadWords`). Fewer named than the gap: the named ones numbered, then "N
 more not ours"; more named than the hospital's number allows: listed

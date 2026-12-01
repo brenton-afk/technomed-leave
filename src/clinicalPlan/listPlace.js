@@ -229,12 +229,16 @@ const COUNTS = {
  */
 const PROCEDURES = [
   [/\bmicro\s*disc(?:ectom(?:y|ies))?\b/i, 'Microdiscectomy'],
+  // Brent, 1 Dec 2026: "1. transphenoidal" was read as an unnamed case.
+  [/\btrans\s*-?\s*sphen\w*|\bpituitar(?:y|ies)\b/i, 'Transphenoidal'],
   [/\bcrani(?:o|os|s|otom(?:y|ies)|ectom(?:y|ies))?\b/i, 'Craniotomy'],
   [/\bdisc(?:ectom(?:y|ies)|s)?\b/i, 'Discectomy'],
   [/\blami(?:nectom(?:y|ies)|s)?\b/i, 'Laminectomy'],
   [/\bdecompress(?:ion|ions)?\b/i, 'Decompression'],
   [/\bacdf?s?\b/i, 'ACDF'],
-  [/\b[pta]lifs?\b/i, 'Interbody fusion'],
+  [/\bplifs?\b/i, 'PLIF'],
+  [/\btlifs?\b/i, 'TLIF'],
+  [/\balifs?\b/i, 'ALIF'],
   [/\bfusions?\b/i, 'Fusion'],
   [/\bshunts?\b/i, 'Shunt'],
   [/\bbiops(?:y|ies)\b/i, 'Biopsy'],
@@ -265,6 +269,12 @@ const LEAD_IN = /^\s*(?:we\s+are\s+)?(?:after|behind|following|comes?\s+after|on
 export function casesAhead(text) {
   const said = String(text || '').trim().replace(LEAD_IN, '')
   if (!said) return []
+
+  // A numbered running order — "1. transphenoidal, 2. PLIF, 3. ACDF, 4.
+  // Discectomy" — is one case per number, never "2 PLIFs, 3 ACDFs" (Brent,
+  // 1 Dec 2026: the discectomy before Thani's case was lost that way).
+  const numbered = numberedCases(said)
+  if (numbered.length) return numbered
 
   const out = []
   // "two cranis and a discectomy" → ["two cranis", "a discectomy"]. Also
@@ -298,6 +308,24 @@ export function casesAhead(text) {
     for (let i = 0; i < count; i++) out.push(named)
   }
   return out
+}
+
+/** "1. x, 2. y" or "1) x 2) y" → one name per numbered item, in order. */
+function numberedCases(said) {
+  const items = [...said.matchAll(/(?:^|[\s,;(])(\d{1,2})\s*[.)]\s+([^,;]+?)(?=\s*(?:[,;]|\band\b|\bthen\b|\s\d{1,2}\s*[.)]\s|$))/gi)]
+  if (items.length < 2) return []
+  return items.map(([, , what]) => {
+    const part = what.trim()
+    const found = PROCEDURES.find(([pattern]) => pattern.test(part))
+    if (found && found[1] !== 'Case') return found[1]
+    return part.charAt(0).toUpperCase() + part.slice(1)
+  })
+}
+
+/** Whose list runs before ours, when the words say ("after Ankush's list …"). */
+export function listBefore(text) {
+  const hit = /\b([A-Z][a-z]+(?:[-'’][A-Za-z]+)?)[’']s\s+list\b/.exec(String(text || ''))
+  return hit ? hit[1] : ''
 }
 
 /**
