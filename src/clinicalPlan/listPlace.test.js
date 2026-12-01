@@ -320,3 +320,17 @@ describe('a numbered running order (Brent, 1 Dec 2026)', () => {
     expect(rows.at(-1).at).toBe(1)
   })
 })
+
+describe("another surgeon's list told on our booking (Brent, 1 Dec 2026)", () => {
+  it("shows the cases after ours on that surgeon's list", async () => {
+    const { parseListPlace } = await import('./listPlace.js')
+    const { rowsFor, toldLists } = await import('../pages/cases/ListOrder.jsx')
+    const berwick = { id: 'b', surgeon: 'Thani', listPlace: parseListPlace('1st · afternoon · Following after Ankush’s list is finished which is 1. transphenoidal, 2. PLIF, 3. ACDF, 4. Discectomy') }
+    const ball = { id: 'ba', surgeon: 'Gupta', listPlace: parseListPlace('2nd') }
+    const mck = { id: 'mk', surgeon: 'Gupta', listPlace: parseListPlace('3rd') }
+    const told = toldLists([berwick, ball, mck])
+    expect(told.Gupta).toEqual(['Transphenoidal', 'PLIF', 'ACDF', 'Discectomy'])
+    const rows = rowsFor([ball, mck], { told: told.Gupta })
+    expect(rows.map(r => r.surgicalCase?.id || `${r.at}:${r.what}`)).toEqual(['1:Transphenoidal', 'ba', 'mk', '4:Discectomy'])
+  })
+})

@@ -59,6 +59,10 @@ const SURGEON_ALIASES = {
   'nova thani': 'Thani',
   'nova': 'Thani',
 
+  // "Ankush's list" is Gupta's (Brent, 1 Dec 2026).
+  'ankush gupta': 'Gupta',
+  'ankush': 'Gupta',
+
   // The orthopaedic list, written out in full the way a hospital list gives
   // them and the way Brent sent them through. The app files everybody under a
   // surname; these are the other strings that reach the same person.

@@ -310,6 +310,19 @@ export function casesAhead(text) {
   return out
 }
 
+/**
+ * Another surgeon's whole list, as told on one of our bookings: "following
+ * after Ankush's list … 1. transphenoidal, 2. PLIF, 3. ACDF, 4. Discectomy"
+ * → { who: 'Ankush', cases: ['Transphenoidal', 'PLIF', 'ACDF', 'Discectomy'] }.
+ * Only a numbered list counts — that is the hospital's running order.
+ */
+export function toldListOf(text) {
+  const who = listBefore(text)
+  if (!who) return null
+  const cases = numberedCases(String(text || '').replace(LEAD_IN, ''))
+  return cases.length ? { who, cases } : null
+}
+
 /** "1. x, 2. y" or "1) x 2) y" → one name per numbered item, in order. */
 function numberedCases(said) {
   const items = [...said.matchAll(/(?:^|[\s,;(])(\d{1,2})\s*[.)]\s+([^,;]+?)(?=\s*(?:[,;]|\band\b|\bthen\b|\s\d{1,2}\s*[.)]\s|$))/gi)]

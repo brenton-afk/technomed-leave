@@ -1789,7 +1789,12 @@ numbered running order as one case per number (`numberedCases`; it had read
 "4. Discectomy" as four discectomies), knows Transphenoidal / pituitary, and
 keeps PLIF / TLIF / ALIF as written. A case 1st on its own list whose words
 name cases ahead gets them drawn above it, numbered 1. 2. … under
-"Ankush's list first" (`listBefore`, `data-list-before`). **The list view names every case ahead of ours it knows** (`rowsFor` in
+"Ankush's list first" (`listBefore`, `data-list-before`). **…and on that surgeon's own list** (same day: "on Gupta's list … nothing at
+4."): `toldListOf` / `toldLists` (in `ListOrder.jsx`, per hospital and day)
+gather a numbered running order told on any booking, `normaliseSurgeon` maps
+"Ankush" to Gupta (alias in `parse.js`), and `rowsFor(cases, { told })` adds
+the told cases past our last place (and names a gap our own booking left
+unexplained). Our cases keep their own places. **The list view names every case ahead of ours it knows** (`rowsFor` in
 `ListOrder.jsx`): from the List line's words, else a note starting "After …"
 (`aheadWords`). Fewer named than the gap: the named ones numbered, then "N
 more not ours"; more named than the hospital's number allows: listed

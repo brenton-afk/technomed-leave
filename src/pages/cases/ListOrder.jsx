@@ -1,6 +1,7 @@
 import React from 'react'
 import { colour, text, space, radius } from '../../design/tokens.js'
-import { bySession, casesAhead, listBefore } from '../../clinicalPlan/listPlace.js'
+import { bySession, casesAhead, listBefore, toldListOf } from '../../clinicalPlan/listPlace.js'
+import { normaliseSurgeon } from '../../clinicalPlan/parse.js'
 import { accentForCase } from '../../clinicalPlan/theme.js'
 import { weekdayName } from '../../clinicalPlan/week.js'
 
@@ -90,14 +91,20 @@ export function aheadWords(surgicalCase) {
   return hit || ''
 }
 
-export function rowsFor(cases) {
+export function rowsFor(cases, { told = [] } = {}) {
   const ordered = bySession(cases)
   const rows = []
   let last = 0
 
   for (const surgicalCase of ordered) {
     const words = aheadWords(surgicalCase)
-    const named = casesAhead(words)
+    const own = casesAhead(words)
+    // Nothing said on this booking about what is ahead, but another booking
+    // was told this list's running order: use that for the gap.
+    const place = surgicalCase.listPlace?.position
+    const named = own.length || !place || !told.length
+      ? own
+      : told.slice(last, place - 1).filter(Boolean)
     // The hospital's number where there is one; otherwise what the words imply,
     // and only for the first of ours — after that the count is relative to a
     // place already established.
@@ -139,7 +146,28 @@ export function rowsFor(cases) {
     if (at) last = at
     rows.push({ surgicalCase, at, key: surgicalCase.id })
   }
+  // The rest of this list as another booking was told it (Brent, 1 Dec 2026:
+  // "4. Discectomy" at the end of Ankush's list sets when Nova's starts).
+  // Our own cases keep their places; a told case is added only past our last.
+  for (let at = last + 1; at <= told.length; at++) {
+    rows.push({ ahead: true, after: true, at, what: told[at - 1], key: `told-${at}` })
+  }
   return rows
+}
+
+/**
+ * Every surgeon's running order that one of the day's bookings was told, by
+ * surgeon: { Gupta: ['Transphenoidal', 'PLIF', 'ACDF', 'Discectomy'] }.
+ */
+export function toldLists(cases = []) {
+  const out = {}
+  for (const surgicalCase of cases) {
+    const told = toldListOf(aheadWords(surgicalCase))
+    if (!told) continue
+    const key = normaliseSurgeon(told.who, { near: false }) || told.who
+    if (!out[key] || told.cases.length > out[key].length) out[key] = told.cases
+  }
+  return out
 }
 
 /** What is going in, short enough for a line. */
@@ -151,7 +179,7 @@ function kitLine(surgicalCase) {
   return surgicalCase.system || null
 }
 
-function TheatreList({ surgeon, cases }) {
+function TheatreList({ surgeon, cases, told }) {
   const session = sessionOf(cases)
   const from = startsAt(cases)
   const accent = accentForCase(cases[0])
@@ -169,7 +197,7 @@ function TheatreList({ surgeon, cases }) {
         </span>
       </div>
 
-      {rowsFor(cases).map(row => row.before ? (
+      {rowsFor(cases, { told }).map(row => row.before ? (
         <div key={row.key} data-list-before style={{
           ...text('micro'), color: colour.inkFaint, padding: '4px 0 0', textTransform: 'uppercase', letterSpacing: '0.04em'
         }}>{row.what}</div>
@@ -257,6 +285,7 @@ function shortHospital(name) {
 
 /** One hospital's lists for one day. */
 function HospitalLists({ hospital, cases }) {
+  const told = toldLists(cases)
   const bySurgeon = new Map()
   for (const surgicalCase of cases) {
     const who = surgicalCase.surgeon || 'Unnamed surgeon'
@@ -271,7 +300,8 @@ function HospitalLists({ hospital, cases }) {
         color: colour.inkFaint, marginBottom: 6
       }}>{shortHospital(hospital)}</div>
       {[...bySurgeon.entries()].map(([surgeon, theirs]) => (
-        <TheatreList key={surgeon} surgeon={surgeon} cases={theirs} />
+        <TheatreList key={surgeon} surgeon={surgeon} cases={theirs}
+          told={told[normaliseSurgeon(surgeon, { near: false }) || surgeon] || []} />
       ))}
     </div>
   )
