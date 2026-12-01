@@ -19,6 +19,7 @@ const loaders = {
   LeaveForm: () => import('./pages/LeaveForm.jsx'),
   MyLeave: () => import('./pages/leave/MyLeave.jsx'),
   Incidents: () => import('./pages/incidents/Incidents.jsx'),
+  Policies: () => import('./pages/Policies.jsx'),
   KitRoom: () => import('./pages/KitRoom.jsx'),
   Projects: () => import('./pages/Projects.jsx'),
   TeamLeader: () => import('./pages/TeamLeader.jsx'),

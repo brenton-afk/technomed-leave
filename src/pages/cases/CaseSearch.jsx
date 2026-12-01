@@ -38,6 +38,8 @@ export const SCREENS = [
   { label: 'Timesheets', words: 'timesheet hours pay fortnight toil', to: { tab: 'me', sub: 'timesheets' } },
   { label: 'Apply for leave', words: 'leave annual sick personal holiday toil', to: { tab: 'me', sub: 'leave' } },
   { label: 'Payslips', words: 'payslip pay', to: { tab: 'me', sub: 'payslips' } },
+  { label: 'Policies & procedures', words: 'policy policies procedure procedures whs safety eap handbook reimbursement', to: { tab: 'me', sub: 'policies' } },
+  { label: 'Incidents', words: 'incident complaint report broken adverse', to: { tab: 'me', sub: 'incidents' } },
   { label: 'Scan a usage form', words: 'scan usage form camera past scans amend', to: { tab: 'scan' }, kind: 'usage' },
   { label: 'Scan a resupply', words: 'resupply docket packing slip scan', to: { tab: 'scan' }, kind: 'resupply' },
   { label: 'Filed usage sheets', words: 'filed usage sheets dropbox files', to: { tab: 'me', sub: 'usagefiles' } },

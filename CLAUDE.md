@@ -867,6 +867,25 @@ The subject names the case like a usage email; the email log label does not.
 `api/incidents.test.js`. Not yet: a TGA report (Brent decides), an incident
 from Edit booking.
 
+### Policies and procedures (Brent, 1 Dec 2026)
+
+"A resources section in the portal to store documents like policies and
+procedures so they are easily accessible and centralised in one place … a bit
+like the resources page in the kit tab." Me → **Policies and safety →
+Policies & procedures** (`pages/Policies.jsx`, sub `policies`; also in the
+portal search). It reads Dropbox **/Admin/Policies and Procedures** where the
+office keeps them — linked where they are, never copied: `api/_policies.js`
+(`arrangePolicies`, pure): a section per top folder (loose files under
+General, last), **Superseded / Archive / MASTER TEMPLATES folders left out**,
+a PDF and a Word copy of the same name shown once as the PDF (`also`), `~$`
+lock files ignored. Cached 30 min (`policies:catalogue`, written through the
+body); **Look in Dropbox again** reads it fresh. Opened in DocViewer (kept on
+the phone by `rev`), only paths the list offers (`openable`). **Admins add a
+document** (Brent: "Admins only") into a section or a new one
+(`policies=upload` / `upload-part` on `api/guides.js`, the Resources piece
+upload; `uploadPath`, `keep` — never overwrites). What staff see is whatever
+Brent files in that folder (he files what Erin sends). `api/policies.test.js`.
+
 ### Supplier booking notices (Tasks 8/9)
 
 `api/_bookingNotices.js` holds the rules and contacts (Redis `notices:settings`,

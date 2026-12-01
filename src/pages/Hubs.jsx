@@ -135,7 +135,10 @@ export function MeHub({ user, onNavigate, onLogout, treasury = false, events = f
         </NavGroup>
 
         {/* Broken implants and instruments, kit problems, near misses (Brent, 1 Dec 2026). */}
-        <NavGroup label="Safety">
+        <NavGroup label="Policies and safety">
+          {/* Policies and procedures from Dropbox (Brent, 1 Dec 2026). */}
+          <NavCard icon={IconFile} label="Policies & procedures" tint="navy"
+            detail="Leave, WHS, accounts, EAP and more — read on your phone" onClick={go({ tab: 'me', sub: 'policies' })} />
           <NavCard icon={IconAlert} label="Incidents" tint="rose"
             detail="Report an incident — written up for the distributor" onClick={go({ tab: 'me', sub: 'incidents' })} />
         </NavGroup>

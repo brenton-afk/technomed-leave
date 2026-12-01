@@ -12,6 +12,7 @@ import {
   getCouriers, saveCouriers, logCourierCall, resetAllLocations, renameSystem, reassignCase,
   saveKitDef, removeKitDef, getKitSettings, saveKitSettings, getTrayList, saveTrayList, isTrayPhotoPath, editTrayList
 } from './_kits.js'
+import { policyCatalogue, openable, uploadPath as policyUploadPath } from './_policies.js'
 import { temporaryLink, dropboxConnectUrl, finishDropboxConnect, dropboxStatus, uploadFile, thumbnail, uploadSessionStart, uploadSessionAppend, uploadSessionFinish } from './_dropbox.js'
 import { gallery, photoById } from './_eventPhotos.js'
 import { randomUUID } from 'node:crypto'
@@ -301,6 +302,8 @@ export default async function handler(req, res) {
   if (req.query.kits) return handleKits(req, res, session)
   // Resources: each system's ARTG, surgical technique, rebate codes and tray list.
   if (req.query.resources) return handleResources(req, res, session)
+  // Policies and procedures (Brent, 1 Dec 2026): api/_policies.js.
+  if (req.query.policies) return handlePolicies(req, res, session)
   // The distributor price lists the portal keeps (api/_priceStore.js). Admins only.
   if (req.query.prices) return handlePrices(req, res, session)
   // Label Studio: implant product labels, made and printed here (api/_labels.js). Admins only.
@@ -402,6 +405,50 @@ async function handlePreferences(req, res, session) {
 
 function hobartToday() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Hobart' }).format(new Date())
+}
+
+// ─── Policies and procedures (Brent, 1 Dec 2026) — see api/_policies.js ─────
+async function handlePolicies(req, res, session) {
+  const what = String(req.query.policies)
+  const isAdmin = Boolean(STAFF.find(x => x.email === session?.email)?.isAdmin)
+  try {
+    if (what === 'list' && req.method === 'GET') {
+      const cat = await policyCatalogue({ fresh: req.query.fresh === '1' })
+      return res.status(200).json({ ...cat, canUpload: isAdmin })
+    }
+    if (what === 'open' && req.method === 'GET') {
+      const path = String(req.query.path || '')
+      const { sections } = await policyCatalogue()
+      if (!openable(path, sections)) return res.status(404).json({ error: 'That document is not in Policies and procedures' })
+      return res.status(200).json({ ...(await temporaryLink(path)), path })
+    }
+    if ((what === 'upload' || what === 'upload-part') && req.method === 'POST') {
+      // Admins add documents (Brent: "Admins only"); everyone else reads.
+      if (!isAdmin) return res.status(403).json({ error: 'Only an admin can add a document' })
+      const body = req.body || {}
+      const piece = typeof body.data === 'string' ? Buffer.from(body.data, 'base64') : null
+      if (!piece || piece.length > (what === 'upload' ? 3 * 1024 * 1024 : PART_MAX)) return res.status(400).json({ error: 'Upload the file again' })
+      if (what === 'upload-part' && !body.last) {
+        const offset = Number(body.offset) || 0
+        const sess = String(body.session || '')
+        if (sess && !/^[A-Za-z0-9_\-:.]{6,200}$/.test(sess)) return res.status(400).json({ error: 'Upload the file again' })
+        if (!sess) return res.status(200).json({ session: await uploadSessionStart(piece), offset: piece.length })
+        await uploadSessionAppend(sess, offset, piece)
+        return res.status(200).json({ session: sess, offset: offset + piece.length })
+      }
+      const path = policyUploadPath({ section: body.section, filename: body.filename })
+      const sess = String(body.session || '')
+      if (sess && !/^[A-Za-z0-9_\-:.]{6,200}$/.test(sess)) return res.status(400).json({ error: 'Upload the file again' })
+      const up = sess
+        ? await uploadSessionFinish(sess, Number(body.offset) || 0, piece, path, { keep: true })
+        : await uploadFile(path, piece, { keep: true })
+      const cat = await policyCatalogue({ fresh: true })
+      return res.status(200).json({ ...cat, saved: up?.path_display || path, canUpload: true })
+    }
+    return res.status(400).json({ error: 'Unknown policies action' })
+  } catch (err) {
+    return res.status(err.status || 500).json({ error: err.message || 'Could not load the policies' })
+  }
 }
 
 // ─── Resources (Brent, 12 Nov 2026) — see api/_resources.js ─────────────────
