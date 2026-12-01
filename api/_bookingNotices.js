@@ -578,6 +578,22 @@ function loanSets(b) {
 // A new booking asks; an edit asks only for a set the edit itself added (a
 // switch from Diplomat to Mariner is still Device's loan request). Updates and
 // cancellations still follow requests the portal has sent.
+/**
+ * A loan arranged outside the portal (Brent, 1 Dec 2026: Berwick's X-Core and
+ * Citadel were asked for by email; moving the case to the next day offered
+ * nobody anything, and he had to tell Globus and Calvary loans by hand). When
+ * the booking already carried the sets and its date or hospital changes, the
+ * loan is taken to have been arranged for the old day and an update is
+ * offered. A list-order or note change still offers nothing.
+ */
+function arrangedBefore({ before, after, wasSystems, nowSystems }) {
+  if (!before || !after || !wasSystems?.length) return null
+  if (before.date === after.date && before.hospital === after.hospital) return null
+  const was = new Set(wasSystems.map(x => String(x).toLowerCase()))
+  if (!nowSystems.some(x => was.has(String(x).toLowerCase()))) return null
+  return { date: before.date, hospital: before.hospital, systems: wasSystems, assumed: true }
+}
+
 function newToBooking(kind, wasSystems = [], nowSystems = []) {
   if (kind === 'new') return true
   const was = new Set(wasSystems.map(s => String(s).toLowerCase()))
@@ -592,11 +608,12 @@ export function hospitalLoanNoticesFor({ kind, before, after, eventId, settings,
     const contact = contacts.get(rule.contactId)
     if (!contact) continue
     const key = `hosp-${rule.hospital}`
-    const had = sent[key]
     const sets = kind !== 'cancelled' && after?.hospital === rule.hospital ? loanSets(after) : []
     const needs = sets.length > 0
 
     const was = before ? loanSets(before) : []
+    const had = sent[key] || (needs && kind !== 'new' && before?.hospital === rule.hospital
+      ? arrangedBefore({ before, after, wasSystems: was, nowSystems: sets }) : null)
     let status = null
     if (needs && !had) status = newToBooking(kind, before?.hospital === rule.hospital ? was : [], sets) ? 'request' : null
     else if (had && !needs) status = 'cancel'
@@ -657,8 +674,9 @@ export function loanRequestsFor({ kind, before, after, eventId, settings, sent =
     const contact = contacts.get(rule.contactId)
     if (!contact) continue
     const d = rule.distributor
-    const had = sent[d]
     const needs = kind !== 'cancelled' && after?.loans?.[d]?.length
+    const had = sent[d] || (needs && kind !== 'new'
+      ? arrangedBefore({ before, after, wasSystems: before?.loans?.[d] || [], nowSystems: after.loans[d] }) : null)
 
     let status = null
     if (needs && !had) status = newToBooking(kind, before?.loans?.[d] || [], after.loans[d]) ? 'request' : null

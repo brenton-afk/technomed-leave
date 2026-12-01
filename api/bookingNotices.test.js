@@ -282,3 +282,31 @@ describe('only a real change offers an email (Brent, 11 Nov 2026)', () => {
   })
 })
 
+
+// Brent, 1 Dec 2026: Berwick's X-Core and Citadel were asked for by email, so
+// the portal had no record; moving the case to the next day offered nothing.
+describe('a loan arranged by hand, then the case moves', () => {
+  const booking = date => ({
+    date, hospital: 'CLV', surgeon: 'Thani', patient: 'Testone', procedure: 'L4 Corpectomy',
+    kit: 'X-Core 2 (Distributor Loan) + Citadel (Distributor Loan)', startIso: `${date}T16:30:00+11:00`,
+    loans: { globus: ['X-Core 2', 'Citadel'] }
+  })
+  const settings = { contacts: DEFAULT_CONTACTS, loanRequests: DEFAULT_LOAN_REQUESTS }
+
+  it('offers the distributor and Calvary loans an update for the new day', () => {
+    const out = loanRequestsFor({ kind: 'moved', before: booking('2026-12-02'), after: booking('2026-12-03'), eventId: 'e1', settings })
+    expect(out).toHaveLength(1)
+    expect(out[0]).toMatchObject({ contactId: 'globus', loan: { status: 'update', date: '2026-12-03' } })
+    expect(out[0].text).toContain('Date: 2/12/2026 → 3/12/2026.')
+    const clv = hospitalLoanNoticesFor({ kind: 'moved', before: booking('2026-12-02'), after: booking('2026-12-03'), eventId: 'e1', settings })
+    expect(clv).toHaveLength(1)
+    expect(clv[0].loan.status).toBe('update')
+    expect(clv[0].text).toContain('Date: 2/12/2026 → 3/12/2026.')
+  })
+
+  it('still offers nothing for a list-order or note change on the same day', () => {
+    const b = booking('2026-12-02')
+    expect(loanRequestsFor({ kind: 'changed', before: b, after: { ...b, procedure: 'L4 Corpectomy and plating' }, eventId: 'e1', settings })).toEqual([])
+    expect(hospitalLoanNoticesFor({ kind: 'changed', before: b, after: { ...b }, eventId: 'e1', settings })).toEqual([])
+  })
+})

@@ -933,6 +933,14 @@ the loan request. A cancellation is judged on the booking as it was.
 Mariner). A list-order change, date tweak or note on a booking whose loan was
 requested by hand offers nothing (`newToBooking`). Updates and cancellations
 still follow requests the portal itself sent.
+**…or arranged by hand, when the case moves** (Brent, 1 Dec 2026: Berwick's
+X-Core and Citadel were asked of Globus and Calvary loans by email; moving the
+case to the next day offered nobody anything). `arrangedBefore` in
+`_bookingNotices.js`: when the booking already carried the loan sets and its
+date or hospital changes, with no portal record of a request, the loan is
+taken as arranged for the old day and `loanRequestsFor` and
+`hospitalLoanNoticesFor` offer an **update** ("Date: 2/12/2026 → 3/12/2026").
+A list-order or note change still offers nothing. `bookingNotices.test.js`.
 **The hospital's loans team is told about loan sets** (`hospitalLoanNoticesFor`,
 `DEFAULT_HOSPITAL_LOAN_NOTICES`: Calvary on, RHH off): ordered, changed (set or
 date), no longer coming — tracked per booking as `loanreq:{event}:hosp-CLV` so
