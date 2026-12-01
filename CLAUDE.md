@@ -1018,6 +1018,17 @@ same) and tapped again takes it out. The case keeps its `navigation` and gains
 through, "· not used"; `brainlabService` bills nothing for it unless the
 booking's own Brainlab billing line says otherwise.
 `clinicalPlan/navigationNotUsed.test.js`.
+**No implants used** (Brent, 1 Dec 2026: "When you click No usage; it should
+appear on the case tab … instead of still listing the system … we did do an
+AIRO spin so it needs to be billed as an AIRO case, but there was no implants").
+Edit booking's **No usage** button, besides the Redis mark that stops the 6pm
+reminder, now writes "No implants used" into the notes (`notesWithNoImplants`
+/ `noImplantsUsed` in `systems.js`, a line of its own; "No usage" typed by hand
+reads the same) — on the booking once Save is tapped. The case gains
+`noImplantsUsed` (in `planSignature`) and `suppliesFor` shows one "No implants
+used" chip in place of the booked systems; the kit line is left as booked.
+Brainlab billing is unchanged — an AIRO spin is still an AIRO case.
+`clinicalPlan/noImplantsUsed.test.js`.
 
 ### Brainlab billing, and the invoice from the bookings (Brent, 22 Nov 2026)
 

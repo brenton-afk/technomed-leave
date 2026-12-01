@@ -412,6 +412,27 @@ export function isNavigationOnly(name) {
 // to say not used. It's rare but today it was booked and then not utilised."
 // A line in the notes says so; the platform the booking implies is still shown,
 // marked not used, and the Brainlab rules bill nothing for it.
+// ─── No implants used (Brent, 1 Dec 2026) ──────────────────────────────────
+// "When you click No usage; it should appear on the case tab in the cases page
+// instead of still listing the system." A line of its own in the notes, which
+// the card reads; the booked kit stays on the booking. Navigation is separate:
+// an AIRO spin with no implants is still an AIRO case.
+export const NO_IMPLANTS_LINE = 'No implants used'
+const NO_IMPLANTS = /^\s*(?:notes?\s*:\s*)?no\s+(?:implants?\s+used|usage)\s*\.?\s*$/im
+
+/** Whether the notes say no implants were used. Pure. */
+export function noImplantsUsed(text) {
+  return NO_IMPLANTS.test(String(text || ''))
+}
+
+/** The notes with the line added (on) or every such line taken out (off). Pure. */
+export function notesWithNoImplants(notes, on) {
+  const lines = String(notes || '').split('\n').filter(l => !NO_IMPLANTS.test(l))
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop()
+  if (on) lines.push(NO_IMPLANTS_LINE)
+  return lines.join('\n')
+}
+
 export const NAVIGATION_NOT_USED_LINE = 'Navigation not used'
 const NAV_NOT_USED = /\b(?:navigation|nav|airo|curve|brainlab)(?:\s*(?:\+|and|&)\s*curve)?\s*[:\-–—]?\s*(?:was\s+)?not\s+(?:used|utili[sz]ed)\b/i
 

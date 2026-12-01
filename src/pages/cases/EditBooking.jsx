@@ -18,7 +18,7 @@ import {
 import { needsPriorImplants } from '../../clinicalPlan/priorImplants.js'
 import { fetchDayCases } from '../../clinicalPlan/provider.js'
 import { dayShortfall } from '../../clinicalPlan/inventory.js'
-import { systemsInKit, findNavigation, findSystems, LOAN_SETS, navigationNotUsed, notesWithNavigationNotUsed } from '../../clinicalPlan/systems.js'
+import { systemsInKit, findNavigation, findSystems, LOAN_SETS, navigationNotUsed, notesWithNavigationNotUsed, notesWithNoImplants, noImplantsUsed } from '../../clinicalPlan/systems.js'
 import {
   SUPPLY_OPTIONS, parseKitSupplies, setSupply, systemsToSupply, drawsOnLocalStock
 } from '../../clinicalPlan/kitSupply.js'
@@ -607,7 +607,7 @@ export default function EditBooking({
     setColourChosen(false)
     setReps(data.reps || [])
     setPlanned(data.planned || [])
-    setNoUsage(Boolean(data.noUsage))
+    setNoUsage(Boolean(data.noUsage) || noImplantsUsed(data.notes || ''))
   }
 
   // Who is paid call-ins, and whether this case is one for each of them —
@@ -1434,6 +1434,9 @@ export default function EditBooking({
                       onClick={async () => {
                         const next = !noUsage
                         setNoUsage(next)
+                        // On the booking too, so the card says "No implants
+                        // used" once saved (Brent, 1 Dec 2026).
+                        setNotes(n => notesWithNoImplants(n, next))
                         try {
                           const res = await fetch('/api/calendar/today?action=nousage', {
                             method: 'POST', headers: { 'Content-Type': 'application/json', ...auth },
@@ -1454,7 +1457,9 @@ export default function EditBooking({
                       No usage
                     </button>
                     <span style={{ ...text('caption'), color: colour.inkFainter, display: 'block', marginTop: 2 }}>
-                      Nothing was used — stops the 6pm "usage not sent" reminder
+                      {noUsage
+                        ? 'No implants used — tap Save to calendar to show it on the case. AIRO / navigation is still billed if it was used.'
+                        : 'Nothing was used — stops the 6pm "usage not sent" reminder'}
                     </span>
                   </div>
                 )}

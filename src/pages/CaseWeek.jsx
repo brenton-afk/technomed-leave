@@ -428,6 +428,9 @@ export function Stages({ stages, ink, compact = false }) {
 
 export function suppliesFor(surgicalCase) {
   if (!surgicalCase || surgicalCase.cancelled || surgicalCase.notRequired) return null
+  // "No usage" tapped on the booking (Brent, 1 Dec 2026): the card says so in
+  // place of the systems that were booked but not used.
+  if (surgicalCase.noImplantsUsed) return [{ system: 'No implants used', navigation: true, noImplants: true }]
   // Navigation is not something anybody supplies. The badge says AIRO; a line
   // underneath reading "AIRO (Distributor Loan?)" says a tray is being chased
   // that nobody has ever ordered.
