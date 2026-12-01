@@ -352,10 +352,10 @@ difference allowed between them.
 ### Speed and battery (Brent, 11 Nov 2026)
 
 - **One shared copy of the week**: `handleWeek` keeps the answer per window in
-  the instance's memory for 20s (`WEEK_SHARE_MS`) while `cal:version` is
+  the instance's memory for 10s (`WEEK_SHARE_MS`) while `cal:version` is
   unchanged; every portal write to Google bumps it (`calendarChanged` in
   `_googleCalendar.js` — add it to any new write). An edit made in Google
-  itself shows within 20s. The phone sends `seen` (the `hash` it holds) and
+  itself shows within 10s. The phone sends `seen` (the `hash` it holds) and
   gets `{unchanged}` instead of the week (`fetchWeekPlan`). Off under vitest
   unless `WEEK_SHARE=on`.
 - **Edit booking opens at once**: `prefetchBooking` starts the read on
@@ -365,6 +365,10 @@ difference allowed between them.
   `globalThis.__keepBookings`.
 - **One minute tick**: `useLiveRefresh` and the unread badge share one timer
   (`onLiveTick` in `liveRefresh.js`), so the radio wakes once a minute.
+  **The week itself every 15s** (Brent, 1 Dec 2026: "I need the changes to
+  refresh faster"): `useLiveRefresh(..., { every: WEEK_POLL_MS })` on the
+  week load in `CaseWeek.jsx` only; an unchanged week is `{unchanged}` and one
+  Redis GET. With the 10s share, an edit made in Google shows within ~25s.
 - **Background downloads wait for Wi-Fi** where the phone says
   (`onMobileData`: cellular or data saver); an iPhone does not say.
 

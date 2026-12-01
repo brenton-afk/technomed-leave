@@ -303,9 +303,9 @@ export default async function handler(req, res) {
 // same days, as long as the calendar's version (bumped by every write the
 // portal makes — calendarChanged in _googleCalendar.js) has not moved: so an
 // edit in the portal is seen at once, and an edit made in Google itself within
-// twenty seconds. `seen` (the copy's hash the phone already holds) gets back
+// ten seconds (was twenty; Brent, 1 Dec 2026). `seen` (the copy's hash the phone already holds) gets back
 // `unchanged` instead of the whole week again.
-const WEEK_SHARE_MS = 20 * 1000
+const WEEK_SHARE_MS = 10 * 1000
 const weekCopies = new Map()
 const weekShareOn = () => !process.env.VITEST || process.env.WEEK_SHARE === 'on'
 

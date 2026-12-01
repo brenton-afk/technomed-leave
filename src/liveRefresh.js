@@ -19,6 +19,12 @@ import { todayStr } from './clinicalPlan/week.js'
 // the radio every minute.
 export const LIVE_POLL_MS = 60 * 1000
 
+// The week of bookings itself is checked more often (Brent, 1 Dec 2026: "I
+// need the changes to refresh faster"). Only the week: the leader, jobs and
+// unread badge stay on the minute tick. An unchanged week comes back as
+// `{unchanged}`, so a check is one small request and one Redis read.
+export const WEEK_POLL_MS = 15 * 1000
+
 /**
  * Calls `refresh` on a timer while the page is visible, and immediately whenever
  * it becomes visible or regains focus.
@@ -31,12 +37,12 @@ export const LIVE_POLL_MS = 60 * 1000
  * @param {() => void} refresh  called only when the page is visible
  * @param {Array} deps          as useEffect; `refresh` should be a useCallback
  */
-export function useLiveRefresh(refresh, deps = []) {
+export function useLiveRefresh(refresh, deps = [], { every } = {}) {
   useEffect(() => {
     const whenVisible = () => {
       if (document.visibilityState === 'visible') refresh()
     }
-    const stop = onLiveTick(whenVisible)
+    const stop = every ? onTick(every, whenVisible) : onLiveTick(whenVisible)
     document.addEventListener('visibilitychange', whenVisible)
     window.addEventListener('focus', whenVisible)
     return () => {
@@ -57,6 +63,19 @@ export function useLiveRefresh(refresh, deps = []) {
 // something is listening.
 const listeners = new Set()
 let sharedTimer = null
+
+/** Calls `fn` on its own timer of `ms`, shared by every listener of that period. */
+const fastTicks = new Map()
+function onTick(ms, fn) {
+  let t = fastTicks.get(ms)
+  if (!t) { t = { fns: new Set(), timer: null }; fastTicks.set(ms, t) }
+  t.fns.add(fn)
+  if (!t.timer) t.timer = setInterval(() => t.fns.forEach(f => f()), ms)
+  return () => {
+    t.fns.delete(fn)
+    if (!t.fns.size && t.timer) { clearInterval(t.timer); t.timer = null }
+  }
+}
 
 /** Calls `fn` on the shared minute tick. Returns the way to stop. */
 export function onLiveTick(fn) {

@@ -1,7 +1,7 @@
 import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react'
 import { Page, Header, Banner, BandLogo, BandMark } from '../design/Shell.jsx'
 import { colour, text, space, radius } from '../design/tokens.js'
-import { useLiveRefresh, useToday, useReturn } from '../liveRefresh.js'
+import { useLiveRefresh, useToday, useReturn, WEEK_POLL_MS } from '../liveRefresh.js'
 import { dueOnDay } from '../projects/model.js'
 import { matchCase } from '../voice/command.js'
 import {
@@ -1700,7 +1700,7 @@ export default function CaseWeek({ user, promptBanner, spoken, onSpokenDone, onN
   useEffect(() => { loadWorklist() }, [loadWorklist])
 
   useEffect(() => { load(window_) }, [window_, load])
-  useLiveRefresh(useCallback(() => load(window_, { quiet: true }), [window_, load]), [window_, load])
+  useLiveRefresh(useCallback(() => load(window_, { quiet: true }), [window_, load]), [window_, load], { every: WEEK_POLL_MS })
   // Who's where (option B, Brent 25 Nov 2026): the portal's own status
   // entries for the week, polled like the week itself.
   const [statusEntries, setStatusEntries] = useState([])
