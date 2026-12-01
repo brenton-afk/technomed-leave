@@ -36,7 +36,9 @@ export const SYSTEM_GROUPS = {
     // RHH. Expandable corpectomy is X-Core (Nuvasive) or Fortify (Globus),
     // each with that company's ACP plate. Locking Distractor occasionally,
     // with Thani.
-    systems: ['Athlet', 'Ascot', 'Nuvasive', 'Globus'],
+    // X-Core 2 with the Citadel anterior lumbar plate for a thoracolumbar
+    // corpectomy (Brent, 30 Nov 2026) — both distributor loan sets.
+    systems: ['Athlet', 'Ascot', 'X-Core 2', 'Citadel', 'Nuvasive', 'Globus'],
     extras: ['TM Locking Distractor']
   },
   posteriorCervical: {
@@ -90,6 +92,9 @@ const GROUP_TESTS = [
   // is still a fusion — the removal kit comes with it as an add-on (ONLY_WHEN).
   { group: 'removal', test: /\b(?:removal|remove|rem\s*o\s*s)\b/i },
   { group: 'deformity', test: /\b(?:deformity|scoliosis|kyphosis|reline)\b/i },
+  // "Corpectomy" written out — a thoracolumbar one with X-Core 2 and Citadel
+  // (Brent, 30 Nov 2026) said no ACCF, so nothing was offered.
+  { group: 'corpectomy', test: /\b(?:corpectom\w*|vbr|vertebral\s+body\s+replacement)\b/i },
   { group: 'posteriorCervical', test: /\b(?:posterior\s+cervical|pcf|lateral\s+mass|c1\s*[-–/]\s*c?2|c\d\s*[-–/]\s*t\d)\b/i },
   // Screws over a cervical range with nothing anterior (Toby's RHH list,
   // 6 Nov 2026: "C4-C7 laminectomy + C3-C7 posterior screw fixation") is a

@@ -2608,7 +2608,19 @@ maker SeaSpine) was first filed there, then moved (Brent, same day: "needs to
 be with the other SeaSpine trays … not by itself") to `distributor: 'device'`,
 `group: 'Spine'`, beside the Mariner guide. The **Fathom retractor** guide (Brent, 21 Nov 2026), from his own artifact
 `claude.ai/artifact/X8pNFHHPHbnRB4HbH67Rso`, is `theatre-guides/fathom/`,
-slug `fathom`, also under Device/SeaSpine. A TechnoMed guide is a folder
+slug `fathom`, also under Device/SeaSpine. The **CITADEL anterior lumbar plate** guide (Brent,
+30 Nov 2026: "used for Anterior Lumbar plating particularly in the setting of
+Corpectomy … in conjunction with the X-Core System") is
+`theatre-guides/citadel/`, slug `citadel`, `distributor: 'globus'` beside
+XCore, built from Globus's technique guide (GMTGD160U 07.13 Rev A; pictures
+cut from it and embedded, no outside requests) — Overview, Plates, Screws,
+Technique, Sets with part numbers. **X-Core 2 and Citadel are booking
+systems** (`inventory.js`, `distributor: 'globus'`, `consigned: {}`,
+`mainlandOnly` — always Distributor Loan, so Globus gets the loan request;
+`systems.js` reads "XCore 2" / "X-Core" but never "XCore Mini"; both offered
+for a corpectomy, and "corpectomy" written out now reads as one;
+`_distributors.js` routes their usage lines to Globus; Resources rebate codes
+by range). `clinicalPlan/xcoreCitadel.test.js`. A TechnoMed guide is a folder
 there plus a `GUIDES` row with `group: 'TechnoMed'` and no `distributor`.
 
 ### Surgeon preference cards (Task 18)

@@ -93,6 +93,20 @@ export const GUIDES = [
     file: 'xcore-vbr/index.html',
     keywords: 'Corpectomy · vertebral body replacement · expandable'
   },
+  // Citadel anterior lumbar plate (Brent, 30 Nov 2026: "used for Anterior
+  // Lumbar plating particularly in the setting of Corpectomy … in conjunction
+  // with the X-Core System"). Built from Globus's technique guide; Globus /
+  // NuVasive supply it, so it sits under the globus key beside XCore.
+  {
+    slug: 'citadel',
+    distributor: 'globus',
+    name: 'CITADEL Anterior Lumbar Plate',
+    maker: 'Globus Medical',
+    group: 'Spine',
+    file: 'citadel/index.html',
+    revision: 'GMTGD160U 07.13 Rev A',
+    keywords: 'ALP · anterior lumbar plate · corpectomy · X-Core 2 · XCore · ALIF · sacral plate · DTS guide · fixed angle · variable angle · set screw'
+  },
   // The Mariner Outrigger (Brent, 20 Nov 2026). First filed under TechnoMed
   // on its own; then "needs to be with the other SeaSpine trays … not by
   // itself" — so it sits under Device with the Mariner guides.

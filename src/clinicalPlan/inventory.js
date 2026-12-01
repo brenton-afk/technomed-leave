@@ -182,6 +182,28 @@ export const INVENTORY = [
     note: 'No local sets. Every case needs a loan kit from the mainland.'
   },
 
+  // ── X-Core 2 and Citadel (Brent, 30 Nov 2026) ──
+  // "Add the X-Core 2 (thoraco lumbar) to the options for systems when we book
+  // cases along with the Citadel Anterior Lumbar Plate … They will both be
+  // distributor loan sets and we won't consign the kits." X-Core 2 is
+  // NuVasive's thoracolumbar expandable corpectomy cage; Citadel is Globus's
+  // anterior lumbar plate, used with it after a corpectomy. XCore Mini (the
+  // cervical one) is not this system.
+  {
+    system: 'X-Core 2', distributor: 'globus',
+    aka: ['XCore 2', 'XCore2', 'X-Core', 'XCore', 'X Core'],
+    consigned: {},
+    mainlandOnly: true,
+    note: 'NuVasive thoracolumbar expandable corpectomy (VBR). Always a distributor loan set.'
+  },
+  {
+    system: 'Citadel', distributor: 'globus',
+    aka: ['CITADEL', 'Citadel ALP', 'Citadel Anterior Lumbar Plate', 'Citadel plate'],
+    consigned: {},
+    mainlandOnly: true,
+    note: 'Globus anterior lumbar plate, usually with X-Core 2 after a corpectomy. Always a distributor loan set.'
+  },
+
   // ── Loan-only systems (Brent, 4 Nov 2026) ──
   // "Northstar is Device Technologies, always requires a distributor loan
   // request." Mostly Dr Dubey, for posterior cervical fusion.

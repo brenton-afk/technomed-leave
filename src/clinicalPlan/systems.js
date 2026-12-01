@@ -96,6 +96,9 @@ export const SYSTEMS = [
   // the system — "Nuvasive loan" is a real booking shape.
   { name: 'Northstar', test: /\bnorth\s?star\b/i },
   { name: 'REline', test: /\bre-?line\b/i },
+  // Brent, 30 Nov 2026. XCore Mini (cervical) is not X-Core 2.
+  { name: 'X-Core 2', test: /\bx[\s-]?core(?:\s*2)?\b(?!\s*mini)/i },
+  { name: 'Citadel', test: /\bcitadel\b/i },
   { name: 'Nuvasive', test: /\bnuvasive\b/i },
   { name: 'Globus', test: /\bglobus\b(?!\s*(?:bmd\s*)?(?:plif|alif))/i }
 ]

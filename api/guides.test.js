@@ -177,3 +177,19 @@ describe('serving a guide that has been rebuilt', () => {
     expect(source).toMatch(/Cache-Control', 'no-store'/)
   })
 })
+
+// Brent, 30 Nov 2026: the Citadel anterior lumbar plate, used with X-Core 2.
+describe('the Citadel guide', () => {
+  const citadel = GUIDES.find(g => g.slug === 'citadel')
+  it('is listed under Globus / NuVasive, found by corpectomy and X-Core', () => {
+    expect(citadel).toMatchObject({ distributor: 'globus', maker: 'Globus Medical', group: 'Spine' })
+    expect(citadel.keywords).toMatch(/corpectomy/i)
+    expect(citadel.keywords).toMatch(/x-core/i)
+  })
+  it('makes no outside requests', () => {
+    const html = readFileSync(join(ROOT, citadel.file), 'utf8')
+    expect(html).not.toMatch(/https?:\/\//)
+    expect(html).toMatch(/Two-finger/)
+    expect(html).toMatch(/longer than 30 mm/)
+  })
+})

@@ -198,7 +198,7 @@ const DISTRIBUTOR_RULES = [
   // medical as per Firebird and Forza") — a line reading only "Orthofix" had
   // no distributor and was held for review.
   { key: 'kt', pattern: /kt\s*medical|\bktm\b|orthofix|firebird|forza|lone\s*star/i },
-  { key: 'globus', pattern: /nuvasive|globus/i }
+  { key: 'globus', pattern: /nuvasive|globus|x[\s-]?core|citadel/i }
 ]
 
 export function isExcludedProduct(...fields) {
