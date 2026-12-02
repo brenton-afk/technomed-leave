@@ -57,3 +57,20 @@ describe('finding a tray inside a system', () => {
     expect(screen.getByRole('button', { name: 'Say a move' })).toBeTruthy()
   })
 })
+
+describe('kits, not a count of trays (Brent, 2 Dec 2026)', () => {
+  it('says how many kits and spare trays are at a place, and names each kit', () => {
+    const kit = (id, kitLabel, trays, extra = {}) => ({ id, name: `Diplomat ${kitLabel}`, kitLabel, system: 'Diplomat', home: 'CLV', at: 'CLV', kind: 'consignment', trays, ...extra })
+    const system = { name: 'Diplomat', kits: [
+      kit('k1', 'Ibbett kit', ['Diplomat Ibbett Custom', 'Diplomat Power']),
+      kit('k2', 'Thani kit 1', ['Diplomat Thani Custom']),
+      kit('k3', 'Thani kit 2', ['Diplomat Thani Custom'], { kitNote: 'No Power tray — use the Linvatec drill from Calvary’s ortho department' }),
+      kit('k4', 'Spare trays', ['Diplomat Insertion 1', 'Diplomat Insertion 2', 'Diplomat Rod Cutter'], { spares: true })
+    ] }
+    render(<SystemDetail system={system} canEdit user={{ token: 't' }} post={vi.fn()} onClose={() => {}} />)
+    expect(document.querySelector('[data-shelf-heading]')).toHaveTextContent('On the shelf at Calvary · 3 kits · 3 spare trays')
+    expect(document.querySelector('[data-system-set="k1"]')).toHaveTextContent('Calvary · Ibbett kit')
+    expect(document.querySelector('[data-system-set="k3"] [data-kit-note]')).toHaveTextContent('Linvatec')
+    expect(document.querySelector('[data-system-set="k4"]')).toHaveTextContent('Calvary · Spare trays')
+  })
+})

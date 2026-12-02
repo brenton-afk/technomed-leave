@@ -63,11 +63,22 @@ export default function SystemDetail({ system, distributor = '', canEdit, user, 
   const awayFrom = kit => Object.keys(kit.trayAt || {})
   const when = iso => (iso ? new Date(iso).toLocaleDateString('en-AU', { timeZone: 'Australia/Hobart', weekday: 'short', day: 'numeric', month: 'short' }) : '')
   // A TM loan set has no hospital of its own: it is "the TM loan set" wherever it is.
-  const setName = kit => (kit.kind === 'floating'
+  // A set with a kit label is that kit: "Calvary · Ibbett kit" (Brent, 2 Dec 2026).
+  const setName = kit => (kit.kitLabel ? `${PLACES[kit.home] || kit.home} · ${kit.kitLabel}` : kit.kind === 'floating'
     ? `${setLabel(kit) ? `${setLabel(kit)} ` : ''}TM loan set`
     : kit.kind === 'loan' ? `${DIST_SHORT[kit.distributor] || 'Distributor'} loan set`
     : `${PLACES[kit.home] || kit.home}${setLabel(kit) ? ` ${setLabel(kit)}` : ''} set`)
   const counts = traysByPlace(system.kits)
+  // What is at a place, said as kits (Brent, 2 Dec 2026: "The number 38 is
+  // useless. We need to know the number of diplomat kits"): each set there is
+  // a kit, the spares set counts its trays, and trays moved in are counted apart.
+  const shelfWords = (sets, movedIn) => {
+    const kits = sets.filter(k => !k.spares).length
+    const spare = sets.filter(k => k.spares).reduce((n, k) => n + (k.trays || []).filter(t => !(k.trayAt || {})[t]).length, 0)
+    const moved = movedIn.reduce((n, g) => n + g.trays.length, 0)
+    return [kits ? `${kits} ${kits === 1 ? 'kit' : 'kits'}` : '', spare ? `${spare} spare ${spare === 1 ? 'tray' : 'trays'}` : '',
+      moved ? `${moved} ${moved === 1 ? 'tray' : 'trays'} moved in` : ''].filter(Boolean).join(' · ')
+  }
   const trayCount = system.kits.reduce((n, k) => n + (k.trays || []).length, 0)
 
   // Each place: the sets that are there, and trays from other sets moved in.
@@ -175,12 +186,11 @@ export default function SystemDetail({ system, distributor = '', canEdit, user, 
 
             {places.map(({ place: p, sets, movedIn }) => {
               const look = site[p] || site.office
-              const n = counts[p] || 0
               return (
                 <section key={p} data-place-section={p} style={{ marginBottom: space.lg, display: 'flex', flexDirection: 'column', gap: space.xs }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: space.sm, paddingBottom: 2 }}>
                     <span aria-hidden="true" style={{ width: 12, height: 12, borderRadius: 3, background: look.ink }} />
-                    <h3 style={{ margin: 0, flex: 1, ...text('heading'), color: look.ink }}>On the shelf at {PLACES[p]} · {n}</h3>
+                    <h3 data-shelf-heading style={{ margin: 0, flex: 1, ...text('heading'), color: look.ink }}>On the shelf at {PLACES[p]}{shelfWords(sets, movedIn) ? ` · ${shelfWords(sets, movedIn)}` : ''}</h3>
                   </div>
 
                   {/* Brent, 21 Nov 2026: "The Calvary set is too small … If there's a
@@ -206,6 +216,7 @@ export default function SystemDetail({ system, distributor = '', canEdit, user, 
                                 <div style={{ ...text('caption'), color: colour.inkMuted }}>
                                   {setNote(kit, p)}{kit.away ? ` · here since ${when(kit.away.since)}` : ''}
                                 </div>
+                                {kit.kitNote && <div data-kit-note style={{ ...text('caption'), color: colour.warning, fontWeight: 600, marginTop: 2 }}>{kit.kitNote}</div>}
                                 {caseFor(kit.away || kit.heldFor) && (
                                   <div data-set-case style={{ ...text('bodyStrong'), color: g.key === 'loan' ? colour.warning : colour.ink, marginTop: 2 }}>
                                     For {caseFor(kit.away || kit.heldFor)}

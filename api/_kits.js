@@ -110,7 +110,10 @@ export const KIT_CORRECTIONS = [
   { id: 'kit-emails-on-2026-11-30', seed: 'emails-on' },
   // Calvary's two CYLOX sets as one tray each, from CSSD's check sheets (Brent,
   // 2 Dec 2026: "two kits, both with one tray each") — _kitSeedCyloxClv.js.
-  { id: 'cylox-clv-shelf-2026-12-02', seed: 'cylox-clv' }
+  { id: 'cylox-clv-shelf-2026-12-02', seed: 'cylox-clv' },
+  // Calvary's Diplomat as the Ibbett kit, Thani kits 1 and 2 and the spare
+  // trays (Brent, 2 Dec 2026: "consolidate … into kits") — _kitSeedDiplomatKits.js.
+  { id: 'diplomat-clv-kits-2026-12-02', seed: 'diplomat-kits' }
 ]
 
 /** Applies corrections not yet applied. Returns null when nothing changed. */
@@ -277,6 +280,11 @@ async function runSeed(name) {
   if (name === 'reform-loan') {
     const { runReformLoan } = await import('./_kitSeedReformLoan.js')
     await runReformLoan()
+    return
+  }
+  if (name === 'diplomat-kits') {
+    const { runDiplomatKits } = await import('./_kitSeedDiplomatKits.js')
+    await runDiplomatKits()
     return
   }
   if (name === 'cylox-clv') {
@@ -446,7 +454,9 @@ export async function saveKitDef(kit, by, renames = []) {
     kind: ['consignment', 'floating', 'technomed', 'loan'].includes(kit.kind) ? kit.kind : 'consignment',
     home: kit.home, trays,
     // The case a distributor's loan set is held for stays through an edit.
-    ...(defs.find(k => k.id === kit.id)?.heldFor ? { heldFor: defs.find(k => k.id === kit.id).heldFor } : {})
+    ...(defs.find(k => k.id === kit.id)?.heldFor ? { heldFor: defs.find(k => k.id === kit.id).heldFor } : {}),
+    // A set's kit label, its note and the spares mark stay through an edit (Brent, 2 Dec 2026).
+    ...Object.fromEntries(['kitLabel', 'kitNote', 'spares'].map(f => [f, defs.find(k => k.id === kit.id)?.[f]]).filter(([, v]) => v != null))
   }
   const at = defs.findIndex(k => k.id === id)
   const next = at >= 0 ? defs.map(k => (k.id === id ? clean : k)) : [...defs, clean]

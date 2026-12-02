@@ -2612,6 +2612,26 @@ and CSSD's tray photo (`_kitSeedCyloxClvPhoto.js`) filed under
 `/Tray Lists/Tray Photos/CYLOX Calvary/`. Old trays go to
 `kits:list:deleted:{kit}`; trays moved on their own are cleared.
 `api/kitSeedCylox.test.js`.
+**Calvary's Diplomat as three kits and spare trays** (Brent, 2 Dec 2026: "The
+number 38 is useless. We need to know the number of diplomat kits"). The
+agreement had filled the three Calvary sets in its own order.
+`diplomat-clv-kits-2026-12-02` runs `runDiplomatKits` (`api/_kitSeedDiplomatKits.js`,
+pure `plannedDiplomatKits` / `slotOf`): **Ibbett kit** (Ibbett Custom, Torque &
+Reduction, Rods & Tulips, Pedicle Screws, Power, Probe Navigated,
+Compressor/Distractor (DNO)), **Thani kit 1** (Thani Custom, T&R, R&T, PS, Power,
+Probe), **Thani kit 2** (the same without Power — `kitNote` "use the Linvatec
+drill from Calvary's ortho department" — with the second Compressor/Distractor
+(DNO)), and **Spare trays** (`spares: true`, a fourth set `diplomat-clv-spares`):
+Insertion 1 and 2 (Gupta), Dubey Custom (was "Dubey Instruments") and Dubey
+Custom Implants (added empty), Pedicle Screws DNO 1 and 2, and the rest. The
+third Insertion (dismantled) and third Compressor/Distractor are taken off and
+kept in `kits:list:deleted:{kit}`; a tray away on its own keeps its place.
+Bookings still count Diplomat from `inventory.js`. A set's `kitLabel` names its
+card ("Calvary · Ibbett kit"), `kitNote` shows under it, and both and `spares`
+survive Set details edits (`saveKitDef`). **The shelf heading counts kits**
+(`shelfWords` in `SystemDetail.jsx`, `data-shelf-heading`): "On the shelf at
+Calvary · 3 kits · 18 spare trays", trays moved in counted apart — for every
+system. `api/kitSeedDiplomatKits.test.js`, `SystemDetail.test.jsx`.
 **The Outrigger sits after the Calvary Mariner set** (Brent, same day: "should
 be underneath the Calvary instrument kit; not listed first") — `groupSystems`
 ranks an `INSIDE` set half a place later.
