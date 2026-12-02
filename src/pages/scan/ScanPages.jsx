@@ -88,7 +88,7 @@ const pill = primary => ({
  */
 export default function ScanPages({
   pages, busy, scanLabel, hint = 'Hold the phone over the page — the edges are found and it captures by itself.',
-  onScan, onUpload, onRemove, onMove, onRead
+  onScan, onUpload, onRemove, onMove, onRead, readyNote = 'ready to read'
 }) {
   if (!pages.length) {
     return (
@@ -116,7 +116,7 @@ export default function ScanPages({
         <span style={{ ...text('heading'), color: colour.ink }}>
           {pages.length} page{pages.length === 1 ? '' : 's'}
         </span>
-        <span style={{ ...text('caption'), color: colour.inkFaint }}>ready to read</span>
+        <span style={{ ...text('caption'), color: colour.inkFaint }}>{readyNote}</span>
       </div>
 
       {/* The pages, Drive-style: a strip of thumbnails ending in "+". */}
@@ -164,10 +164,12 @@ export default function ScanPages({
         </button>
       </div>
 
-      <button type="button" onClick={onRead} disabled={busy}
-        style={{ ...pill(true), opacity: busy ? 0.65 : 1, cursor: busy ? 'default' : 'pointer' }}>
-        {busy ? 'Reading…' : `Read ${pages.length} page${pages.length === 1 ? '' : 's'}`}
-      </button>
+      {onRead && (
+        <button type="button" onClick={onRead} disabled={busy}
+          style={{ ...pill(true), opacity: busy ? 0.65 : 1, cursor: busy ? 'default' : 'pointer' }}>
+          {busy ? 'Reading…' : `Read ${pages.length} page${pages.length === 1 ? '' : 's'}`}
+        </button>
+      )}
       <button type="button" onClick={onUpload}
         style={{ ...pill(false), minHeight: 44, marginTop: space.sm, border: 'none', background: 'transparent', color: colour.inkMuted }}>
         <UploadGlyph />Upload a photo or PDF

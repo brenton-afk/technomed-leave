@@ -526,7 +526,7 @@ export async function sendUsageEmail({
   const sentOn = correction?.sentOn ? new Date(`${correction.sentOn}T00:00:00`).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' }) : ''
   const fix = correction
     ? `Correction — this replaces the usage sent${sentOn ? ` on ${sentOn}` : ''}. ${correction.lines.join('. ')}.`
-      + (xlsx ? ' The corrected usage sheet is attached.' : ' Nothing of yours remains on this usage.')
+      + (xlsx ? ` The corrected usage sheet${scanPdf ? ' and the corrected form' : ''} ${scanPdf ? 'are' : 'is'} attached.` : ' Nothing of yours remains on this usage.')
     : ''
   const named = correction ? `CORRECTION – ${subject}` : subject
   const heading = test ? `[TEST] ${named}` : named

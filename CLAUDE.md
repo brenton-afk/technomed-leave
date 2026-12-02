@@ -1390,6 +1390,17 @@ to the distributors whose items changed** — subject "CORRECTION – {case}", b
 sheet attached. Known items keep what the scan read; new items go through
 `normaliseItem` like a scanned one, unless the rep picks the distributor.
 `testOnly` sends to the signed-in person only and saves nothing.
+**Scan the corrected form again** (Brent, 2 Dec 2026: "Mat needs to be able to
+rescan the new form in amend" — a correction had gone with the sheet and no
+form). Amend has **The corrected form** (`data-amend-scan`): **Scan the form
+again** (`data-amend-rescan`, the usual `CameraSheet`) or Upload, the pages in
+`ScanPages` (no Read button — `onRead` is optional now, `readyNote`). Sent as
+`pages` with the send (never the preview), checked by `validatePages`, made one
+PDF, filed beside the original as `{folder}_Usage_Scan_amended_{n}.pdf`
+(`keep`, in `filesSaved`) and attached to every correction as
+`{case}_Usage_Scan_corrected.pdf`; the email says "The corrected usage sheet
+and the corrected form are attached." The amendment records `rescanned`. No
+rescan → the correction goes as before, sheet only.
 
 ### Neurophys, a draggable Edit booking, and kit moves for a case (Toni, 4 Nov 2026)
 

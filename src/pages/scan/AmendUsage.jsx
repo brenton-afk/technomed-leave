@@ -1,6 +1,10 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { colour, text, space, radius } from '../../design/tokens.js'
 import { itemGaps, suggestedCode } from '../../usageItemCheck.js'
+import CameraSheet from './CameraSheet.jsx'
+import ScanPages, { CameraGlyph } from './ScanPages.jsx'
+import { reorder } from './pageList.js'
+import { fileToPage, pageFromPreview, fitPages } from '../UsageScan.jsx'
 
 // ─── Amend a usage that has already gone ─────────────────────────────────────
 // "I had forgotten to add the crosslink to my usage … how we could make an
@@ -18,6 +22,19 @@ export default function AmendUsage({ usageId, user, onClose, onDone }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [done, setDone] = useState(null)
+  // The corrected form, scanned again (Brent, 2 Dec 2026: "Mat needs to be
+  // able to rescan the new form in amend") — sent with the correction and
+  // filed beside the original scan.
+  const [pages, setPages] = useState([])
+  const [camera, setCamera] = useState(false)
+  const uploadRef = useRef(null)
+  async function addFiles(list) {
+    try {
+      const added = []
+      for (const file of Array.from(list || [])) added.push(await fileToPage(file))
+      setPages(p => [...p, ...added])
+    } catch (err) { setError(err.message) }
+  }
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${user?.token || ''}` }
 
   useEffect(() => {
@@ -70,7 +87,11 @@ export default function AmendUsage({ usageId, user, onClose, onDone }) {
 
   const check = async () => { const d = await post({ preview: true }); if (d) setChanges(d.changes || []) }
   const send = async testOnly => {
-    const d = await post({ testOnly })
+    let scan = {}
+    if (pages.length) {
+      try { scan = { pages: await fitPages(pages) } } catch { setError('The scan could not be prepared — take the pages again.'); return }
+    }
+    const d = await post({ testOnly, ...scan })
     if (!d) return
     setDone(d)
     if (!testOnly) onDone?.()
@@ -162,6 +183,31 @@ export default function AmendUsage({ usageId, user, onClose, onDone }) {
             )}
           </div>
 
+          <div data-amend-scan style={{ marginTop: space.md }}>
+            <span style={label}>The corrected form</span>
+            <input ref={uploadRef} type="file" accept="image/*,application/pdf" multiple style={{ display: 'none', fontSize: 16 }}
+              onChange={e => { addFiles(e.target.files); e.target.value = '' }} />
+            {pages.length === 0 ? (
+              <>
+                <div style={{ ...text('caption'), color: colour.inkMuted, marginBottom: space.xs }}>
+                  Updated the form (a sticker added or a line crossed out)? Scan it again — it goes with the correction and is filed beside the original.
+                </div>
+                <div style={{ display: 'flex', gap: space.xs }}>
+                  <button type="button" data-amend-rescan onClick={() => setCamera(true)}
+                    style={{ ...button(false), minHeight: 40, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+                    <CameraGlyph size={18} />Scan the form again
+                  </button>
+                  <button type="button" onClick={() => uploadRef.current?.click()} style={{ ...button(false), minHeight: 40, flex: 'none', padding: `0 ${space.sm}px` }}>Upload</button>
+                </div>
+              </>
+            ) : (
+              <ScanPages pages={pages} busy={busy} readyNote="goes with the correction"
+                onScan={() => setCamera(true)} onUpload={() => uploadRef.current?.click()}
+                onRemove={id => setPages(p => p.filter(x => x.id !== id))}
+                onMove={(id, by) => setPages(p => reorder(p, id, by))} />
+            )}
+          </div>
+
           {gaps.length > 0 && (
             <div data-amend-gaps style={{ marginTop: space.md, padding: space.sm, background: colour.warningSoft, borderRadius: radius.control, border: `1px solid ${colour.warning}` }}>
               <div style={{ ...text('caption'), fontWeight: 700, color: colour.ink, marginBottom: 4 }}>
@@ -224,10 +270,22 @@ export default function AmendUsage({ usageId, user, onClose, onDone }) {
             )
           ))}
           {done.filed && <div style={{ ...text('caption'), color: colour.inkMuted }}>Corrected sheet filed in Dropbox beside the original.</div>}
+          {done.scanAttached && <div data-amend-scan-sent style={{ ...text('caption'), color: colour.inkMuted }}>
+            The new scan went with the correction{done.scanFiled ? ' and is filed beside the original' : ''}.
+          </div>}
           <button type="button" onClick={done.test ? () => setDone(null) : onClose} style={{ ...button(false), marginTop: space.sm, width: '100%' }}>
             {done.test ? 'Back to the amendment' : 'Done'}
           </button>
         </div>
+      )}
+      {camera && (
+        <CameraSheet
+          pageCount={pages.length}
+          onCapture={page => setPages(p => [...p, pageFromPreview(page, p.length + 1)])}
+          onDone={() => setCamera(false)}
+          onRead={() => setCamera(false)}
+          onCancel={() => setCamera(false)}
+          onFallback={() => { setCamera(false); uploadRef.current?.click() }} />
       )}
     </div>
   )

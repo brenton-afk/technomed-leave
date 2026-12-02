@@ -153,5 +153,20 @@ describe('amending a usage', () => {
     expect(kept.folderName).toBe(CASE.folderName)
     expect(kept.emailsSent.filter(e => e.ok)).toHaveLength(1)
   })
-})
 
+  // Brent, 2 Dec 2026: "Mat needs to be able to rescan the new form in amend."
+  it('sends the rescanned form with the correction, and none when there is no rescan', async () => {
+    records.set(CASE.id, CASE)
+    await call('email', { usageId: CASE.id })
+    messages.length = 0
+    const items = [{ ...CASE.items[0], quantity: 2 }]
+    const r = await call('amend', { usageId: CASE.id, items, pages: [{ mediaType: 'image/jpeg', data: 'A'.repeat(40) }] })
+    expect(r.data.scanAttached).toBe(true)
+    expect(messages[0].scanPdf).toBeTruthy()
+    expect(messages[0].scanPdfFilename).toMatch(/_Usage_Scan_corrected\.pdf$/)
+    expect(records.get(CASE.id).amendments.at(-1).rescanned).toBe(1)
+    messages.length = 0
+    await call('amend', { usageId: CASE.id, items: [{ ...CASE.items[0], quantity: 3 }] })
+    expect(messages[0].scanPdf).toBeUndefined()
+  })
+})

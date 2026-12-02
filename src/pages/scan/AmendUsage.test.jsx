@@ -67,3 +67,14 @@ describe('amending a sent usage', () => {
     expect(calls.at(-1)[1].items[0]).toMatchObject({ productName: 'Diplomat curved rods', referenceCode: 'AB0955-00105', size: '105', quantity: 2 })
   })
 })
+
+describe('scanning the corrected form again (Brent, 2 Dec 2026)', () => {
+  it('offers a rescan beside the items', async () => {
+    global.fetch = vi.fn(async () => ({ ok: true, json: async () => ({ record: { id: 'u1', items: [] }, distributors: [] }) }))
+    render(<AmendUsage usageId="u1" user={{ token: 't' }} onClose={() => {}} />)
+    await screen.findByText(/Change a quantity/)
+    expect(document.querySelector('[data-amend-scan]')).toHaveTextContent('The corrected form')
+    expect(document.querySelector('[data-amend-rescan]')).toHaveTextContent('Scan the form again')
+  })
+})
+

@@ -934,6 +934,9 @@ async function handleRecord(req, res) {
 async function handleAmend(req, res, session) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   const { usageId, items, preview, testOnly, confirmGaps } = req.body || {}
+  // The corrected form, scanned again in Amend (Brent, 2 Dec 2026: "Mat needs
+  // to be able to rescan the new form in amend"). Optional; checked like any scan.
+  const newPages = Array.isArray(req.body?.pages) && req.body.pages.length && !preview ? validatePages(req.body.pages) : null
   const record = await getUsageRecord(String(usageId || ''))
   if (!record) return res.status(404).json({ error: 'Usage record not found' })
   if (!Array.isArray(items)) throw badRequest('No items supplied')
@@ -974,6 +977,23 @@ async function handleAmend(req, res, session) {
     }
   }
 
+  // The rescanned form: filed beside the original scan (never over it) and
+  // attached to every correction in place of no scan at all.
+  let scanPdf = null
+  let scanFiled = ''
+  if (newPages) {
+    scanPdf = await buildScanPdf(newPages)
+    if (!test && dropboxConfigured() && record.dropboxPath) {
+      try {
+        const name = `${amended.folderName}_Usage_Scan_amended_${n}.pdf`
+        await uploadFile(`${record.dropboxPath.replace(/\/+$/, '')}/${name}`, scanPdf, { keep: true })
+        scanFiled = name
+      } catch (err) {
+        console.error('Amended scan not filed:', err.message)
+      }
+    }
+  }
+
   const sentOn = String(record.createdAt || record.submittedAt || '').slice(0, 10)
   // A correction only makes sense to a distributor who had the usage. One
   // who never did (their rows were held back, or the item is new to them)
@@ -1003,6 +1023,7 @@ async function handleAmend(req, res, session) {
         record: amended, items: theirs,
         distributorLabel: distributor.name,
         xlsx, xlsxFilename: `${theirName}_Usage_Sheet_corrected.xlsx`,
+        ...(scanPdf ? { scanPdf, scanPdfFilename: `${theirName}_Usage_Scan_corrected.pdf` } : {}),
         test: test ? { wouldSendTo: distributor.to } : undefined,
         correction: { sentOn, lines: change.lines },
         sender: { name: session.name, email: session.email }
@@ -1021,15 +1042,15 @@ async function handleAmend(req, res, session) {
     saved = {
       ...amended,
       emailsSent: fresh.emailsSent || [],
-      filesSaved: filed ? [...(fresh.filesSaved || []), filed] : fresh.filesSaved,
-      amendments: [...(fresh.amendments || []), { at: now, by: session.name, changes, results }],
+      filesSaved: (filed || scanFiled) ? [...(fresh.filesSaved || []), ...[filed, scanFiled].filter(Boolean)] : fresh.filesSaved,
+      amendments: [...(fresh.amendments || []), { at: now, by: session.name, changes, results, ...(newPages ? { rescanned: newPages.length } : {}) }],
       updatedAt: now
     }
     await saveUsageRecord(saved)
   }
   const failed = results.filter(r => !r.ok)
   return res.status(failed.length && failed.length === results.length ? 502 : 200)
-    .json({ changes, results, test, filed, record: saved })
+    .json({ changes, results, test, filed, scanFiled, scanAttached: Boolean(scanPdf), record: saved })
 }
 
 // ─── files / open: browsing what was filed ─────────────────
