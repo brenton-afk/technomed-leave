@@ -40,6 +40,8 @@ describe('the booking behind a usage is found when the form is a day out', () =>
     const facts = await findBookingFacts({ date: '2026-11-19', patientSurname: 'Testa' })
     expect(asked[0]).toMatch(/timeMin=2026-11-17/)
     expect(facts.supplyKit).toMatch(/Mariner.*Consignment/)
+    expect(facts.surgeon).toBe('Thani')
+    expect(facts.hospital).toBe('RHH')
     // No red LOAN / blue CONSIGNMENT stamp read (a ticked box is ignored).
     const items = [{ id: 'a', productName: 'Mariner pedicle screw', distributorKey: 'device', stockMarking: '' }]
     expect(withStock(items, facts.supplyKit)[0].stock).toBe('Consignment')

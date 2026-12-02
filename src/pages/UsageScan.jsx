@@ -1147,6 +1147,11 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
                   The form was read with the patient and surgeon the wrong way round — they have been swapped back. Check both.
                 </div>
               )}
+              {caseRecord.fromBooking?.length > 0 && (
+                <div data-from-booking style={{ fontSize: 12, color: MUTED, lineHeight: 1.5, margin: '-4px 0 10px' }}>
+                  Not on the form — the {caseRecord.fromBooking.join(' and ')} {caseRecord.fromBooking.length > 1 ? 'are' : 'is'} from the booking.
+                </div>
+              )}
               <Field label="Procedure" wide value={caseRecord.procedure} onChange={v => updateCase('procedure', v)} />
               <Field label="Hospital" value={caseRecord.hospital} onChange={v => updateCase('hospital', v)}
                 options={[{ key: '', label: 'Select…' }, { key: 'CLV', label: 'CLV — Calvary' }, { key: 'RHH', label: 'Royal Hobart' }]} />

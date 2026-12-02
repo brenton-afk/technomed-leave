@@ -476,6 +476,46 @@ export function normaliseCase(extracted, { repName, repEmail, scanDate }) {
   }
 }
 
+/**
+ * Fills what the form left out from the case's booking (Brent, 2 Dec 2026: a
+ * usage filed as "…_UnknownSurgeon_Procedure_RHH" for a case the calendar has
+ * under Dubey). The surgeon is taken from the booking when the form gives none
+ * or one the portal does not know; a surgeon of ours on the form is kept. The
+ * procedure and hospital only when blank. `fromBooking` lists what was filled,
+ * for the review screen.
+ */
+export function fillFromBooking(caseRecord, booking) {
+  if (!caseRecord || !booking) return caseRecord
+  const filled = []
+  const next = { ...caseRecord }
+  const bookedSurgeon = knownSurgeon(booking.surgeon, { near: false })
+  const formSurgeon = str(caseRecord.surgeonSurname) && knownSurgeon(caseRecord.surgeonSurname)
+  if (bookedSurgeon && !formSurgeon) {
+    next.surgeonSurname = bookedSurgeon
+    next.surgeonName = bookedSurgeon
+    next.surgeonUnknown = false
+    filled.push('surgeon')
+  }
+  if (!str(caseRecord.procedure) && str(booking.procedure)) {
+    next.procedure = str(booking.procedure)
+    filled.push('procedure')
+  }
+  const bookedHospital = normaliseHospital(booking.hospital)
+  if (!normaliseHospital(caseRecord.hospital) && bookedHospital) {
+    next.hospital = bookedHospital
+    filled.push('hospital')
+  }
+  if (!filled.length) return caseRecord
+  const out = recomputeCase(next)
+  const missing = (caseRecord.missingFields || []).filter(f => !filled.includes(f))
+  return {
+    ...out,
+    fromBooking: filled,
+    missingFields: missing,
+    needsReview: missing.length > 0 || out.items.some(i => i.manualReview)
+  }
+}
+
 // Re-derives folder name and distributor labels after the rep edits the review
 // screen, so a corrected surname or product flows through to Dropbox and email.
 export function recomputeCase(caseRecord) {

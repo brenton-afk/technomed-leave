@@ -609,6 +609,11 @@ function bookingFacts(event) {
     const read = readBooking(String(event.summary || ''), String(event.description || ''))
     return {
       procedure: String(read?.operation || '').slice(0, 200),
+      // Whose case it is and where, so a usage whose form leaves the surgeon
+      // or hospital unreadable is filed under the booking's (Brent, 2 Dec
+      // 2026: "The portal knows it's booked under Dubey").
+      surgeon: String(read?.surgeon || '').slice(0, 60),
+      hospital: String(read?.hospital || event.location || '').slice(0, 60),
       kit: String(read?.kit || read?.system || '').slice(0, 200),
       // Each system with its supply, "Mariner MIS (Distributor Loan) / …",
       // for the usage review's loan check (src/usageLoanCheck.js).

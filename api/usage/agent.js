@@ -16,7 +16,7 @@ import {
 } from '../_resupply.js'
 import { loadPriceBook } from '../_priceStore.js'
 import { priceCheckCase, priceCheckResupply, withListedCodes } from '../../src/usagePriceCheck.js'
-import { normaliseCase, recomputeCase, normaliseItem, nameForDistributor, looksSwapped, knownSurgeon } from '../_usageCase.js'
+import { normaliseCase, recomputeCase, normaliseItem, nameForDistributor, looksSwapped, knownSurgeon, fillFromBooking } from '../_usageCase.js'
 import { DISTRIBUTORS, BOOST_TRACKING, groupByDistributor, ccFor, distributorName } from '../_distributors.js'
 import { buildUsageWorkbook } from '../_usageExcel.js'
 import { buildScanPdf, stampLines } from '../_usagePdf.js'
@@ -311,6 +311,7 @@ async function handleScan(req, res, session) {
   // flagged on review (src/usageLoanCheck.js). Read-only; never fatal.
   try {
     const booking = await findBookingFacts({ date: caseRecord.date, patientSurname: caseRecord.patientSurname })
+    if (booking) Object.assign(caseRecord, fillFromBooking(caseRecord, booking))
     caseRecord.bookingKit = booking?.supplyKit || ''
   } catch {
     caseRecord.bookingKit = ''

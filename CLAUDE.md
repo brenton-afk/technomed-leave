@@ -3644,6 +3644,16 @@ Invariants worth preserving:
   surgeon (it would make a new surgeon folder) unless `newSurgeonConfirmed`. A
   record already saved wrong is corrected on read by `api/_usageFixes.js` —
   keyed by a SHA-256 of its old folder name, never the name.
+- **What the form leaves out comes from the booking** (Brent, 2 Dec 2026: a
+  usage filed as "…_UnknownSurgeon_Procedure_RHH" for a case the calendar had
+  under Dubey). `findBookingFacts` (the day's one booking for the surname, ±2
+  days) now returns `surgeon` and `hospital` too, and `fillFromBooking` in
+  `api/_usageCase.js` (in `action=scan`) takes the booked surgeon when the form
+  gives none or one the portal does not know (a surgeon of ours on the form is
+  kept), and the procedure and hospital when blank; the folder name is worked
+  out again and `fromBooking` lists what was filled — the review says "Not on
+  the form — the surgeon and procedure are from the booking"
+  (`data-from-booking`). `api/usageFromBooking.test.js`.
 - **Signus usage copied to Ben for the stock take** (Brent, 30 Nov 2026:
   "From 4pm today until 7pm Friday 4/12/26 all Signus usages need to be sent
   separately to Ben, just with a simplified version of the excel spreadsheet",
