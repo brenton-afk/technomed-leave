@@ -522,7 +522,10 @@ const SYSTEM_ALIASES = [
   // (Lonestar, Firebird, Forza), so the word is dropped: "KT Lonestar" is
   // Lonestar, and a kit of only "KT" is no kit — which lets the surgeon's
   // usual fill it (JPW's ACDF is Lonestar).
-  { written: /\bKT(?:[\s-]+medical)?\b(?:'s)?/gi, means: '' }
+  { written: /\bKT(?:[\s-]+medical)?\b(?:'s)?/gi, means: '' },
+  // Brent, 2 Dec 2026: "Get rid of the inconsistency of CYLOX and CYLOX ST.
+  // Drop the ST from all bookings" — one name, in capitals, however written.
+  { written: /\bcylox(?:[\s-]*st\b)?/gi, means: 'CYLOX' }
 ]
 
 /**

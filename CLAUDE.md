@@ -1029,6 +1029,14 @@ not pedicle screws. `NewBooking` passes `fromRules: false` (its own picks).
 drops "KT"/"KT Medical" from a kit line, so "KT Lonestar" is Lonestar and a
 kit of only "KT" is empty — and a JPW ACDF then assumes Lonestar.
 
+**CYLOX is one name** (Brent, 2 Dec 2026: "Get rid of the inconsistency of
+CYLOX and CYLOX ST. Drop the ST from all bookings irrespective of if it appears
+in the original booking info"): a `SYSTEM_ALIASES` row in `systems.js` turns
+"Cylox", "Cylox ST" and "CYLOX-ST" into **CYLOX** wherever `resolveKit` runs —
+reading a booking back, the Inbox card and every write. The three bookings
+written "Cylox ST" (Forward 9 Dec, Holmes and Cairns 7 Oct) were corrected in
+Google the same day. `clinicalPlan/cyloxName.test.js`.
+
 Brainlab / AIRO is navigation, not an implant system. At **RHH** TechnoMed runs
 the navigation and AIRO and **bills Brainlab per case: $300 with AIRO, $250 for
 navigation without AIRO** (mostly stereotactic needle biopsies and complex
