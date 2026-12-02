@@ -1396,8 +1396,10 @@ form). Amend has **The corrected form** (`data-amend-scan`): **Scan the form
 again** (`data-amend-rescan`, the usual `CameraSheet`) or Upload, the pages in
 `ScanPages` (no Read button — `onRead` is optional now, `readyNote`). Sent as
 `pages` with the send (never the preview), checked by `validatePages`, made one
-PDF, filed beside the original as `{folder}_Usage_Scan_amended_{n}.pdf`
-(`keep`, in `filesSaved`) and attached to every correction as
+PDF, **written over the case's own `{folder}_Usage_Scan.pdf`** (Brent, same
+day: "should also overwrite the incorrect file in the Dropbox folder"; Dropbox
+keeps the old version in its history; Send now and Past scans then open the
+corrected one) and attached to every correction as
 `{case}_Usage_Scan_corrected.pdf`; the email says "The corrected usage sheet
 and the corrected form are attached." The amendment records `rescanned`. No
 rescan → the correction goes as before, sheet only.

@@ -977,16 +977,19 @@ async function handleAmend(req, res, session) {
     }
   }
 
-  // The rescanned form: filed beside the original scan (never over it) and
-  // attached to every correction in place of no scan at all.
+  // The rescanned form replaces the case's scan in Dropbox (Brent, 2 Dec
+  // 2026: "The rescanning process should also overwrite the incorrect file in
+  // the Dropbox folder") — the same name, so the folder holds one scan and
+  // Send now / Past scans open the corrected one; Dropbox keeps the old
+  // version in its history. Attached to every correction.
   let scanPdf = null
   let scanFiled = ''
   if (newPages) {
     scanPdf = await buildScanPdf(newPages)
     if (!test && dropboxConfigured() && record.dropboxPath) {
       try {
-        const name = `${amended.folderName}_Usage_Scan_amended_${n}.pdf`
-        await uploadFile(`${record.dropboxPath.replace(/\/+$/, '')}/${name}`, scanPdf, { keep: true })
+        const name = `${record.folderName || amended.folderName}_Usage_Scan.pdf`
+        await uploadFile(`${record.dropboxPath.replace(/\/+$/, '')}/${name}`, scanPdf)
         scanFiled = name
       } catch (err) {
         console.error('Amended scan not filed:', err.message)
@@ -1042,7 +1045,7 @@ async function handleAmend(req, res, session) {
     saved = {
       ...amended,
       emailsSent: fresh.emailsSent || [],
-      filesSaved: (filed || scanFiled) ? [...(fresh.filesSaved || []), ...[filed, scanFiled].filter(Boolean)] : fresh.filesSaved,
+      filesSaved: (filed || scanFiled) ? [...new Set([...(fresh.filesSaved || []), ...[filed, scanFiled].filter(Boolean)])] : fresh.filesSaved,
       amendments: [...(fresh.amendments || []), { at: now, by: session.name, changes, results, ...(newPages ? { rescanned: newPages.length } : {}) }],
       updatedAt: now
     }

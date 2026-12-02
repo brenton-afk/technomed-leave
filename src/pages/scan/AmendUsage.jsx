@@ -23,8 +23,8 @@ export default function AmendUsage({ usageId, user, onClose, onDone }) {
   const [error, setError] = useState('')
   const [done, setDone] = useState(null)
   // The corrected form, scanned again (Brent, 2 Dec 2026: "Mat needs to be
-  // able to rescan the new form in amend") — sent with the correction and
-  // filed beside the original scan.
+  // able to rescan the new form in amend") — sent with the correction, and
+  // it replaces the case's scan in Dropbox.
   const [pages, setPages] = useState([])
   const [camera, setCamera] = useState(false)
   const uploadRef = useRef(null)
@@ -190,7 +190,7 @@ export default function AmendUsage({ usageId, user, onClose, onDone }) {
             {pages.length === 0 ? (
               <>
                 <div style={{ ...text('caption'), color: colour.inkMuted, marginBottom: space.xs }}>
-                  Updated the form (a sticker added or a line crossed out)? Scan it again — it goes with the correction and is filed beside the original.
+                  Updated the form (a sticker added or a line crossed out)? Scan it again — it goes with the correction and replaces the old scan in Dropbox.
                 </div>
                 <div style={{ display: 'flex', gap: space.xs }}>
                   <button type="button" data-amend-rescan onClick={() => setCamera(true)}
@@ -271,7 +271,7 @@ export default function AmendUsage({ usageId, user, onClose, onDone }) {
           ))}
           {done.filed && <div style={{ ...text('caption'), color: colour.inkMuted }}>Corrected sheet filed in Dropbox beside the original.</div>}
           {done.scanAttached && <div data-amend-scan-sent style={{ ...text('caption'), color: colour.inkMuted }}>
-            The new scan went with the correction{done.scanFiled ? ' and is filed beside the original' : ''}.
+            The new scan went with the correction{done.scanFiled ? ' and replaced the old scan in Dropbox' : ''}.
           </div>}
           <button type="button" onClick={done.test ? () => setDone(null) : onClose} style={{ ...button(false), marginTop: space.sm, width: '100%' }}>
             {done.test ? 'Back to the amendment' : 'Done'}
