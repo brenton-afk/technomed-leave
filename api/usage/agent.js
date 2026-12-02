@@ -954,7 +954,12 @@ async function handleAmend(req, res, session) {
   const rescanning = preview ? Boolean(req.body?.rescan) : Boolean(newPages)
   if (rescanning && !changes.length) {
     const had = new Set((record.emailsSent || []).filter(e => e && e.ok && !e.test && !e.testOnly).map(e => e.key))
-    changes = [...groupByDistributor(amended.items).keys()].filter(k => had.has(k) && DISTRIBUTORS[k])
+    // Only the distributors the last real correction went to, when there was
+    // one (Brent, 2 Dec 2026: a Mariner quantity is Device's, not E4's) —
+    // else everyone who had the usage.
+    const lastFix = [...(record.amendments || [])].reverse().find(a => (a.results || []).some(r => r.ok && !r.test))
+    const lastKeys = new Set((lastFix?.results || []).filter(r => r.ok && !r.test).map(r => r.key))
+    changes = [...groupByDistributor(amended.items).keys()].filter(k => had.has(k) && DISTRIBUTORS[k] && (!lastKeys.size || lastKeys.has(k)))
       .map(k => ({ key: k, name: DISTRIBUTORS[k].name, lines: ['No change to the items — a new scan of the form'], formOnly: true }))
   }
   // A line added or changed here that a distributor could not resupply from —

@@ -81,3 +81,16 @@ describe('a rescan with no item changed (Mat, 2 Dec 2026)', () => {
     expect(r.status).toBe(400)
   })
 })
+
+describe('a rescan after a correction goes where the correction went (Brent, 2 Dec 2026)', () => {
+  it('sends the form to Device only, not E4, when the last correction was Device\'s', async () => {
+    records.set(CASE.id, {
+      ...CASE,
+      emailsSent: [{ key: 'device_boost', ok: true }, { key: 'e4', ok: true }],
+      items: [...CASE.items, { id: 'i2', referenceCode: 'BMD-1', productName: 'BMD PLIF cage', distributorKey: 'e4', quantity: 2 }],
+      amendments: [{ at: '2026-12-02T01:00:00Z', results: [{ key: 'device_boost', ok: true }] }]
+    })
+    const preview = await call('amend', { usageId: CASE.id, items: records.get(CASE.id).items, preview: true, rescan: true })
+    expect(preview.data.changes.map(c => c.key)).toEqual(['device_boost'])
+  })
+})

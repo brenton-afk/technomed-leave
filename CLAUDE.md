@@ -1405,9 +1405,11 @@ and the corrected form are attached." The amendment records `rescanned`. No
 rescan → the correction goes as before, sheet only. **A rescan alone is a correction** (Mat, same
 day: "won't let me save once I have scanned" — no item had changed, so Check
 changes said "Nothing has changed" and Send never appeared): with pages (the
-preview sends `rescan: true`) and no item changes, every distributor who had
-the usage and still has items on it gets "No change to the items — a new scan
-of the form" (`formOnly`). Changing the pages clears the preview.
+preview sends `rescan: true`) and no item changes, the distributors the **last
+real correction went to** get "No change to the items — a new scan of the
+form" (`formOnly`) — Brent, same day: a Mariner quantity is Device's, so E4 is
+not told; with no earlier correction, everyone who had the usage and still has
+items on it. Changing the pages clears the preview.
 `api/amendRescan.test.js`.
 
 ### Neurophys, a draggable Edit booking, and kit moves for a case (Toni, 4 Nov 2026)
