@@ -76,6 +76,7 @@ import { isRhh, etbsFrom } from '../../src/clinicalPlan/etbs.js'
 import { brainlabLabel, kitWithVarioguide } from '../../src/clinicalPlan/brainlabBilling.js'
 const BRAINLAB_LINE = { airo: 'AIRO', nav: 'Navigation', none: 'Not billed' }
 import { kitWithAutoOutrigger } from '../../src/clinicalPlan/outrigger.js'
+import { kitWithAutoCage } from '../../src/clinicalPlan/autoCage.js'
 import { kitWithDaySupplies } from '../../src/clinicalPlan/kitSupply.js'
 import { cleanListPlace, withListPlace, bySession, moveWithinList, parseListPlace } from '../../src/clinicalPlan/listPlace.js'
 import { weekOf, cleanLeader, turnOf } from '../../src/clinicalPlan/teamLeader.js'
@@ -673,6 +674,8 @@ async function handleSave(req, res) {
       let kit = String(now.kit || '')
       // The Mariner Outrigger on standby (DNO) for an extension, revision or
       // connecting case (Brent, 19 Nov 2026; outrigger.js).
+      // A PLIF or TLIF always has its cage (Brent, 2 Dec 2026; autoCage.js).
+      kit = kitWithAutoCage({ procedure: now.procedure, kit, notes: editNotes, surgeon: now.surgeon, hospital: now.hospital || current.location })
       kit = kitWithAutoOutrigger({ procedure: now.procedure, kit, notes: editNotes })
       // Calvary's Varioguide on a needle biopsy (Brent, 22 Nov 2026).
       kit = kitWithVarioguide({ hospital: now.hospital || current.location, procedure: now.procedure, kit, notes: editNotes })
@@ -928,6 +931,8 @@ async function writeBooking({ fields: given = {}, date, notes, rep, colorId, att
     // The Mariner Outrigger on standby (DNO) for an extension, revision or
     // connecting case (Brent, 19 Nov 2026) — its supply is set below with the
     // rest: Consignment at Calvary, Calvary Loan (a transfer) at RHH.
+    // A PLIF or TLIF always has its cage (Brent, 2 Dec 2026; autoCage.js).
+    kit = kitWithAutoCage({ procedure: fields.procedure, kit, notes, surgeon: fields.surgeon, hospital: fields.hospital })
     kit = kitWithAutoOutrigger({ procedure: fields.procedure, kit, notes })
     // Calvary's Varioguide on a needle biopsy (Brent, 22 Nov 2026).
     kit = kitWithVarioguide({ hospital: fields.hospital, procedure: fields.procedure, kit, notes })

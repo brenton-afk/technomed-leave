@@ -1865,6 +1865,21 @@ systems offered or pre-ticked), `assumedKit` (no kit assumed from an email or
 the surgeon's usual), and `inSituReason` (no In situ? tag). A person can still
 add a system by hand through All systems.
 
+### A PLIF or TLIF always has its cage (Brent, 2 Dec 2026)
+
+"It must add the cage if a PLIF or TLIF is booked" — an email said only
+"Diplomat" for a Gupta PLIF extension and the booking had screws and no cage.
+`kitWithAutoCage` / `needsCage` / `cageFor` in `src/clinicalPlan/autoCage.js`
+(pure, `autoCage.test.js`): a PLIF / TLIF / P/TLIF (or the words written out)
+whose kit names no cage (Global / BMD / Forza / MOBIS / Catenary, or cage,
+interbody, Tritanium, PEEK …) gets the surgeon's cage from `SURGEON_SYSTEMS`
+(Gupta Global BMD PLIF, JPW Forza XP), else Global BMD PLIF. Applied in
+`writeBooking` (Add booking, Inbox Accept, a pasted message) and in
+`handleSave` whenever hospital, operation or kit change, before the Outrigger;
+the supply is then set by the day. "No cage" / "cages not required" in the
+notes leaves it off; never on a cranial case. Bookings already on the calendar
+get it on their next edit.
+
 ### Two-stage cases, and Forza at RHH (Brent, 27 Nov 2026)
 
 "This is a two stage procedure. Stage 1 is a Life Healthcare L5/S1 ALIF which
