@@ -107,7 +107,10 @@ export const KIT_CORRECTIONS = [
   // movement emails but still allow us to check and edit them before they
   // send"). Once: the switch in ⚙ still turns them off again. Every email is
   // still shown, editable, and sent only on the person's Send.
-  { id: 'kit-emails-on-2026-11-30', seed: 'emails-on' }
+  { id: 'kit-emails-on-2026-11-30', seed: 'emails-on' },
+  // Calvary's two CYLOX sets as one tray each, from CSSD's check sheets (Brent,
+  // 2 Dec 2026: "two kits, both with one tray each") — _kitSeedCyloxClv.js.
+  { id: 'cylox-clv-shelf-2026-12-02', seed: 'cylox-clv' }
 ]
 
 /** Applies corrections not yet applied. Returns null when nothing changed. */
@@ -274,6 +277,11 @@ async function runSeed(name) {
   if (name === 'reform-loan') {
     const { runReformLoan } = await import('./_kitSeedReformLoan.js')
     await runReformLoan()
+    return
+  }
+  if (name === 'cylox-clv') {
+    const { runCyloxClv } = await import('./_kitSeedCyloxClv.js')
+    await runCyloxClv()
     return
   }
   if (name === 'dakota-clv') {

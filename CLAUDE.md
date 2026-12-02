@@ -2584,6 +2584,19 @@ are what a tray should hold, not the day's count. Old trays go to
 `/Tray Lists/Tray Photos/Dakota Calvary/` — not `Dakota/`, which the RHH set
 shares. The stocktake also showed the E4-1169 cage impactor missing (count 0),
 left off.
+**Calvary's CYLOX: two sets, one tray each** (Brent, 2 Dec 2026: "CYLOX
+instruments and Trials 1 and CYLOX instruments and trials 2 … both with one tray
+each and the tray list and photo of the tray"). The agreement fill had split set
+1 into five trays (set 2's landed there too). `cylox-clv-shelf-2026-12-02` runs
+`runCyloxClv` (`api/_kitSeedCyloxClv.js`, pure `plannedCyloxSets` /
+`plannedCyloxList`): sets named CYLOX 1 and CYLOX 2 (a missing one added, a
+spare empty one taken off), each with one tray, "CYLOX Instruments and Trials
+n", from Calvary CSSD's check sheets of 15 Oct 2026 (caddy in, tray tag out;
+set 2 has the self-retaining shaft 22-40-0305 in place of a second CZ0007),
+and CSSD's tray photo (`_kitSeedCyloxClvPhoto.js`) filed under
+`/Tray Lists/Tray Photos/CYLOX Calvary/`. Old trays go to
+`kits:list:deleted:{kit}`; trays moved on their own are cleared.
+`api/kitSeedCylox.test.js`.
 **The Outrigger sits after the Calvary Mariner set** (Brent, same day: "should
 be underneath the Calvary instrument kit; not listed first") — `groupSystems`
 ranks an `INSIDE` set half a place later.
