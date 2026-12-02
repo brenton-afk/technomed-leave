@@ -63,3 +63,21 @@ describe('a rescan in Amend', () => {
     expect(sends).toHaveLength(1)
   })
 })
+
+describe('a rescan with no item changed (Mat, 2 Dec 2026)', () => {
+  it('previews and sends the new form to whoever had the usage', async () => {
+    records.set(CASE.id, CASE)
+    sends.length = 0
+    const preview = await call('amend', { usageId: CASE.id, items: CASE.items, preview: true, rescan: true })
+    expect(preview.data.changes).toEqual([expect.objectContaining({ key: 'device_boost', formOnly: true })])
+    const r = await call('amend', { usageId: CASE.id, items: CASE.items, pages: [{ mediaType: 'image/jpeg', data: 'A'.repeat(40) }] })
+    expect(r.status).toBe(200)
+    expect(r.data.scanAttached).toBe(true)
+    expect(sends).toHaveLength(1)
+  })
+  it('without a rescan, nothing changed is still nothing to send', async () => {
+    records.set(CASE.id, CASE)
+    const r = await call('amend', { usageId: CASE.id, items: CASE.items })
+    expect(r.status).toBe(400)
+  })
+})

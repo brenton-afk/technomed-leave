@@ -32,7 +32,7 @@ export default function AmendUsage({ usageId, user, onClose, onDone }) {
     try {
       const added = []
       for (const file of Array.from(list || [])) added.push(await fileToPage(file))
-      setPages(p => [...p, ...added])
+      setPages(p => [...p, ...added]); setChanges(null)
     } catch (err) { setError(err.message) }
   }
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${user?.token || ''}` }
@@ -85,7 +85,7 @@ export default function AmendUsage({ usageId, user, onClose, onDone }) {
     }
   }
 
-  const check = async () => { const d = await post({ preview: true }); if (d) setChanges(d.changes || []) }
+  const check = async () => { const d = await post({ preview: true, ...(pages.length ? { rescan: true } : {}) }); if (d) setChanges(d.changes || []) }
   const send = async testOnly => {
     let scan = {}
     if (pages.length) {
@@ -203,7 +203,7 @@ export default function AmendUsage({ usageId, user, onClose, onDone }) {
             ) : (
               <ScanPages pages={pages} busy={busy} readyNote="goes with the correction"
                 onScan={() => setCamera(true)} onUpload={() => uploadRef.current?.click()}
-                onRemove={id => setPages(p => p.filter(x => x.id !== id))}
+                onRemove={id => { setChanges(null); setPages(p => p.filter(x => x.id !== id)) }}
                 onMove={(id, by) => setPages(p => reorder(p, id, by))} />
             )}
           </div>
@@ -281,7 +281,7 @@ export default function AmendUsage({ usageId, user, onClose, onDone }) {
       {camera && (
         <CameraSheet
           pageCount={pages.length}
-          onCapture={page => setPages(p => [...p, pageFromPreview(page, p.length + 1)])}
+          onCapture={page => { setChanges(null); setPages(p => [...p, pageFromPreview(page, p.length + 1)]) }}
           onDone={() => setCamera(false)}
           onRead={() => setCamera(false)}
           onCancel={() => setCamera(false)}

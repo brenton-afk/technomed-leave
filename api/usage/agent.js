@@ -946,14 +946,24 @@ async function handleAmend(req, res, session) {
   // procedure, and the correction would arrive under a different subject from
   // the usage it corrects, in a different folder.
   if (record.folderName) amended.folderName = record.folderName
-  const changes = changesByDistributor(record.items || [], amended.items)
+  let changes = changesByDistributor(record.items || [], amended.items)
+  // A rescan with no item changed (Mat, 2 Dec 2026: "allows for rescanning
+  // of chargeable form however won't let me save once I have scanned") is
+  // still a correction: the new form goes to every distributor who had the
+  // usage and still has items on it.
+  const rescanning = preview ? Boolean(req.body?.rescan) : Boolean(newPages)
+  if (rescanning && !changes.length) {
+    const had = new Set((record.emailsSent || []).filter(e => e && e.ok && !e.test && !e.testOnly).map(e => e.key))
+    changes = [...groupByDistributor(amended.items).keys()].filter(k => had.has(k) && DISTRIBUTORS[k])
+      .map(k => ({ key: k, name: DISTRIBUTORS[k].name, lines: ['No change to the items — a new scan of the form'], formOnly: true }))
+  }
   // A line added or changed here that a distributor could not resupply from —
   // no code, or a rod or screw with no size (Brent, 9 Nov 2026: a case's
   // rods went as "Diplomat curved rods · 105"). Said on the preview, and a
   // send is held until the rep fixes it or says to send anyway.
   const gaps = amendGaps(record.items || [], amended.items)
   if (preview) return res.status(200).json({ changes, gaps })
-  if (!changes.length) throw badRequest('Nothing has changed for any distributor')
+  if (!changes.length) throw badRequest(rescanning ? 'Nobody has had this usage yet — send it from the case first' : 'Nothing has changed for any distributor')
   if (gaps.length && !confirmGaps) {
     return res.status(409).json({ error: 'Some lines are missing a product code or size', code: 'gaps', gaps, changes })
   }

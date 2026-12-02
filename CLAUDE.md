@@ -1402,7 +1402,13 @@ keeps the old version in its history; Send now and Past scans then open the
 corrected one) and attached to every correction as
 `{case}_Usage_Scan_corrected.pdf`; the email says "The corrected usage sheet
 and the corrected form are attached." The amendment records `rescanned`. No
-rescan → the correction goes as before, sheet only.
+rescan → the correction goes as before, sheet only. **A rescan alone is a correction** (Mat, same
+day: "won't let me save once I have scanned" — no item had changed, so Check
+changes said "Nothing has changed" and Send never appeared): with pages (the
+preview sends `rescan: true`) and no item changes, every distributor who had
+the usage and still has items on it gets "No change to the items — a new scan
+of the form" (`formOnly`). Changing the pages clears the preview.
+`api/amendRescan.test.js`.
 
 ### Neurophys, a draggable Edit booking, and kit moves for a case (Toni, 4 Nov 2026)
 
