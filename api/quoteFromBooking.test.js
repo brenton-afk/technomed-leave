@@ -59,3 +59,20 @@ describe('which word the booking is under', () => {
     expect(surnameCandidates('', 'Uninsured quote request - Testa')).toEqual(['testa'])
   })
 })
+
+describe('a booking Google search has not caught up with', () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs() })
+  it('reads the day the request names', async () => {
+    const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
+    vi.stubEnv('GOOGLE_SERVICE_ACCOUNT_JSON', JSON.stringify({ client_email: 'sa@test.iam', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) }))
+    vi.stubEnv('GOOGLE_CALENDAR_ID', 'bookings@example.com')
+    vi.stubGlobal('fetch', vi.fn(async url => {
+      if (String(url).includes('oauth2.googleapis.com')) return { ok: true, json: async () => ({ access_token: 't', expires_in: 3599 }) }
+      return { ok: true, json: async () => ({ items: String(url).includes('q=') ? [] : [booking('2026-12-15')] }) }
+    }))
+    vi.resetModules()
+    const cal = await import('./_googleCalendar.js')
+    expect(await cal.findUpcomingBooking({ patientSurname: 'Testa', from: '2026-12-03' })).toBeNull()
+    expect(await cal.findUpcomingBooking({ patientSurname: 'Testa', from: '2026-12-03', day: '2026-12-15' })).toMatchObject({ date: '2026-12-15', surgeon: 'Dubey' })
+  })
+})

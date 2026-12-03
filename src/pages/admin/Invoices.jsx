@@ -265,6 +265,7 @@ function QuoteRequests({ data, onClose, onRetry }) {
           {r.auto?.status === 'drafted' && (r.auto.flags || []).map((f, i) => (
             <div key={i} style={{ fontSize: 12, color: '#b54708' }}>Check: {[f.code, f.description].filter(Boolean).join(' ')}{f.price != null ? ` at $${Number(f.price).toFixed(2)}` : ''} — {f.reason}</div>
           ))}
+          {r.auto?.status === 'held' && r.auto.at && <div style={row} data-quote-checked>Checked {new Date(r.auto.at).toLocaleString('en-AU', { timeZone: 'Australia/Hobart', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}{r.auto.booking ? (r.auto.booking === 'none' ? ' · no booking found on the calendar' : ' · read with the booking') : ''}</div>}
           {r.auto?.status === 'held' && onRetry && <button style={{ ...btn(false), marginTop: 4, padding: '4px 10px' }} onClick={() => onRetry(r.id)}>Try again</button>}
         </div>
       ))}

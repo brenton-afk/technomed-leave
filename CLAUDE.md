@@ -3049,7 +3049,10 @@ admin-only; no new function).
   **Try again**. `api/quoteFromBooking.test.js` The booking is looked up under every
   word of the patient's name, surname first either way round ("Surname, First"), then
   the subject's (`surnameCandidates`); **Try again** waits for a pass already
-  running and reads that request first (`quote-auto` with `first`).
+  running and reads that request first (`quote-auto` with `first`). Google's search can miss a booking
+  made minutes before, so the reader also gives `surgeryDate` and that day is read
+  whole (`findUpcomingBooking({ day })`); a held request shows when it was checked
+  and whether a booking was found (`data-quote-checked`).
 - **Quote prices come from Toni's price list** (Brent, 5 Nov 2026, "option 2"):
   the template decides the lines, `api/_priceList.js` the prices — the newest
   `…Distributor_Price_Lists….xlsx` in Dropbox `/Admin/Accounts`

@@ -609,24 +609,30 @@ export async function findBookingFacts({ date, patientSurname }) {
  * already had the case). Searched from `from` for `days`; cancelled bookings
  * are left out; two or more different days and nothing is guessed (null).
  */
-export async function findUpcomingBooking({ patientSurname, from, days = 150 }) {
+export async function findUpcomingBooking({ patientSurname, from, days = 150, day = '' }) {
   const surname = String(patientSurname || '').trim().toLowerCase()
   if (surname.length < 2 || !/^\d{4}-\d{2}-\d{2}$/.test(String(from || ''))) return null
   const calendarId = getCalendarId()
   if (!calendarId) return null
   const token = await getGoogleToken(CALENDAR_SCOPE_READONLY)
-  const end = new Date(`${from}T00:00:00Z`); end.setUTCDate(end.getUTCDate() + days)
-  const params = new URLSearchParams({
-    q: surname, timeMin: `${from}T00:00:00+11:00`, timeMax: end.toISOString(),
-    singleEvents: 'true', orderBy: 'startTime', maxResults: '50'
-  })
-  const listed = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events?${params}`,
-    { headers: { Authorization: `Bearer ${token}` } })
-  if (!listed.ok) return null
   const dayOf = e => String(e.start?.dateTime || e.start?.date || '').slice(0, 10)
-  const live = ((await listed.json()).items || [])
-    .filter(e => String(e.summary || '').toLowerCase().includes(surname))
-    .filter(e => !isCancelled(String(e.summary || ''), String(e.description || '')))
+  const ask = async params => {
+    const listed = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events?${new URLSearchParams({ singleEvents: 'true', orderBy: 'startTime', maxResults: '100', ...params })}`,
+      { headers: { Authorization: `Bearer ${token}` } })
+    if (!listed.ok) return []
+    return ((await listed.json()).items || [])
+      .filter(e => String(e.summary || '').toLowerCase().includes(surname))
+      .filter(e => !isCancelled(String(e.summary || ''), String(e.description || '')))
+  }
+  const end = new Date(`${from}T00:00:00Z`); end.setUTCDate(end.getUTCDate() + days)
+  let live = await ask({ q: surname, timeMin: `${from}T00:00:00+11:00`, timeMax: end.toISOString() })
+  // Google's search can miss a booking made minutes ago (Brent, 3 Dec 2026:
+  // booked at 5:21pm, the quote request still held at 6pm). With the day the
+  // request names, that day is read whole instead.
+  if (!live.length && /^\d{4}-\d{2}-\d{2}$/.test(String(day || '')) && day >= from) {
+    const next = new Date(`${day}T00:00:00Z`); next.setUTCDate(next.getUTCDate() + 1)
+    live = await ask({ timeMin: `${day}T00:00:00+11:00`, timeMax: `${next.toISOString().slice(0, 10)}T00:00:00+11:00` })
+  }
   if (!live.length || new Set(live.map(dayOf)).size > 1) return null
   const facts = bookingFacts(live[0])
   return facts ? { ...facts, date: dayOf(live[0]) } : null

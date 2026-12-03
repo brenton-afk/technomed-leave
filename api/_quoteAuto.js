@@ -112,8 +112,9 @@ Below is a quote request from a neurosurgery practice (CNS), then TechnoMed's qu
 Choose the ONE template that best fits the operation, surgeon and number of levels. Copy its lines exactly (code and description unchanged).
 You may change a quantity only where the levels differ from the template (e.g. two-level fixation needs more screws than one-level), and you may drop a line the operation clearly does not need. Never add a line that is not in the chosen template.
 Reply with JSON only:
-{"templateId":"", "surgeon":"", "patient":"", "procedure":"", "levels":"", "system":"", "lines":[{"code":"","description":"","quantity":0}], "why":"", "hold":""}
+{"templateId":"", "surgeon":"", "patient":"", "surgeryDate":"", "procedure":"", "levels":"", "system":"", "lines":[{"code":"","description":"","quantity":0}], "why":"", "hold":""}
 - patient: the patient's name exactly as written in the request ("" if none).
+- surgeryDate: the day of the operation as YYYY-MM-DD if the request names it, else "".
 - surgeon: as written in the request; if it does not say, the surgeon the chosen template is for (its title or summary names them, e.g. "Thani Diplomat" → Thani); "" only if neither says.
 - If a BOOKING ON TECHNOMED'S CALENDAR is given, it is this patient's case: take the surgeon, procedure, levels and system from it wherever the request does not say. Do not hold for anything the booking answers.
 - hold: a short reason if no template fits well enough to quote safely; otherwise "".`
@@ -251,7 +252,7 @@ export function surnameCandidates(patient = '', subject = '') {
 
 async function bookingFor(p, r) {
   for (const surname of surnameCandidates(p.patient, r.subject)) {
-    const b = await findUpcomingBooking({ patientSurname: surname, from: todayStr() }).catch(() => null)
+    const b = await findUpcomingBooking({ patientSurname: surname, from: todayStr(), day: p.surgeryDate }).catch(() => null)
     if (b) return b
   }
   return null
@@ -309,7 +310,7 @@ export async function autoQuotes({ max = 2, by = 'automatic', first = '' } = {})
           const before = alreadyQuoted(p.patient, existing)
           if (before) { await save(r.id, { status: 'already', reason: `Already quoted in Xero: ${before.number}`, quoteNumber: before.number }); continue }
           const checked = checkPlan(p, templates, { prices: list?.rows || null })
-          if (!checked.ok) { held.push({ request: r.id, reason: checked.reason }); await save(r.id, { status: 'held', reason: checked.reason, why: p.why || '' }); continue }
+          if (!checked.ok) { held.push({ request: r.id, reason: checked.reason }); await save(r.id, { status: 'held', reason: checked.reason, why: p.why || '', booking: booking ? booking.date : 'none' }); continue }
           const today = todayStr()
           const made = await createDraftQuote({
             contactId: contact.id, title: checked.template.title || 'Self-funding quote',
