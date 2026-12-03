@@ -1834,6 +1834,14 @@ Clear. It writes one notes line — "In situ: Diplomat" or "Nothing in situ"
 booking. "In situ: X" makes the card's pill "X in situ" whatever X is;
 "Nothing in situ" stops `inSituReason` giving the In situ? tag.
 `clinicalPlan/inSituSet.test.js`.
+**A removal answers it from its own kit** (Brent, 4 Dec 2026: "How can the
+portal ask what's in situ, when the case is booked as removal of Mariner and the
+system is booked as Mariner"): `removalInSitu` — an operation that is only a
+removal (nothing new: no extension, revision, fusion, cage …) whose kit names a
+system gives "Mariner in situ" and no In situ? tag; our own kits, the Outrigger
+and the screw removal set never count. `inSituFor({ title, operation, notes,
+kit })` is the one answer (hand-set line, then written note, then the removal's
+kit), used by `buildWeekPlan`, `_usageReminders.js` and Edit booking's row.
 **…and only there** (Brent, 23 Nov 2026: "This extra info re: list doesn't
 need to appear here. It is fine to just be in the list tab"): the case card
 no longer prints what is ahead ("Pt …, then a laminectomy …") under the kit —

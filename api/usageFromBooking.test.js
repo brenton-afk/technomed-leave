@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { normaliseCase, fillFromBooking } from './_usageCase.js'
 
 // Brent, 2 Dec 2026: a usage filed as "…_UnknownSurgeon_Procedure_RHH" when
@@ -8,6 +8,10 @@ const blank = () => normaliseCase({
   patientSurname: 'Testa', surgeonName: '', hospital: 'Royal Hobart', procedure: '',
   items: [{ productName: 'Diplomat screw', referenceCode: 'AB1', quantity: 1 }]
 }, { repName: 'Mat', repEmail: 'mat@example.com', scanDate: '2026-12-02' })
+
+// The scan date only counts within a day of now, so the clock is pinned to it.
+beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-02T01:00:00Z')) })
+afterAll(() => { vi.useRealTimers() })
 
 describe('a usage takes what the form left out from its booking', () => {
   it('files under the booked surgeon and procedure', () => {

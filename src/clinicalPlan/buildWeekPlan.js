@@ -1,4 +1,4 @@
-import { inSituReason, inSituNoted, inSituNote } from './priorImplants.js'
+import { inSituFor } from './priorImplants.js'
 // ─── Derivation: calendar events → WeekPlan ───────────────────────────────────
 // Pure. No fetching, no React, no dates from the ambient clock except the
 // `generatedAt` that is passed in. This is what makes the same plan reusable by
@@ -633,13 +633,14 @@ export function buildWeekPlan(rawEvents, window, opts = {}) {
         // used to show a tidy case while the calendar held the reason it moved.
         notes: (read.notes || []).map(text => ({ text, kind: 'booking' })),
         // An extension, a connection to an existing construct, a revision: the
-        // team leader finds what is in situ (inSituReason in priorImplants.js).
-        // Not when the booking already says what is in there (inSituNoted).
-        inSitu: (!inSituNoted([read.operation, ...(read.notes || [])])
-          && inSituReason([event.rawTitle, read.operation, ...(read.notes || [])].join(' \n '))) || undefined,
-        // What the booking says is in there, as a flag on the card for the
-        // clinical team ("Diplomat in situ", Brent 18 Nov 2026).
-        inSituNote: inSituNote([read.operation, ...(read.notes || [])]) || undefined,
+        // team leader finds what is in situ. Not when the booking already says
+        // what is in there — written, set by hand, or a removal's own kit
+        // (inSituFor in priorImplants.js). The note is the card's flag
+        // ("Diplomat in situ", Brent 18 Nov 2026).
+        ...(() => {
+          const s = inSituFor({ title: event.rawTitle, operation: read.operation, notes: read.notes, kit: read.kit })
+          return { inSitu: s.inSitu || undefined, inSituNote: s.note || undefined }
+        })(),
         dayDate,
         _event: event
       })

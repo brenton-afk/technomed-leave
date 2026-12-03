@@ -1217,7 +1217,7 @@ export default function EditBooking({
 
                 {/* What is in situ, set by hand (Brent, 3 Dec 2026). */}
                 <InSituPicker words={`${loaded?.summary || ''}\n${fields.procedure || ''}`}
-                  notes={notes} onChange={setNotes} />
+                  notes={notes} kit={fields.kit || ''} onChange={setNotes} />
 
                 {/* ── Loan sets asked for ──
                     "Once the request for a loan set is sent to the

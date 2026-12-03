@@ -30,3 +30,31 @@ describe('in situ set by hand in Edit booking', () => {
     expect(inSituNoted(['L4-5 revision', 'Nothing in situ'])).toBe(true)
   })
 })
+
+import { removalInSitu, inSituFor } from './priorImplants.js'
+
+describe('a removal says what is in situ from its own kit', () => {
+  it('removal of a Mariner construct with Mariner booked', () => {
+    expect(removalInSitu('T12-L4 pedical screw & rod removal', 'Mariner (Consignment)')).toBe('Mariner in situ')
+    const s = inSituFor({ title: 'Testa T12-L4 pedical screw & rod removal - Atallah',
+      operation: 'T12-L4 pedical screw & rod removal', notes: [], kit: 'Mariner (Consignment)' })
+    expect(s).toEqual({ inSitu: null, note: 'Mariner in situ' })
+  })
+
+  it('not when something new goes in', () => {
+    expect(removalInSitu('Removal of hardware and L4-5 fusion', 'Diplomat')).toBe(null)
+    expect(removalInSitu('L2-3 extension of fixation', 'Mariner')).toBe(null)
+    const s = inSituFor({ operation: 'L2-3 extension of fixation', kit: 'Mariner' })
+    expect(s.inSitu).toBe('extension')
+  })
+
+  it('our own kits and the Outrigger never say what is in there', () => {
+    expect(removalInSitu('Removal of screws', 'TM Screw Removal')).toBe(null)
+    expect(inSituFor({ operation: 'Removal of screws', kit: 'TM Screw Removal' }).inSitu).toBe('removal')
+  })
+
+  it('a hand-set answer wins over the kit', () => {
+    expect(inSituFor({ operation: 'Rod removal', notes: ['In situ: Medtronic'], kit: 'Mariner' }).note).toBe('Medtronic in situ')
+    expect(inSituFor({ operation: 'Rod removal', notes: ['Nothing in situ'], kit: 'Mariner' })).toEqual({ inSitu: null, note: null })
+  })
+})

@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { colour, text, space, radius } from '../../design/tokens.js'
-import { inSituReason, inSituSet, inSituNote, notesWithInSitu } from '../../clinicalPlan/priorImplants.js'
+import { inSituSet, inSituFor, notesWithInSitu } from '../../clinicalPlan/priorImplants.js'
 
 // ─── What is in situ, set by hand (Brent, 3 Dec 2026: "Need to be able to
 // adjust Insitu in the booking somewhere") ───────────────────────────────────
@@ -19,10 +19,12 @@ const pill = on => ({
   border: `1px solid ${on ? colour.accent : colour.line}`
 })
 
-export default function InSituPicker({ words = '', notes = '', onChange }) {
+export default function InSituPicker({ words = '', notes = '', kit = '', onChange }) {
   const set = inSituSet(notes)
-  const reason = inSituReason(`${words}\n${notes}`)
-  const fromWords = !set.what && !set.nothing ? inSituNote([words, ...String(notes || '').split('\n')]) : null
+  // The same answer the card gives, a removal's own kit included.
+  const found = inSituFor({ operation: words, notes: String(notes || '').split('\n'), kit })
+  const reason = found.inSitu
+  const fromWords = !set.what && !set.nothing ? found.note : null
   const [open, setOpen] = useState(false)
   const [typed, setTyped] = useState('')
 

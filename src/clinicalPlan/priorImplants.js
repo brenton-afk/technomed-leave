@@ -158,6 +158,44 @@ export function inSituNote(lines) {
   return null
 }
 
+// ── A removal says what is in there (Brent, 4 Dec 2026: "How can the portal
+// ask what's in situ, when the case is booked as removal of Mariner and the
+// system is booked as Mariner") ──
+// A case that is only a removal takes out what is in situ, and the kit booked
+// for it is that system's set. So the kit answers the question: "Mariner in
+// situ", no In situ? tag. Not when anything new goes in (extension, revision,
+// fusion …) — then the kit is what we are bringing. Our own kits, navigation
+// and the Outrigger / screw removal set never count.
+const REMOVAL_WORDS = /\bremovals?\b|\bremov(?:e|ing)\b|\bexplant(?:ation)?\b|\bR\s*\/\s*O\b|\bROMW\b|\bretrieval\b|\bextraction\b/i
+const SOMETHING_NEW = /\bextend\w*|\bextension\b|\brevis\w*|\bredo\b|\bfus(?:e|ion|ed)\b|\b[PTAXOL]{1,2}LIF\b|\bACDF\b|\bPSF\b|\bre-?instrument\w*|\breplace\w*|\bexchange\b|\binsert\w*|\bconnect\w*|\bcage\b|\bcorpectomy\b|\barthroplasty\b/i
+const NOT_IN_THERE = /outrigger|screw\s+removal/i
+
+/** "Mariner in situ" when the booking is only a removal and its kit names the system; else null. Pure. */
+export function removalInSitu(operation, kit) {
+  const op = String(operation || '')
+  if (!REMOVAL_WORDS.test(op) || SOMETHING_NEW.test(op)) return null
+  const names = [...new Set(findSystems(`${op}\n${kit || ''}`)
+    .map(x => x.name).filter(n => !OUR_KIT.test(n) && !NOT_IN_THERE.test(n)))]
+  return names.length ? `${names.join(' + ')} in situ` : null
+}
+
+/**
+ * The in-situ facts for a booking, as the card shows them: `inSitu` (why
+ * someone must find out, or null) and `note` ("Diplomat in situ", or null).
+ * Hand-set lines win, then what the notes say, then a removal's own kit.
+ */
+export function inSituFor({ title = '', operation = '', notes = [], kit = '' } = {}) {
+  const lines = [operation, ...(notes || [])]
+  const set = inSituSet(lines)
+  const written = inSituNote(lines)
+  const note = written || (set.nothing ? null : removalInSitu(`${title}\n${operation}`.trim(), kit))
+  const known = inSituNoted(lines) || Boolean(note)
+  return {
+    inSitu: known ? null : inSituReason([title, operation, ...(notes || [])].join(' \n ')),
+    note
+  }
+}
+
 /** Whether this booking needs the history looked up at all. */
 export function needsPriorImplants(text) {
   return ASKS_ABOUT_EXISTING.test(String(text || ''))
