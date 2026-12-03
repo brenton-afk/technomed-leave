@@ -1825,6 +1825,15 @@ line `inSituNoted` accepts and returns the systems it names, else the makers
 — "Diplomat in situ", "Medtronic in situ" — as `inSituNote` on the case (in
 `planSignature`), drawn as the in-situ pill on the phone card's footer
 (`data-in-situ-note`) and on the week card's list line.
+**Set by hand in Edit booking** (Brent, 3 Dec 2026: "Need to be able to
+adjust Insitu in the booking somewhere"): an **In situ** row
+(`cases/InSituPicker.jsx`, `data-in-situ-edit`) shows what the card says and
+**Change** opens system / maker buttons, a typed box, **Nothing in situ** and
+Clear. It writes one notes line — "In situ: Diplomat" or "Nothing in situ"
+(`notesWithInSitu` / `inSituSet` in `priorImplants.js`), saved with the
+booking. "In situ: X" makes the card's pill "X in situ" whatever X is;
+"Nothing in situ" stops `inSituReason` giving the In situ? tag.
+`clinicalPlan/inSituSet.test.js`.
 **…and only there** (Brent, 23 Nov 2026: "This extra info re: list doesn't
 need to appear here. It is fine to just be in the list tab"): the case card
 no longer prints what is ahead ("Pt …, then a laminectomy …") under the kit —

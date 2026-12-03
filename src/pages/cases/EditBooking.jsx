@@ -3,6 +3,7 @@ import LoanTrail from './LoanTrail.jsx'
 import KitAfterCase from './KitAfterCase.jsx'
 import KitPicker from './KitPicker.jsx'
 import OutriggerOptOut from './OutriggerOptOut.jsx'
+import InSituPicker from './InSituPicker.jsx'
 import { notesWithOutriggerOptOut, kitWithoutOutrigger } from '../../clinicalPlan/outrigger.js'
 import { Overlay } from '../../design/Shell.jsx'
 import { useIsDesktop } from '../../design/viewport.js'
@@ -1213,6 +1214,10 @@ export default function EditBooking({
                       }}>{navOff ? 'Not used ✓' : 'Not used'}</button>
                   </div>
                 )}
+
+                {/* What is in situ, set by hand (Brent, 3 Dec 2026). */}
+                <InSituPicker words={`${loaded?.summary || ''}\n${fields.procedure || ''}`}
+                  notes={notes} onChange={setNotes} />
 
                 {/* ── Loan sets asked for ──
                     "Once the request for a loan set is sent to the

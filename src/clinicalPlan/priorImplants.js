@@ -69,6 +69,8 @@ export function inSituReason(text) {
   // Spine hardware only: a redo craniotomy is not a construct to look up
   // (Brent, 27 Nov 2026).
   if (isCranialCase(t)) return null
+  // Someone has said there is nothing in there (Edit booking, 3 Dec 2026).
+  if (NOTHING_IN_SITU.test(t)) return null
   return IN_SITU.find(([, re]) => re.test(t))?.[0] || null
 }
 
@@ -85,8 +87,45 @@ const ALREADY_IN = /\bin\s*-?\s*situ\b|\binsitu\b|\bexisting\b|\balready\s+in\b|
 const MAKERS = /\b(?:medtronic|synthes|depuy|zimmer|biomet|tritanium|solera|cd\s*horizon|xia|everest|expedium|viper|mesa|k2m|seaspine|alphatec|spineart|aesculap|ulrich|baui|medacta|ldr|mobi-?c|prestige|sintea|kls|signus|globus|nuvasive|stryker|orthofix|device)\b/i
 const OUR_KIT = /^(?:TM\b|Brainlab|AIRO|Curve)/i
 
+// ── Set by hand in Edit booking (Brent, 3 Dec 2026: "Need to be able to
+// adjust Insitu in the booking somewhere") ──
+// Two lines of the notes, one at a time: "In situ: Diplomat" (whatever is
+// typed after the colon is the card's flag, "Diplomat in situ") or "Nothing
+// in situ", which takes the In situ? tag off a case the words made look like
+// a revision or extension.
+const IN_SITU_SET = /^\s*in\s*-?\s*situ\s*:\s*(.*?)\s*$/i
+const NOTHING_IN_SITU = /\bnothing\s+(?:is\s+)?in\s*-?\s*situ\b|\bno\s+(?:hardware|implants?|metalwork)\s+in\s*-?\s*situ\b/i
+export const NOTHING_IN_SITU_LINE = 'Nothing in situ'
+const splitLines = lines => (Array.isArray(lines) ? lines : [lines])
+  .flatMap(l => String(l || '').split('\n'))
+
+/** What the notes say was set by hand: `{ what, nothing }`. Pure. */
+export function inSituSet(notes) {
+  let what = ''
+  let nothing = false
+  for (const line of splitLines(notes)) {
+    const m = line.match(IN_SITU_SET)
+    if (m && m[1]) what = m[1].slice(0, 60)
+    else if (NOTHING_IN_SITU.test(line)) nothing = true
+  }
+  return { what, nothing: nothing && !what }
+}
+
+/** The notes with the hand-set line replaced: `{ what }`, `{ nothing: true }`, or `{}` to clear. Pure. */
+export function notesWithInSitu(notes, { what = '', nothing = false } = {}) {
+  const lines = String(notes || '').split('\n')
+    .filter(l => !IN_SITU_SET.test(l) && !NOTHING_IN_SITU.test(l))
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop()
+  const w = String(what || '').replace(/\s+/g, ' ').trim().slice(0, 60)
+  if (w) lines.push(`In situ: ${w}`)
+  else if (nothing) lines.push(NOTHING_IN_SITU_LINE)
+  return lines.join('\n')
+}
+
 /** Whether the booking already says what is in situ, so nobody needs reminding to find it. */
 export function inSituNoted(lines) {
+  const set = inSituSet(lines)
+  if (set.what || set.nothing) return true
   return (Array.isArray(lines) ? lines : [lines]).some(line => {
     const t = String(line || '')
     if (!ALREADY_IN.test(t)) return false
@@ -105,9 +144,12 @@ const titled = w => MAKER_NAMES[w.toLowerCase()] || w.charAt(0).toUpperCase() + 
  * situ", "Stryker in situ". Null when no line says what is in there.
  */
 export function inSituNote(lines) {
+  const set = inSituSet(lines)
+  if (set.what) return /\bin\s*-?\s*situ\b/i.test(set.what) ? set.what : `${set.what} in situ`
+  if (set.nothing) return null
   for (const line of (Array.isArray(lines) ? lines : [lines])) {
     const t = String(line || '')
-    if (!ALREADY_IN.test(t)) continue
+    if (!ALREADY_IN.test(t) || NOTHING_IN_SITU.test(t)) continue
     const systems = [...new Set(findSystems(t).filter(x => !OUR_KIT.test(x.name)).map(x => x.name))]
     if (systems.length) return `${systems.join(' + ')} in situ`
     const makers = [...new Set((t.match(new RegExp(MAKERS.source, 'gi')) || []).map(titled))]
