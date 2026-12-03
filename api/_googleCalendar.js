@@ -3,7 +3,7 @@
 // calendar. Service-account JWTs are signed inline with node:crypto so the
 // googleapis dependency is not needed.
 
-import { readBooking, plainDescription } from '../src/clinicalPlan/parse.js'
+import { readBooking, plainDescription, isCancelled } from '../src/clinicalPlan/parse.js'
 import { formatKitSupplies } from '../src/clinicalPlan/kitSupply.js'
 import { redis } from './_redis.js'
 
@@ -601,6 +601,35 @@ export async function findBookingFacts({ date, patientSurname }) {
   const sameDay = matches.filter(e => dayOf(e) === date)
   if (sameDay.length) return sameDay.length === 1 ? bookingFacts(sameDay[0]) : null
   return matches.length === 1 ? bookingFacts(matches[0]) : null
+}
+
+/**
+ * The one live booking ahead for a surname (Brent, 3 Dec 2026: a CNS quote
+ * request was held for want of the surgeon and procedure when the calendar
+ * already had the case). Searched from `from` for `days`; cancelled bookings
+ * are left out; two or more different days and nothing is guessed (null).
+ */
+export async function findUpcomingBooking({ patientSurname, from, days = 150 }) {
+  const surname = String(patientSurname || '').trim().toLowerCase()
+  if (surname.length < 2 || !/^\d{4}-\d{2}-\d{2}$/.test(String(from || ''))) return null
+  const calendarId = getCalendarId()
+  if (!calendarId) return null
+  const token = await getGoogleToken(CALENDAR_SCOPE_READONLY)
+  const end = new Date(`${from}T00:00:00Z`); end.setUTCDate(end.getUTCDate() + days)
+  const params = new URLSearchParams({
+    q: surname, timeMin: `${from}T00:00:00+11:00`, timeMax: end.toISOString(),
+    singleEvents: 'true', orderBy: 'startTime', maxResults: '50'
+  })
+  const listed = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events?${params}`,
+    { headers: { Authorization: `Bearer ${token}` } })
+  if (!listed.ok) return null
+  const dayOf = e => String(e.start?.dateTime || e.start?.date || '').slice(0, 10)
+  const live = ((await listed.json()).items || [])
+    .filter(e => String(e.summary || '').toLowerCase().includes(surname))
+    .filter(e => !isCancelled(String(e.summary || ''), String(e.description || '')))
+  if (!live.length || new Set(live.map(dayOf)).size > 1) return null
+  const facts = bookingFacts(live[0])
+  return facts ? { ...facts, date: dayOf(live[0]) } : null
 }
 
 /** The procedure and kit a booking names, read the way the week reads it. */

@@ -3037,6 +3037,16 @@ admin-only; no new function).
   one. A patient already on a CNS quote in Xero (`alreadyQuoted`, by surname)
   is not drafted again. Runs in both crons and when Invoices opens; records `quote:req:{id}`,
   each step once; held requests have Try again.
+- **The booking fills in what the request leaves out** (Brent, 3 Dec 2026:
+  a CNS request was held for "the operating surgeon, the planned
+  procedure, the levels … the implant system" — "The portal has the booking in
+  … so it knows the information it is asking for"). After the first reading,
+  `findUpcomingBooking` in `_googleCalendar.js` (Google search by the patient's
+  surname, today to 150 days ahead, cancelled left out, one booking day only —
+  two days and nothing is guessed) and, when the reading held or lacks surgeon
+  or procedure, the request is read again with the booking (`bookingNote`);
+  the quote Summary's Date comes from the booking. A request already held needs
+  **Try again**. `api/quoteFromBooking.test.js`.
 - **Quote prices come from Toni's price list** (Brent, 5 Nov 2026, "option 2"):
   the template decides the lines, `api/_priceList.js` the prices — the newest
   `…Distributor_Price_Lists….xlsx` in Dropbox `/Admin/Accounts`

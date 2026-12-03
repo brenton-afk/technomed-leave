@@ -6,6 +6,7 @@ import { DISTRIBUTORS, detectDistributor, distributorsForKit } from './_distribu
 import { ensureFolder, uploadFile, dropboxConfigured } from './_dropbox.js'
 import { sendBookingNotice, escapeHtml } from './_email.js'
 import { priceList, listPrice } from './_priceList.js'
+import { findUpcomingBooking } from './_googleCalendar.js'
 import { todayStr, addCivilDays, parseDateStr, toDateStr } from '../src/clinicalPlan/week.js'
 
 // ─── Self-funding quotes, drafted and followed up by themselves ──────────────
@@ -114,9 +115,18 @@ Reply with JSON only:
 {"templateId":"", "surgeon":"", "patient":"", "procedure":"", "levels":"", "system":"", "lines":[{"code":"","description":"","quantity":0}], "why":"", "hold":""}
 - patient: the patient's name exactly as written in the request ("" if none).
 - surgeon: as written in the request; if it does not say, the surgeon the chosen template is for (its title or summary names them, e.g. "Thani Diplomat" → Thani); "" only if neither says.
+- If a BOOKING ON TECHNOMED'S CALENDAR is given, it is this patient's case: take the surgeon, procedure, levels and system from it wherever the request does not say. Do not hold for anything the booking answers.
 - hold: a short reason if no template fits well enough to quote safely; otherwise "".`
 
-async function plan(request, templates) {
+/** The booking's facts as lines the reader can use, or ''. */
+export function bookingNote(b) {
+  if (!b) return ''
+  return ['BOOKING ON TECHNOMED\'S CALENDAR FOR THIS PATIENT (use it for whatever the request leaves out)',
+    `Date: ${b.date || ''}`, `Surgeon: ${b.surgeon || ''}`, `Hospital: ${b.hospital || ''}`,
+    `Procedure: ${b.procedure || ''}`, `Kit: ${b.kit || ''}`].join('\n')
+}
+
+async function plan(request, templates, booking = null) {
   const list = templates.map(t => ({ id: t.id, title: t.title, summary: t.summary, lines: t.lines.map(l => ({ code: l.code, description: l.description, quantity: l.quantity })) }))
   const reply = await askClaude({
     feature: 'self-funding-quote',
@@ -124,7 +134,7 @@ async function plan(request, templates) {
     timeoutMs: 40000,
     request: {
       model: MODEL, max_tokens: 3000, thinking: { type: 'adaptive' },
-      messages: [{ role: 'user', content: `REQUEST\nFrom: ${request.from}\nSubject: ${request.subject}\n\n${request.text}\n\nTEMPLATES\n${JSON.stringify(list).slice(0, 60000)}\n\n${PROMPT}` }]
+      messages: [{ role: 'user', content: `REQUEST\nFrom: ${request.from}\nSubject: ${request.subject}\n\n${request.text}\n\n${bookingNote(booking)}\n\nTEMPLATES\n${JSON.stringify(list).slice(0, 60000)}\n\n${PROMPT}` }]
     }
   })
   const text = reply.content.filter(b => b.type === 'text').map(b => b.text).join('')
@@ -132,7 +142,7 @@ async function plan(request, templates) {
 }
 
 export function quoteSummary(p) {
-  return [`Surgeon: ${p.surgeon || 'TBC'}`, `Patient: ${p.patient || 'TBC'}`, 'Date: TBC',
+  return [`Surgeon: ${p.surgeon || 'TBC'}`, `Patient: ${p.patient || 'TBC'}`, `Date: ${p.date || 'TBC'}`,
     `Procedure: ${p.procedure || 'TBC'}${p.levels ? ` (${p.levels})` : ''}`, `Kit/System: ${p.system || 'TBC'}`].join('\n')
 }
 
@@ -223,6 +233,8 @@ async function followUp(id, rec, persist = async () => {}) {
 }
 
 /** One pass: draft new requests, follow up sent ones. Locked; each step once. */
+const ddmmyyyy = d => /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? d.split('-').reverse().join('/') : ''
+
 export async function autoQuotes({ max = 2, by = 'automatic' } = {}) {
   if (await redis('SET', LOCK, by, 'NX', 'EX', '90') !== 'OK') return { skipped: 'already running' }
   try {
@@ -255,7 +267,16 @@ export async function autoQuotes({ max = 2, by = 'automatic' } = {}) {
         try {
           if (!templates.length) { held.push({ request: r.id, reason: 'No quote templates found in Xero' }); await save(r.id, { status: 'held', reason: 'No quote templates found in Xero' }); continue }
           if (!contact) { held.push({ request: r.id, reason: `No Xero contact named ${CUSTOMER}` }); await save(r.id, { status: 'held', reason: `No Xero contact named ${CUSTOMER}` }); continue }
-          const p = await plan(r, templates)
+          let p = await plan(r, templates)
+          // Not enough in the email? The calendar may already have the case
+          // (Brent, 3 Dec 2026: "The portal has the booking in … so
+          // it knows the information it is asking for").
+          const surname = String(p.patient || '').trim().split(/\s+/).pop()
+          const booking = surname ? await findUpcomingBooking({ patientSurname: surname, from: todayStr() }).catch(() => null) : null
+          if (booking && (p.hold || !p.surgeon || !p.procedure || !checkPlan(p, templates).ok)) {
+            p = { ...(await plan(r, templates, booking)), fromBooking: true }
+          }
+          if (booking) p.date = p.date || ddmmyyyy(booking.date)
           const before = alreadyQuoted(p.patient, existing)
           if (before) { await save(r.id, { status: 'already', reason: `Already quoted in Xero: ${before.number}`, quoteNumber: before.number }); continue }
           const checked = checkPlan(p, templates, { prices: list?.rows || null })
@@ -272,7 +293,7 @@ export async function autoQuotes({ max = 2, by = 'automatic' } = {}) {
           // bookings@ and to Brent) must not both be drafted.
           existing.push({ number: made.number, status: 'DRAFT', title: checked.template.title || '', summary: quoteSummary(p), reference: p.patient || '' })
           await save(r.id, { status: 'drafted', quoteId: made.id, quoteNumber: made.number, template: checked.template.title,
-            patient: p.patient || '', surgeon: p.surgeon || '', procedure: [p.procedure, p.levels].filter(Boolean).join(' '), notified: [],
+            patient: p.patient || '', surgeon: p.surgeon || '', fromBooking: Boolean(p.fromBooking), procedure: [p.procedure, p.levels].filter(Boolean).join(' '), notified: [],
             priceList: list?.file || '', flags: list ? checked.flags : [{ reason: 'Price list could not be read — every price is from the template' }] })
         } catch (err) {
           if (err.code === 'permission') throw err
