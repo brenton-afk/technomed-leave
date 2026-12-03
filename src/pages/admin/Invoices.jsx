@@ -179,7 +179,7 @@ export default function Invoices({ user }) {
         Only a PO that could not be done the usual way is left here, with the reason.
       </div>
 
-      {requests && !requests.running && <QuoteRequests data={requests} onClose={() => setRequests(null)} onRetry={async id => { try { await api('quote-retry', { body: { id } }); await api('quote-auto', { body: {} }); await showRequests() } catch (err) { setError(err.message) } }} />}
+      {requests && !requests.running && <QuoteRequests data={requests} onClose={() => setRequests(null)} onRetry={async id => { try { await api('quote-retry', { body: { id } }); await api('quote-auto', { body: { first: id } }); await showRequests() } catch (err) { setError(err.message) } }} />}
       {templates && !templates.running && <QuoteTemplates data={templates} onClose={() => setTemplates(null)} />}
       {audit && !audit.running && <AccountsAudit audit={audit} onClose={() => setAudit(null)} />}
       {xero === 'permission' && <AllowInvoices user={user} />}

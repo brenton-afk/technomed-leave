@@ -3046,7 +3046,10 @@ admin-only; no new function).
   two days and nothing is guessed) and, when the reading held or lacks surgeon
   or procedure, the request is read again with the booking (`bookingNote`);
   the quote Summary's Date comes from the booking. A request already held needs
-  **Try again**. `api/quoteFromBooking.test.js`.
+  **Try again**. `api/quoteFromBooking.test.js` The booking is looked up under every
+  word of the patient's name, surname first either way round ("Surname, First"), then
+  the subject's (`surnameCandidates`); **Try again** waits for a pass already
+  running and reads that request first (`quote-auto` with `first`).
 - **Quote prices come from Toni's price list** (Brent, 5 Nov 2026, "option 2"):
   the template decides the lines, `api/_priceList.js` the prices — the newest
   `…Distributor_Price_Lists….xlsx` in Dropbox `/Admin/Accounts`

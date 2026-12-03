@@ -235,8 +235,37 @@ async function followUp(id, rec, persist = async () => {}) {
 /** One pass: draft new requests, follow up sent ones. Locked; each step once. */
 const ddmmyyyy = d => /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? d.split('-').reverse().join('/') : ''
 
-export async function autoQuotes({ max = 2, by = 'automatic' } = {}) {
-  if (await redis('SET', LOCK, by, 'NX', 'EX', '90') !== 'OK') return { skipped: 'already running' }
+/**
+ * The words a booking might be under, best first: the surname of the name the
+ * reader gave ("Testa, Anna" and "Anna Testa" both), then its other words,
+ * then capitalised words of the subject. Titles and short words left out.
+ */
+export function surnameCandidates(patient = '', subject = '') {
+  const NOT = /^(mr|mrs|ms|miss|dr|pt|patient|uninsured|self|funding|funded|quote|quotation|request|urgent|for|re|fw|fwd|the|and|cns|surgery|surgical|implant|implants)$/i
+  const words = t => String(t || '').split(/[^A-Za-z'-]+/).filter(w => w.length >= 3 && !NOT.test(w))
+  const name = String(patient || '').trim()
+  const first = name.includes(',') ? words(name.split(',')[0]) : words(name).reverse()
+  const rest = words(subject).filter(w => /^[A-Z]/.test(w))
+  return [...new Set([...first, ...words(name), ...rest].map(w => w.toLowerCase()))].slice(0, 6)
+}
+
+async function bookingFor(p, r) {
+  for (const surname of surnameCandidates(p.patient, r.subject)) {
+    const b = await findUpcomingBooking({ patientSurname: surname, from: todayStr() }).catch(() => null)
+    if (b) return b
+  }
+  return null
+}
+
+export async function autoQuotes({ max = 2, by = 'automatic', first = '' } = {}) {
+  // Try again waits for a pass already running (opening Invoices starts one),
+  // rather than coming back with nothing done.
+  let got = await redis('SET', LOCK, by, 'NX', 'EX', '90')
+  for (let i = 0; got !== 'OK' && first && i < 20; i++) {
+    await new Promise(r => setTimeout(r, 2500))
+    got = await redis('SET', LOCK, by, 'NX', 'EX', '90')
+  }
+  if (got !== 'OK') return { skipped: 'already running' }
   try {
     const { requests } = await listQuoteRequests()
     const records = await quoteRecords(requests.map(r => r.id))
@@ -257,7 +286,8 @@ export async function autoQuotes({ max = 2, by = 'automatic' } = {}) {
     }
 
     // 1 — draft new requests.
-    const todo = requests.filter(r => !records[r.id]).slice(0, max)
+    const todo = requests.filter(r => !records[r.id])
+      .sort((a, b) => (b.id === first) - (a.id === first)).slice(0, max)
     if (todo.length) {
       const templates = await quoteTemplates()
       const contact = (await findContacts(CUSTOMER)).find(c => c.name.toLowerCase() === CUSTOMER.toLowerCase())
@@ -271,8 +301,7 @@ export async function autoQuotes({ max = 2, by = 'automatic' } = {}) {
           // Not enough in the email? The calendar may already have the case
           // (Brent, 3 Dec 2026: "The portal has the booking in … so
           // it knows the information it is asking for").
-          const surname = String(p.patient || '').trim().split(/\s+/).pop()
-          const booking = surname ? await findUpcomingBooking({ patientSurname: surname, from: todayStr() }).catch(() => null) : null
+          const booking = await bookingFor(p, r)
           if (booking && (p.hold || !p.surgeon || !p.procedure || !checkPlan(p, templates).ok)) {
             p = { ...(await plan(r, templates, booking)), fromBooking: true }
           }

@@ -50,3 +50,12 @@ describe('a quote request is read with the booking the calendar already has', ()
     expect(quoteSummary({ surgeon: 'Dubey', patient: 'Testa', date: '15/12/2026' })).toMatch(/Date: 15\/12\/2026/)
   })
 })
+
+describe('which word the booking is under', () => {
+  it('reads the surname either way round, then the subject', async () => {
+    const { surnameCandidates } = await import('./_quoteAuto.js')
+    expect(surnameCandidates('Testa, Anna')[0]).toBe('testa')
+    expect(surnameCandidates('Mrs Anna Testa')[0]).toBe('testa')
+    expect(surnameCandidates('', 'Uninsured quote request - Testa')).toEqual(['testa'])
+  })
+})

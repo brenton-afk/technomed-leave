@@ -345,7 +345,7 @@ async function handleInvoices(action, req, res, session) {
       return res.status(200).json(await brainlabMonth(String(body.month || '')))
     }
     if (action === 'brainlab-invoice') return res.status(200).json(await draftBrainlabInvoice(String(body.month || ''), session.email))
-    if (action === 'quote-auto') return res.status(200).json(await autoQuotes({ by: session.email }))
+    if (action === 'quote-auto') return res.status(200).json(await autoQuotes({ by: session.email, first: String(body.first || '') }))
     if (action === 'quote-retry') {
       const id = String(body.id || '')
       if (!/^[A-Za-z0-9_-]{6,}$/.test(id)) return res.status(400).json({ error: 'Which request?' })
