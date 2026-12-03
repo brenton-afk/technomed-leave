@@ -100,9 +100,37 @@ export function listPrice(code, rows = []) {
   if (exact) return { found: true, price: exact.price, code: exact.code }
   if (!/X{2,}/.test(want)) return { found: false }
   const pattern = new RegExp(`^${want.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&').replace(/X{2,}/g, m => `[A-Z0-9]{${m.length}}`)}$`)
-  const hits = rows.filter(r => pattern.test(norm(r.code)))
+  let hits = rows.filter(r => pattern.test(norm(r.code)))
+  let near = ''
+  if (!hits.length) {
+    // The template's code written a character off the list's (Brent, 3 Dec
+    // 2026: Xero's templates have "AB00955-xxxxx" and "BMD2409xxxx" where the
+    // list has AB0955-00030 and BMDH24091304): the fixed part before the x's
+    // is matched within one letter or digit, the rest after them exactly.
+    const alnum = c => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+    const [stem, ...after] = want.split(/X{2,}/)
+    const head = alnum(stem); const tail = alnum(after.join(''))
+    if (head.length >= 5) {
+      hits = rows.filter(r => {
+        const c = alnum(r.code)
+        if (tail && !c.endsWith(tail)) return false
+        for (const len of [head.length - 1, head.length, head.length + 1]) if (oneOff(head, c.slice(0, len))) return true
+        return false
+      })
+      if (hits.length) near = hits[0].code
+    }
+  }
   if (!hits.length) return { found: false }
   const prices = [...new Set(hits.map(r => r.price))]
   if (prices.length > 1) return { found: false, ambiguous: true, prices }
-  return { found: true, price: prices[0], code: `${hits.length} codes` }
+  return { found: true, price: prices[0], code: `${hits.length} codes`, ...(near ? { near } : {}) }
+}
+
+/** a and b differ by at most one letter changed, added or dropped. */
+function oneOff(a, b) {
+  if (a === b) return true
+  if (Math.abs(a.length - b.length) > 1) return false
+  let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++
+  if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1)
+  return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1)
 }

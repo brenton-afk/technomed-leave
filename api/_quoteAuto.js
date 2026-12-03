@@ -97,8 +97,11 @@ export function checkPlan(plan, templates, { prices = null } = {}) {
     let unitPrice = Number(from.unitPrice)
     if (prices) {
       const lp = listPrice(from.code, prices)
-      if (lp.found) unitPrice = lp.price
-      else flags.push({ code: from.code || '', description: from.description || '', price: unitPrice,
+      if (lp.found) {
+        unitPrice = lp.price
+        if (lp.near) flags.push({ code: from.code || '', description: from.description || '', price: unitPrice,
+          reason: `priced from the list, where the code is written ${lp.near.replace(/[0-9]{3,}$/, m => m.replace(/./g, 'x'))} — correct the template's code in Xero` })
+      } else flags.push({ code: from.code || '', description: from.description || '', price: unitPrice,
         reason: lp.ambiguous ? 'several prices on the price list for this code — template price used' : 'not on the price list — template price used' })
     }
     lines.push({ code: from.code, description: from.description, quantity, unitPrice, discount })

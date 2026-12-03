@@ -27,6 +27,15 @@ export function readRequest(m) {
   }
 }
 
+/**
+ * A reply about a quote we already sent ("Re: Quote QU-0500 from TechnoMed …",
+ * Brent, 3 Dec 2026: a thank-you was listed and held as a request) is not a
+ * request: its subject names one of our quote numbers or Xero's "from TechnoMed".
+ */
+export function aboutOurQuote(subject = '') {
+  return /\bQU-?\d{3,}\b/i.test(subject) || /\bfrom\s+TechnoMed\b/i.test(subject)
+}
+
 export function dedupe(messages) {
   const seen = new Map()
   for (const m of messages) {
@@ -49,7 +58,7 @@ export async function listQuoteRequests({ max = 20 } = {}) {
     } catch (err) { errors.push({ mailbox, error: err.message }) }
   }))
   return {
-    requests: dedupe(found).map(m => ({
+    requests: dedupe(found).filter(m => !aboutOurQuote(m.subject)).map(m => ({
       id: m.id, mailbox: m.mailbox, mailboxes: m.mailboxes, from: m.from, subject: m.subject,
       receivedAt: m.receivedAt, ...readRequest(m), text: String(m.text || '').slice(0, 1500)
     })),

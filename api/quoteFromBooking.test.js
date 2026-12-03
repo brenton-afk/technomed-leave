@@ -76,3 +76,12 @@ describe('a booking Google search has not caught up with', () => {
     expect(await cal.findUpcomingBooking({ patientSurname: 'Testa', from: '2026-12-03', day: '2026-12-15' })).toMatchObject({ date: '2026-12-15', surgeon: 'Dubey' })
   })
 })
+
+describe('a reply about one of our quotes is not a request', () => {
+  it('reads the subject', async () => {
+    const { aboutOurQuote } = await import('./_quoteRequests.js')
+    expect(aboutOurQuote('Re: Quote QU-0500 from TechnoMed Pty Ltd for Centre for Neurosurgery')).toBe(true)
+    expect(aboutOurQuote('URGENT REQUEST FOR UNINSURED QUOTE')).toBe(false)
+    expect(aboutOurQuote('T8/9 DISCECTOMY + SINGLE LEVEL FIXATION - UNINSURED')).toBe(false)
+  })
+})

@@ -246,17 +246,32 @@ function QuoteRequests({ data, onClose, onRetry }) {
     try { await onRetry(id); setTrying(null) } catch (err) { setTrying({ id, error: err.message }) }
   }
   if (data.error) return <div style={{ ...card, color: '#b42318', fontSize: 13 }}>Could not read the mailboxes: {data.error}</div>
-  const list = data.requests || []
+  // Only what still needs something is shown; a quote sent (or one already in
+  // Xero for that patient) is folded under "Dealt with" (Brent, 3 Dec 2026:
+  // "The portal shouldn't show old requests").
+  const all = data.requests || []
+  const dealtWith = r => (r.auto?.status === 'sent' && r.auto.complete) || r.auto?.status === 'already'
+  const list = all.filter(r => !dealtWith(r))
+  const done = all.filter(dealtWith)
   const row = { fontSize: 12, color: '#5a6478' }
   return (
     <div style={{ ...card, border: '1px solid rgba(24,154,133,0.35)' }}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-        <div style={{ fontSize: 15, fontWeight: 700, color: NAVY }}>Quote requests from CNS — last 60 days ({list.length})</div>
+        <div style={{ fontSize: 15, fontWeight: 700, color: NAVY }}>Quote requests from CNS — waiting ({list.length})</div>
         <button style={{ ...btn(false), marginLeft: 'auto', padding: '4px 10px' }} onClick={onClose}>Close</button>
       </div>
       {(data.errors || []).map(e => <div key={e.mailbox} style={{ fontSize: 12, color: '#b42318' }}>{e.mailbox}: {e.error}</div>)}
-      {!list.length && <div style={row}>None found in bookings@ or brenton@.</div>}
-      {list.map(r => (
+      {!list.length && <div style={row}>Nothing waiting in bookings@ or brenton@.</div>}
+      {[...list, ...(done.length ? [{ fold: true }] : [])].map(r => r.fold ? (
+        <details key="done" data-quote-done style={{ borderTop: '1px solid rgba(26,43,74,0.08)', paddingTop: 6, marginTop: 6 }}>
+          <summary style={{ ...row, cursor: 'pointer' }}>Dealt with in the last 60 days ({done.length})</summary>
+          {done.map(d => (
+            <div key={d.id} style={{ ...row, marginTop: 4 }}>
+              {when(d.receivedAt)} · {d.subject || '(no subject)'} — {d.auto.status === 'already' ? d.auto.reason : `${d.auto.quoteNumber || 'Quote'} sent${d.auto.filed ? ', filed in Dropbox' : ''}`}
+            </div>
+          ))}
+        </details>
+      ) : (
         <div key={r.id} style={{ borderTop: '1px solid rgba(26,43,74,0.08)', paddingTop: 6, marginTop: 6 }}>
           <div style={{ fontSize: 13, fontWeight: 700, color: NAVY }}>{when(r.receivedAt)} · {r.subject || '(no subject)'}</div>
           <div style={row}>{r.from} · in {r.mailboxes.join(' and ')}</div>

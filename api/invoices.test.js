@@ -284,8 +284,15 @@ describe('distributor price list (invented prices)', () => {
     expect(listPrice('CC1-xx', rows)).toMatchObject({ found: false, ambiguous: true })
   })
   it('does not find a code that is not there', () => {
-    expect(listPrice('AB00955-xxxxx', rows).found).toBe(false)
+    expect(listPrice('ZZ00955-xxxxx', rows).found).toBe(false)
     expect(listPrice('', rows).found).toBe(false)
+  })
+  it('finds a template code written one character off the list', () => {
+    const more = [...rows, { code: 'AB0955-00030', price: 300 }, { code: 'AB0955-00125', price: 300 },
+      { code: 'BMDH24091304', price: 700 }, { code: 'BMDH24101116', price: 700 }]
+    expect(listPrice('AB00955-xxxxx', more)).toMatchObject({ found: true, price: 300, near: 'AB0955-00030' })
+    expect(listPrice('BMD2409xxxx', more)).toMatchObject({ found: true, price: 700 })
+    expect(listPrice('AB0321-xxxxx', more).near).toBeUndefined()
   })
   it('reads each tab from its header row', async () => {
     const wb = new ExcelJS.Workbook()

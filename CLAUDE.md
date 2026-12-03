@@ -3055,6 +3055,14 @@ admin-only; no new function).
   and whether a booking was found (`data-quote-checked`). **Try again** (`quote-retry`) now reads that
   request there and then, alone (no follow-ups), says "Reading it again — up to a
   minute…" and shows a failure under the request.
+  **A template code a character off the list is still priced** (Brent, same day:
+  rods and cages flagged "not on the price list"): Xero's templates write
+  `AB00955-xxxxx` and `BMD2409xxxx` where the list has `AB0955-…` and `BMDH2409…`;
+  `listPrice` matches the part before the x's within one character (`oneOff`) and
+  returns `near`, flagged "correct the template's code in Xero". **Replies about
+  our own quotes are not requests** (`aboutOurQuote`: a subject naming QU-#### or
+  "from TechnoMed"), and the list shows only what is waiting — a sent quote or one
+  already in Xero is folded under **Dealt with** (`data-quote-done`).
 - **Quote prices come from Toni's price list** (Brent, 5 Nov 2026, "option 2"):
   the template decides the lines, `api/_priceList.js` the prices — the newest
   `…Distributor_Price_Lists….xlsx` in Dropbox `/Admin/Accounts`
