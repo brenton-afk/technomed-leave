@@ -350,7 +350,8 @@ async function handleInvoices(action, req, res, session) {
       const id = String(body.id || '')
       if (!/^[A-Za-z0-9_-]{6,}$/.test(id)) return res.status(400).json({ error: 'Which request?' })
       await forgetQuoteRequest(id)
-      return res.status(200).json({ ok: true })
+      // Read it again now, this request alone, so the screen shows the answer.
+      return res.status(200).json({ ok: true, ...(await autoQuotes({ by: session.email, first: id, max: 1 })) })
     }
     if (action === 'po-auto') return res.status(200).json(await autoInvoice({ by: session.email }))
     if (action === 'po-retry') {

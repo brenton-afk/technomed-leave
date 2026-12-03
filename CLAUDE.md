@@ -3052,7 +3052,9 @@ admin-only; no new function).
   running and reads that request first (`quote-auto` with `first`). Google's search can miss a booking
   made minutes before, so the reader also gives `surgeryDate` and that day is read
   whole (`findUpcomingBooking({ day })`); a held request shows when it was checked
-  and whether a booking was found (`data-quote-checked`).
+  and whether a booking was found (`data-quote-checked`). **Try again** (`quote-retry`) now reads that
+  request there and then, alone (no follow-ups), says "Reading it again — up to a
+  minute…" and shows a failure under the request.
 - **Quote prices come from Toni's price list** (Brent, 5 Nov 2026, "option 2"):
   the template decides the lines, `api/_priceList.js` the prices — the newest
   `…Distributor_Price_Lists….xlsx` in Dropbox `/Admin/Accounts`

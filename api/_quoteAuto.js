@@ -262,7 +262,7 @@ export async function autoQuotes({ max = 2, by = 'automatic', first = '' } = {})
   // Try again waits for a pass already running (opening Invoices starts one),
   // rather than coming back with nothing done.
   let got = await redis('SET', LOCK, by, 'NX', 'EX', '90')
-  for (let i = 0; got !== 'OK' && first && i < 20; i++) {
+  for (let i = 0; got !== 'OK' && first && i < 12; i++) {
     await new Promise(r => setTimeout(r, 2500))
     got = await redis('SET', LOCK, by, 'NX', 'EX', '90')
   }
@@ -273,7 +273,7 @@ export async function autoQuotes({ max = 2, by = 'automatic', first = '' } = {})
     const drafted = []; const held = []; const followed = []; const failed = []
 
     // 2 — follow up anything drafted and not yet fully done.
-    for (const r of requests) {
+    for (const r of first ? [] : requests) { // Try again does only its own request
       const rec = records[r.id]
       if (!rec || !['drafted', 'sent'].includes(rec.status) || rec.complete) continue
       try {
