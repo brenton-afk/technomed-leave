@@ -1976,6 +1976,13 @@ booking under the loan trail — "Are you holding onto the kit for pt …?" (Yes
 hold it and tell them / No), "Needed again tomorrow — put priority tags on
 the trays" (Priority tags on), and with nothing ahead "What's happening with
 the kit after the case?" (Back to E4 Surgical — tell Calvary loans / no email).
+**A borrowed variant is wanted only by the same variant** (Brent, 4 Dec 2026:
+the Mariner Open tray borrowed from RHH was lined up for the next Calvary
+Mariner MIS case and asked to tell Sharon — "Mariner MIS is now consigned to
+calvary"). In `afterCase`, a variant the hospital does not hold (`consignedAt`
+0 under `consignedVariants`) matches only a later booking that also needs it;
+a Mariner MIS or plain Mariner case at Calvary uses the consigned set, so the
+Open tray has no next case and goes back to RHH. `turnAround.test.js`.
 
 **"Which patient was this actually used for?"** (Ben, 24 Nov 2026: the
 3rd case on a Calvary list was booked on the TM loan Dakota and the 4th on

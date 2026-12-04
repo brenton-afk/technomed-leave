@@ -13,7 +13,7 @@
 // Pure: given the case and the bookings after it, which kits need a question,
 // and the wording of the hospital email. Nothing is sent from here.
 
-import { inventoryFor, siteCode, suggestSupply } from './inventory.js'
+import { inventoryFor, siteCode, suggestSupply, consignedAt } from './inventory.js'
 import { parseKitSupplies, formatKitSupplies } from './kitSupply.js'
 
 export const DISTRIBUTOR_NAMES = { e4: 'E4 Surgical', signus: 'Signus', device: 'Device Technologies', kt: 'KT Medical', globus: 'Globus Medical' }
@@ -47,11 +47,17 @@ export function afterCase(theCase, bookings = []) {
     const supply = entry.supply || suggestSupply(entry.system, theCase.hospital)
     const kind = LOAN_KIND[supply] || (supply === 'Consignment' ? 'consignment' : null)
     if (!kind) continue
+    // A variant the hospital does not hold (the Mariner Open tray borrowed
+    // from RHH at Calvary) is wanted only by a booking naming that variant —
+    // a Mariner MIS case there uses Calvary's own consigned set (Brent,
+    // 4 Dec 2026: "we don't need to communicate with Sharon … about the
+    // Mariner MIS cases at Calvary").
+    const offShelf = system => Boolean(item.consignedVariants?.[site]) && consignedAt(item, site, system) === 0
     const next = bookings
       .filter(b => b.id !== theCase.id && !b.cancelled && siteCode(b.hospital) === site)
       .filter(b => b.date > theCase.date || (b.date === theCase.date && (b.hour ?? 24) >= (theCase.hour ?? 0)))
       .filter(b => daysApart(theCase.date, b.date) <= LOOK_AHEAD_DAYS)
-      .filter(b => (b.supplies || []).some(s => sameSystem(s.system, entry.system)))
+      .filter(b => (b.supplies || []).some(s => sameSystem(s.system, entry.system) && offShelf(s.system) === offShelf(entry.system)))
       .sort((a, b) => (a.date === b.date ? (a.hour ?? 24) - (b.hour ?? 24) : a.date < b.date ? -1 : 1))[0] || null
     const soon = Boolean(next) && daysApart(theCase.date, next.date) <= 1
     if (kind === 'consignment' && !soon) continue

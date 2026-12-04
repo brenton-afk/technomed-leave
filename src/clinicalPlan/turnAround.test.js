@@ -42,6 +42,22 @@ describe('what happens to a kit after the case', () => {
   })
 })
 
+describe('the Mariner Open tray borrowed from RHH (Brent, 4 Dec 2026)', () => {
+  const theCase = caseAt({ supplies: [{ system: 'Mariner Open', supply: 'RHH Loan' }, { system: 'Mariner MIS', supply: 'Consignment' }] })
+  it('a later Mariner MIS case at Calvary does not want the borrowed tray — it goes back to RHH', () => {
+    const later = booking({ supplies: [{ system: 'Mariner MIS', supply: null }] })
+    const out = afterCase(theCase, [later])
+    expect(out).toHaveLength(1)
+    expect(out[0]).toMatchObject({ kind: 'hospital', home: 'RHH', next: null })
+    expect(returnTo(out[0])).toBe('RHH')
+    expect(afterCase(theCase, [booking({ supplies: [{ system: 'Mariner', supply: null }] })])[0].next).toBeNull()
+  })
+  it('a later Mariner Open case at Calvary does', () => {
+    const [k] = afterCase(theCase, [booking({ supplies: [{ system: 'Mariner Open', supply: 'RHH Loan' }] })])
+    expect(k.next).toMatchObject({ id: 'b2' })
+  })
+})
+
 describe('which patient was the set actually used for (Ben, 24 Nov 2026)', () => {
   const hart = { id: 'h', date: '2026-11-24', hour: 11, hospital: 'CLV', patient: 'Pt A', supplies: [{ system: 'Dakota', supply: 'TM Loan' }] }
   const next = { id: 'c', date: '2026-11-24', hour: 13, hospital: 'CLV', patient: 'Pt B', surgeon: 'Ibbett', supplies: [{ system: 'Dakota', supply: 'Consignment' }] }
