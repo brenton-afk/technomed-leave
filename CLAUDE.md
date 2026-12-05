@@ -763,6 +763,59 @@ without it and adds "Boys week — late start, early finish" to the note
 (`boysWeek: true`); with nothing else known the row is Boys week itself (tag
 BOYS WK, `statusTint.boysweek`). `PlanDays.test.jsx`.
 
+### On-call roster and swaps (Brent, 5 Dec 2026)
+
+"An on call swap platform in the portal, where a staff member can apply to swap
+their on call weekend … know what the on call roster is for 2027 … the first 6
+months of 2027, with a review to be planned in June/July … suggest a weekend to
+swap … the two staff to communicate via the app via notifications and
+accept/refuse … notify Erin of the swap … notify the rest of the clinical team
+… (by email). The on call person for a weekend should appear in the cases page."
+- **The roster** is `ROSTER_2027` in `src/clinicalPlan/onCallRoster.js` (pure,
+  `onCallRoster.test.js`): the "Final on call" column of Brent's
+  2027_Weekend_On_Call_Roster.xlsx, Fri 8 Jan – Fri 25 Jun 2027 (`ROSTER_UNTIL`),
+  Ben, Aimee, Brent and Mat, a weekend being 5pm Friday to 7:30am Monday keyed by
+  its Friday. Stored once as `oncall:roster` (`{weekends: {friday: email},
+  version}`), changed only by an accepted swap. From `REVIEW_FROM` (1 Jun 2027)
+  the screen asks for the review; July onwards is not entered.
+- **Swap or cover** (Brent's choice): a swap trades two weekends, a cover gives
+  one away with nothing back. Me → **On-call swaps** (`pages/OnCall.jsx`, sub
+  `oncall`, `/?go=oncall`): your weekends with **Swap or cover** → suggestions
+  (`suggest`: that person's weekends within `SUGGEST_WEEKS` 10 of yours, nearest
+  first, that both can do — never someone on leave / away / training / not
+  working (portal leave, `away:entries`, the Staff Leave calendar; Brent is on
+  leave until 11 Jan 2027), never Ben on a weekend he has the boys (every 14 days
+  from `BOYS_ANCHOR` 8 Jan 2027 — shown to others only as "a family weekend"),
+  never three weekends in a row); their other weekends listed with why not, still
+  choosable, since they agreed it in person. A note, then **Ask {name}**.
+- **The flow** (`api/_onCallSwaps.js`, `onCallStore(deps)`, on
+  `api/calendar/today.js?action=oncall`, GET / POST `op` request | respond |
+  cancel; `oncall:swaps`, written under `oncall:lock`): a request pushes and
+  emails the other person (label "On-call swap"); only they can Accept or Refuse
+  (with a reply); accepting re-checks the roster (`checkChange` — a weekend no
+  longer theirs fails it, "Not made"), changes it, retitles both weekends'
+  calendar entries, pushes the asker and Erin (`swapApprovers`, the leave
+  approvers), and emails Erin and the two people with the rest of the clinical
+  team copied. A refusal tells the asker. The asker can **Take back** a waiting
+  request; an admin can clear one.
+- **The calendar** is still what everything reads (timesheets, call-ins, the
+  Cases chip). Brent approved, once, on the first open of the screen
+  (`setUpCalendar`, `oncall:setup`): every old repeating on-call series is ended
+  on 31 Dec 2026 (`endRule`, `UNTIL=20261231`, `sendUpdates=none` — no guest is
+  emailed) and the roster written as one all-day entry per weekend, Fri to Tue
+  exclusive, "{Name} on Call 5:00pm Fri - 7:30am Mon", grey, free, marked
+  `extendedProperties.private.tmOnCall = {friday}`; a swap PATCHes that entry
+  (`onCallCalendar.setWeekend`). The Christmas cover entries (22 Dec – 4 Jan)
+  are not repeating and are left alone. A calendar that refuses leaves the swap
+  made and says "fix it in Google".
+- **On the Cases page** (`day.onCall`, `onCallOn` in `buildWeekPlan.js`, in
+  `planSignature`): an **On call: Aimee** chip (`data-on-call-chip`) beside the
+  team leader on the phone's day line, each day of the phone week list and each
+  desktop week column — Friday to Sunday (the Monday an entry ends on is left
+  off), weekends included — tapping opens On-call swaps. Read from any on-call
+  calendar entry, so the old 2026 ones and the Christmas cover show too.
+  `api/onCallSwaps.test.js`.
+
 ### Events and RSVPs (Brent, 25 Nov 2026)
 
 "An RSVP portal within our Technomed portal for dinners etc … as good as

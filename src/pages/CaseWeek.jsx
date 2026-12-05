@@ -1534,6 +1534,27 @@ export function onlyMine(plan, name) {
   }
 }
 
+/**
+ * Who is on call that day, on the day itself (Brent, 5 Dec 2026: "The on call
+ * person for a weekend should appear in the cases page (you shouldn't need to
+ * tap the day or the team tab to see who is on call"). Tapping opens the
+ * on-call roster and swaps.
+ */
+function OnCallChip({ name, onOpen }) {
+  return (
+    <button type="button" data-on-call-chip onClick={onOpen}
+      aria-label={`On call: ${name}. Open on-call swaps`}
+      style={{
+        display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 9px',
+        borderRadius: radius.pill, border: `1px solid ${colour.accent}`,
+        background: colour.accentSoft, color: colour.accentDeep, cursor: 'pointer',
+        ...text('caption'), fontWeight: 700, whiteSpace: 'nowrap'
+      }}>
+      <span aria-hidden="true">☎</span> On call: {name}
+    </button>
+  )
+}
+
 export default function CaseWeek({ user, promptBanner, spoken, onSpokenDone, onNavigate = () => {} }) {
   // A week in columns on a desktop, a list on a phone — different shapes of
   // screen, different right answer.
@@ -1838,7 +1859,8 @@ export default function CaseWeek({ user, promptBanner, spoken, onSpokenDone, onN
     const mine = leader?.byDay?.[day]
     const own = mine ? (mine.source === 'day' ? mine : null) : leader?.days?.[day]
     const turn = mine?.turnLeader || (leader?.email ? leader : null)
-    return (
+    const onCallName = sheetOnly ? null : (plan?.days || []).find(d => d.date === day)?.onCall
+    const strip = !weekday && !sheetOnly ? null : (
       <TeamLeaderStrip day={day}
         leader={own ? { ...own, source: 'day' } : turn}
         weekLeader={turn}
@@ -1851,6 +1873,13 @@ export default function CaseWeek({ user, promptBanner, spoken, onSpokenDone, onN
         sheetOnly={sheetOnly}
         onSheetClose={onSheetClose}
         onOpenGuide={onNavigate ? () => onNavigate({ tab: 'cases', sub: 'teamlead' }) : undefined} />
+    )
+    if (!onCallName) return strip
+    return (
+      <span style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+        {strip}
+        <OnCallChip name={onCallName} onOpen={() => onNavigate({ tab: 'me', sub: 'oncall' })} />
+      </span>
     )
   }
 

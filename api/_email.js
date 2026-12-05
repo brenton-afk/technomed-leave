@@ -942,3 +942,11 @@ export async function sendIncidentEmail({ to, cc, subject, greeting, title, text
     subject, html, text: plain, attachments, sender, replyTo: sender?.email
   })
 }
+
+// ─── ON-CALL SWAPS ─────────────────────────────────────────
+// A swap asked for, answered, or made (Brent, 5 Dec 2026). The body is built by
+// api/_onCallSwaps.js on the letterhead; the subject names staff only, so it
+// is the log label too.
+export async function sendOnCallEmail({ to, cc, subject, html, text }) {
+  return send({ kind: 'oncall', to, cc, subject, html, text, label: subject })
+}

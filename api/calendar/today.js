@@ -55,6 +55,12 @@ import {
 import { afterCase, kitAfterEmail, LOOK_AHEAD_DAYS, swapCandidates, swapKitSupply, retitleSupply, systemKey } from '../../src/clinicalPlan/turnAround.js'
 import { listKits } from '../_kits.js'
 import { myUpcomingLeave } from '../../src/leave/myLeave.js'
+import { onCallStore, onCallCalendar, setUpCalendar, ONCALL_SETUP_KEY } from '../_onCallSwaps.js'
+import { ROSTER_PEOPLE } from '../../src/clinicalPlan/onCallRoster.js'
+import { whoIsOnCall } from '../../src/clinicalPlan/onCall.js'
+import { sendOnCallEmail, PORTAL_URL } from '../_email.js'
+import { notify as pushNotify } from '../_push.js'
+import { calendarChanged } from '../_googleCalendar.js'
 import { getPreferences } from '../_preferences.js'
 import { searchPortal } from '../_portalSearch.js'
 import { searchChat } from '../_chatSearch.js'
@@ -183,6 +189,7 @@ export default async function handler(req, res) {
   if (req.query.action === 'away') return handleAway(req, res)
   // Your own leave coming up, from the portal and the Staff Leave calendar (Toni, 26 Nov 2026).
   if (req.query.action === 'myleave') return handleMyLeave(req, res)
+  if (req.query.action === 'oncall') return handleOnCall(req, res)
   if (req.query.action === 'delete') return handleDelete(req, res)
   // The booking review queue. Bookings read out of bookings@ wait here for a
   // person before they reach the calendar — see api/_redis.js for why.
@@ -3241,4 +3248,116 @@ async function handleMyLeave(req, res) {
     ...(portal.status === 'rejected' ? { portalError: 'Your portal requests could not be read just now.' } : {}),
     ...(calendar.status === 'rejected' ? { calendarError: 'The Staff Leave calendar could not be read just now.' } : {})
   })
+}
+
+
+// ─── On-call swaps (Brent, 5 Dec 2026) ────────────────────────────────────────
+// GET: the roster, the requests and who is away (for the suggestions). POST
+// {op: request | respond | cancel}. See api/_onCallSwaps.js.
+
+async function onCallGcal(method, path, body) {
+  const token = await getGoogleToken(method === 'GET' ? CALENDAR_SCOPE_READONLY : CALENDAR_SCOPE_WRITE)
+  const r = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(getCalendarId())}${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {})
+  })
+  if (!r.ok) throw new Error(`Calendar ${method} failed (${r.status}): ${(await r.text()).slice(0, 200)}`)
+  if (method !== 'GET') calendarChanged()
+  return r.status === 204 ? {} : r.json()
+}
+
+/**
+ * When each roster person is away, as {email: [{from, to}]} — the portal's
+ * leave and status entries, and the Staff Leave calendar — so a suggestion
+ * never offers a weekend to someone on leave. Dates only, never why.
+ */
+async function onCallAway(today) {
+  const until = toDateStr(addCivilDays(parseDateStr(today), 220))
+  const away = Object.fromEntries(ROSTER_PEOPLE.map(p => [p.email, []]))
+  const add = (email, from, to) => { if (away[email] && from && to) away[email].push({ from, to }) }
+  const portal = async () => {
+    const [pending, approved] = await Promise.all([
+      redis('lrange', 'leave:pending', '0', '-1'), redis('lrange', 'leave:approved', '0', '199')
+    ])
+    const ids = [...new Set([...(pending || []), ...(approved || [])])]
+    const rows = ids.length ? await redis('mget', ...ids.map(id => `leave:${id}`)) || [] : []
+    for (const raw of rows) {
+      let a = null
+      try { a = raw ? JSON.parse(raw) : null } catch { a = null }
+      if (!a || a.endDate < today) continue
+      const email = a.email || ROSTER_PEOPLE.find(p => p.name === a.name)?.email
+      add(email, a.startDate, a.endDate)
+    }
+    for (const e of await awayBetween(today, until)) {
+      if (['leave', 'away', 'training', 'notworking'].includes(e.kind)) add(String(e.email || '').toLowerCase(), e.from, e.to)
+    }
+  }
+  const calendar = async () => {
+    const token = await getGoogleToken(CALENDAR_SCOPE_READONLY)
+    const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(LEAVE_CALENDAR_ID)}/events`
+      + `?timeMin=${encodeURIComponent(`${today}T00:00:00+11:00`)}&timeMax=${encodeURIComponent(`${until}T23:59:59+10:00`)}`
+      + `&singleEvents=true&maxResults=2500&timeZone=${encodeURIComponent(QUERY_TZ)}`
+    const data = await (await fetch(url, { headers: { Authorization: `Bearer ${token}` } })).json()
+    for (const e of data.items || []) {
+      const title = String(e.summary || '')
+      if (/on[\s-]*call/i.test(title)) continue
+      const person = ROSTER_PEOPLE.find(p => [p.firstName, ...(p.aka || [])].some(n => new RegExp(`\\b${n}\\b`, 'i').test(title)))
+      if (!person) continue
+      const from = e.start?.date || String(e.start?.dateTime || '').slice(0, 10)
+      const endRaw = e.end?.date ? toDateStr(addCivilDays(parseDateStr(e.end.date), -1)) : String(e.end?.dateTime || '').slice(0, 10)
+      add(person.email, from, endRaw || from)
+    }
+  }
+  await Promise.allSettled([portal(), calendar()])
+  return away
+}
+
+async function handleOnCall(req, res) {
+  const session = await requireSession(req, res)
+  if (!session) return
+  const me = STAFF_BY_EMAIL(session.email)
+  if (!me) return res.status(403).json({ error: 'Not on the staff list' })
+  const store = onCallStore({
+    redis, redisSetBody,
+    today: todayInHobart,
+    calendar: onCallCalendar(onCallGcal),
+    notify: pushNotify,
+    sendEmail: sendOnCallEmail,
+    portalUrl: PORTAL_URL
+  })
+  const who = { email: session.email, name: me.name }
+  try {
+    if (req.method === 'GET') {
+      const today = todayInHobart()
+      // The one-time calendar setup Brent approved: old repeating entries end
+      // on 31 Dec 2026, the 2027 roster is written a weekend at a time.
+      let setup = null
+      if (await redis('SET', ONCALL_SETUP_KEY, 'started', 'NX') === 'OK') {
+        try {
+          setup = await setUpCalendar({ gcal: onCallGcal, roster: await store.readRoster(), whoIsOnCall })
+          await redisSetBody(ONCALL_SETUP_KEY, JSON.stringify({ ...setup, doneAt: new Date().toISOString() }))
+        } catch (err) {
+          await redis('DEL', ONCALL_SETUP_KEY).catch(() => {})
+          console.error('[oncall] calendar setup failed:', err?.message)
+          setup = { error: 'The calendar could not be set up just now — it will be tried again.' }
+        }
+      }
+      const away = await onCallAway(today)
+      const out = await store.list(session.email, { isAdmin: Boolean(me.isAdmin), away })
+      return res.status(200).json({ ...out, ...(setup ? { setup } : {}) })
+    }
+    if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+    const body = req.body || {}
+    const op = String(body.op || '')
+    const result = op === 'request' ? await store.request(who, body)
+      : op === 'respond' ? await store.respond(who, body)
+      : op === 'cancel' ? await store.cancel(who, body, { isAdmin: Boolean(me.isAdmin) })
+      : { status: 400, error: 'Unknown request' }
+    const { status, ...rest } = result
+    return res.status(status || 200).json(rest)
+  } catch (err) {
+    console.error('[oncall]', err?.message)
+    return res.status(500).json({ error: 'On-call swaps could not be loaded just now.' })
+  }
 }

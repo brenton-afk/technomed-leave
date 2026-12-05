@@ -8,7 +8,7 @@ import Cases from './pages/Cases.jsx'
 import { Screens, LazyScreen, prefetchScreens } from './lazyScreens.jsx'
 // Loaded when opened rather than with the app — see lazyScreens.jsx.
 const {
-  LeaveForm, MyLeave, Incidents, Policies, KitRoom, Projects, TeamLeader, UsageScan, ScanTab, TheatreGuides, Chat, Timesheets,
+  LeaveForm, MyLeave, OnCall, Incidents, Policies, KitRoom, Projects, TeamLeader, UsageScan, ScanTab, TheatreGuides, Chat, Timesheets,
   AdminPortal, FileBrowser, Resources, PatientHistory, Notifications
 } = Screens
 import FaceIdSetup from './pages/FaceIdSetup.jsx'
@@ -83,7 +83,7 @@ const SELF_BACK = new Set([
   'notifications', 'payslips',
   // Migrated to design/Shell.jsx's Header, so they draw their own.
   'kitroom', 'projects', 'teamlead', 'timesheets', 'leave', 'treasury', 'events',
-  'myleave', 'policies', 'incidents'
+  'myleave', 'oncall', 'policies', 'incidents'
 ])
 
 // Matches the server-side session TTL in api/_auth.js.
@@ -212,6 +212,11 @@ export default function App() {
       if (go === 'approvals') {
         window.history.replaceState(null, '', window.location.pathname)
         return { tab: 'admin', sub: 'leave' }
+      }
+      // "/?go=oncall" — the link in every on-call swap notification and email.
+      if (go === 'oncall') {
+        window.history.replaceState(null, '', window.location.pathname)
+        return { tab: 'me', sub: 'oncall' }
       }
       // The Treasury: "/?go=treasury", back from Xero ("?treasury=…"), or this
       // device set to open there. The server decides whether there is anything
@@ -531,6 +536,7 @@ export default function App() {
         case 'timesheets': return <Timesheets user={user} onBack={back} />
         case 'leave': return <LeaveForm user={user} onSuccess={setSubmitted} onBack={back} />
         // Your leave coming up, requested and approved (Toni, 26 Nov 2026).
+        case 'oncall': return <OnCall user={user} onBack={back} />
         case 'myleave': return <MyLeave user={user} onBack={back} onApply={() => navigate({ tab: 'me', sub: 'leave' })} />
         case 'notifications':
           return <Notifications user={user} onBack={back} />

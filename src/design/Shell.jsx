@@ -366,10 +366,10 @@ export function NavCard({ icon: Icon, label, detail, badge, onClick, disabled, t
 }
 
 /** A plain content card, for anything that isn't navigation. */
-export function Card({ children, style, onClick }) {
+export function Card({ children, style, onClick, ...rest }) {
   const interactive = Boolean(onClick)
   return (
-    <div onClick={onClick} role={interactive ? 'button' : undefined}
+    <div {...rest} onClick={onClick} role={interactive ? 'button' : undefined}
       tabIndex={interactive ? 0 : undefined}
       onKeyDown={interactive ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick() } } : undefined}
       style={{
@@ -408,7 +408,7 @@ export function Banner({ tone = 'info', children, action }) {
   )
 }
 
-export function Button({ children, onClick, variant = 'primary', disabled, style }) {
+export function Button({ children, onClick, variant = 'primary', disabled, style, ...rest }) {
   const variants = {
     primary: { background: `linear-gradient(180deg, #1fae97 0%, ${colour.accent} 55%, ${colour.accentDeep} 100%)`, color: 'white', border: 'none',
       boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.22), 0 2px 8px rgba(15,117,102,0.28)' },
@@ -417,7 +417,7 @@ export function Button({ children, onClick, variant = 'primary', disabled, style
     danger: { background: colour.dangerSoft, color: colour.danger, border: `1px solid ${colour.dangerLine}` }
   }
   return (
-    <button onClick={onClick} disabled={disabled}
+    <button {...rest} onClick={onClick} disabled={disabled}
       style={{
         ...variants[variant], ...text('bodyStrong'),
         width: '100%', padding: `${space.md + 1}px ${space.lg}px`,

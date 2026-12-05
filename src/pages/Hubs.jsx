@@ -110,6 +110,9 @@ export function MeHub({ user, onNavigate, onLogout }) {
             detail="Your leave coming up — requested and approved" onClick={go({ tab: 'me', sub: 'myleave' })} />
           <NavCard icon={IconLeave} label="Apply for leave" tint="grape"
             detail="Annual, personal or TOIL" onClick={go({ tab: 'me', sub: 'leave' })} />
+          {/* The weekend roster and swaps (Brent, 5 Dec 2026). */}
+          <NavCard icon={IconClock} label="On-call swaps" tint="teal"
+            detail="The weekend roster — swap or ask for cover" onClick={go({ tab: 'me', sub: 'oncall' })} />
           <NavCard icon={IconPayslip} label="Payslips" tint="slate"
             detail="Not set up yet" onClick={go({ tab: 'me', sub: 'payslips' })} />
         </NavGroup>

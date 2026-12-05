@@ -18,6 +18,7 @@ import { colour, text, space, radius } from './design/tokens.js'
 const loaders = {
   LeaveForm: () => import('./pages/LeaveForm.jsx'),
   MyLeave: () => import('./pages/leave/MyLeave.jsx'),
+  OnCall: () => import('./pages/OnCall.jsx'),
   Incidents: () => import('./pages/incidents/Incidents.jsx'),
   Policies: () => import('./pages/Policies.jsx'),
   KitRoom: () => import('./pages/KitRoom.jsx'),

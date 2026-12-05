@@ -20,6 +20,7 @@ import { tmLoanDispatches, alreadyTasked, dispatchTask } from './dispatch.js'
 import { bySession } from './listPlace.js'
 import { inventoryFor, suggestSupplyOnDay } from './inventory.js'
 import { STAFF } from '../staffConfig.js'
+import { whoIsOnCall } from './onCall.js'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December']
@@ -148,6 +149,24 @@ function daysCovered(event, days, tz) {
   const civil = zonedCivil(at, tz)
   const key = `${civil.year}-${String(civil.month).padStart(2, '0')}-${String(civil.day).padStart(2, '0')}`
   return [key]
+}
+
+/**
+ * The first name on call that day, from the calendar's on-call entries. An
+ * entry running Fri to Tue (exclusive) ends at 7:30 on the Monday, so its last
+ * day is the next person's unless the entry is one day long.
+ */
+export function onCallOn(dayEvents, dayDate) {
+  for (const event of dayEvents) {
+    const person = whoIsOnCall(event.title)
+    if (!person) continue
+    if (event.allDay && event.startDate && event.endDate) {
+      const last = new Date(Date.parse(`${event.endDate}T00:00:00Z`) - 86400000).toISOString().slice(0, 10)
+      if (dayDate === last && last !== event.startDate) continue
+    }
+    return person.firstName
+  }
+  return null
 }
 
 /** What the team calls each site. */
@@ -821,7 +840,10 @@ export function buildWeekPlan(rawEvents, window, opts = {}) {
       tasks,
       nonSurgeonItems,
       otherRollup: oncePerPerson(otherRollup),
-      needsAttention
+      needsAttention,
+      // Who is on call, shown on the day itself (Brent, 5 Dec 2026: "you
+      // shouldn't need to tap the day or the team tab to see who is on call").
+      onCall: onCallOn(dayEvents, dayDate)
     }
   }))
 

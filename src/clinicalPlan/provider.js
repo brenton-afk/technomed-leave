@@ -45,7 +45,7 @@ export function planSignature(plan) {
     (plan.surgeons || []).join(','),
     (plan.keyFlags || []).map(f => `${f.label}:${f.text}`).join('|')]
   for (const day of plan.days || []) {
-    parts.push(day.date, day.caseCountLine || '')
+    parts.push(day.date, day.caseCountLine || '', `oncall:${day.onCall || ''}`)
     for (const flag of day.flags || []) parts.push(flag.text)
     for (const group of day.casesByHospital || []) {
       parts.push(group.hospital)
