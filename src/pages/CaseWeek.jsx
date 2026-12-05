@@ -1853,7 +1853,8 @@ export default function CaseWeek({ user, promptBanner, spoken, onSpokenDone, onN
   /** The chip under a weekday's date: that day's leader, the week's otherwise. */
   const leaderChip = (day, { sheetOnly = false, onSheetClose } = {}) => {
     const weekday = civilWeekday(parseDateStr(day)) <= 5
-    if (!weekday && !sheetOnly) return null
+    // A weekend has no leader chip, but it does have who is on call (Brent,
+    // 5 Dec 2026: Saturday showed nothing) — so no early return here.
     // That day's leader, and the turn it sits in — worked out per day by the
     // server, because Monday to Thursday and Friday are different turns.
     const mine = leader?.byDay?.[day]
@@ -1875,6 +1876,7 @@ export default function CaseWeek({ user, promptBanner, spoken, onSpokenDone, onN
         onOpenGuide={onNavigate ? () => onNavigate({ tab: 'cases', sub: 'teamlead' }) : undefined} />
     )
     if (!onCallName) return strip
+    if (!strip) return <OnCallChip name={onCallName} onOpen={() => onNavigate({ tab: 'me', sub: 'oncall' })} />
     return (
       <span style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
         {strip}
