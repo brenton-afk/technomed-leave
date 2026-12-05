@@ -152,9 +152,11 @@ function daysCovered(event, days, tz) {
 }
 
 /**
- * The first name on call that day, from the calendar's on-call entries. An
- * entry running Fri to Tue (exclusive) ends at 7:30 on the Monday, so its last
- * day is the next person's unless the entry is one day long.
+ * The first name on call that day, from the calendar's on-call entries. A
+ * weekend ends at 7:30 on the Monday, so an entry whose last day is a Monday
+ * (the portal's own run Fri to Tue exclusive) is not shown on that Monday.
+ * The team's older entries end on the Sunday (Fri to Mon exclusive) and show
+ * Friday to Sunday as written (Brent, 5 Dec 2026: Sunday was missing).
  */
 export function onCallOn(dayEvents, dayDate) {
   for (const event of dayEvents) {
@@ -162,7 +164,8 @@ export function onCallOn(dayEvents, dayDate) {
     if (!person) continue
     if (event.allDay && event.startDate && event.endDate) {
       const last = new Date(Date.parse(`${event.endDate}T00:00:00Z`) - 86400000).toISOString().slice(0, 10)
-      if (dayDate === last && last !== event.startDate) continue
+      const isMonday = new Date(`${last}T00:00:00Z`).getUTCDay() === 1
+      if (dayDate === last && last !== event.startDate && isMonday) continue
     }
     return person.firstName
   }

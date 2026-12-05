@@ -811,8 +811,9 @@ accept/refuse … notify Erin of the swap … notify the rest of the clinical te
 - **On the Cases page** (`day.onCall`, `onCallOn` in `buildWeekPlan.js`, in
   `planSignature`): an **On call: Aimee** chip (`data-on-call-chip`) beside the
   team leader on the phone's day line, each day of the phone week list and each
-  desktop week column — Friday to Sunday (the Monday an entry ends on is left
-  off), weekends included — tapping opens On-call swaps. Read from any on-call
+  desktop week column — Friday to Sunday, weekends included (an entry whose
+  last day is a Monday is left off that Monday; the team's older Fri–Mon
+  exclusive entries end on the Sunday and show it — Sunday was missing at first) — tapping opens On-call swaps. Read from any on-call
   calendar entry, so the old 2026 ones and the Christmas cover show too.
   `api/onCallSwaps.test.js`.
 

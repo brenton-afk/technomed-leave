@@ -114,6 +114,12 @@ describe('the Cases page shows who is on call', () => {
     expect(onCallOn([entry], '2027-01-11')).toBe(null)
   })
 
+  it('the team\'s older entries end on the Sunday, and Sunday shows (Brent, 5 Dec 2026)', () => {
+    const old = { title: 'Mat on Call 5:00pm Fri - 7:30 Mon', allDay: true, startDate: '2026-12-18', endDate: '2026-12-21' }
+    expect(onCallOn([old], '2026-12-19')).toBe('Mat')
+    expect(onCallOn([old], '2026-12-20')).toBe('Mat')
+  })
+
   it('reads the Christmas cover entries too', () => {
     const xmas = { title: 'Ben ON-CALL (0700 Sunday - 0700 Thursday)', allDay: true, startDate: '2026-12-27', endDate: '2026-12-31' }
     expect(onCallOn([xmas], '2026-12-28')).toBe('Ben')
