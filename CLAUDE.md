@@ -813,7 +813,9 @@ accept/refuse … notify Erin of the swap … notify the rest of the clinical te
   team leader on the phone's day line, each day of the phone week list and each
   desktop week column — Friday to Sunday, weekends included (an entry whose
   last day is a Monday is left off that Monday; the team's older Fri–Mon
-  exclusive entries end on the Sunday and show it — Sunday was missing at first) — tapping opens On-call swaps. Read from any on-call
+  exclusive entries end on the Sunday and show it — Sunday was missing at first), and
+  on the Lists view (`data-lists-on-call`: the day's on a phone, the week's on a
+  desktop — Brent, 7 Dec 2026) — tapping opens On-call swaps. Read from any on-call
   calendar entry, so the old 2026 ones and the Christmas cover show too.
   `api/onCallSwaps.test.js`.
 
@@ -3837,6 +3839,7 @@ Invariants worth preserving:
   (name, role, phone, email) — no closing line before it (Brent, 18 Nov 2026:
   "Any questions, reply here…" was "a bit unprofessional"). Corrections and tests use the same layout, the
   correction line first, TEST at the top.
+- **The rep on the review is the signed-in person** (Aimee, 7 Dec 2026: "form reads 'Aimee Vulmovich'" — the reader's guess at her handwriting, different every time): the review shows `repName` only (`data-rep-name`); the name read off the form is not shown.
 - **Patient data never reaches a log.** Identifiers travel inside the Excel attachment; the usage email's panel carries the surname only (19 Nov 2026), never a first name, UR or date of birth. Error strings never interpolate extracted content — keep it that way when adding to this module.
 - **The review's size box has the room** (Ben, 24 Nov 2026: a BMD cage's
   size "W … L … H: 13mm A: 8°" had to be scrolled across). Size sits beside a

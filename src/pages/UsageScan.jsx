@@ -1173,9 +1173,10 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
               <Field label="Hospital" value={caseRecord.hospital} onChange={v => updateCase('hospital', v)}
                 options={[{ key: '', label: 'Select…' }, { key: 'CLV', label: 'CLV — Calvary' }, { key: 'RHH', label: 'Royal Hobart' }]} />
             </div>
-            <div style={{ fontSize: 12, color: MUTED, marginTop: 2 }}>Rep: <strong style={{ color: NAVY }}>{caseRecord.repName}</strong>
-              {caseRecord.repNameOnForm && caseRecord.repNameOnForm !== caseRecord.repName && ` · form reads "${caseRecord.repNameOnForm}"`}
-            </div>
+            {/* The rep is whoever is signed in — never what the reader made of
+                the handwriting (Aimee, 7 Dec 2026: "form reads 'Aimee Vulmovich'"
+                — a different spelling of her name every time). */}
+            <div data-rep-name style={{ fontSize: 12, color: MUTED, marginTop: 2 }}>Rep: <strong style={{ color: NAVY }}>{caseRecord.repName}</strong></div>
           </div>
 
           {[

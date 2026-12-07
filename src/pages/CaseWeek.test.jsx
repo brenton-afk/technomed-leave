@@ -1771,4 +1771,15 @@ describe('who is on call at the weekend (Brent, 5 Dec 2026)', () => {
     show()
     await waitFor(() => expect(document.querySelector('[data-on-call-chip]')?.textContent).toMatch(/On call: Mat/))
   })
+
+  it('shows it on the Lists view too (Brent, 7 Dec 2026)', async () => {
+    vi.setSystemTime(new Date('2026-09-26T02:00:00.000Z')) // Saturday, midday Hobart
+    events = [{
+      id: 'oc1', summary: 'Mat on Call 5:00pm Fri - 7:30am Mon', description: '',
+      colorId: '8', start: { date: '2026-09-25' }, end: { date: '2026-09-28' }
+    }]
+    show()
+    fireEvent.click(await waitFor(() => screen.getByRole('tab', { name: 'Lists' })))
+    await waitFor(() => expect(document.querySelector('[data-lists-on-call] [data-on-call-chip]')?.textContent).toMatch(/On call: Mat/))
+  })
 })

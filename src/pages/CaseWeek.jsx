@@ -2480,7 +2480,23 @@ export default function CaseWeek({ user, promptBanner, spoken, onSpokenDone, onN
           // desktop has no day view at all ("not really useful on a desktop")
           // because the glass holds all seven; a phone holds one, and tapping
           // Wednesday there has to put Wednesday on the screen.
-          <ListOrder plan={plan} today={today} day={desktop ? null : activeDay} />
+          <>
+            {/* Who is on call shows here too (Brent, 7 Dec 2026: Lists on a
+                Saturday showed nothing for Mat's weekend) — the day's chip on a
+                phone, the week's on-call people on a desktop. */}
+            {(() => {
+              const names = desktop
+                ? [...new Set((plan.days || []).map(d => d.onCall).filter(Boolean))]
+                : [(plan.days || []).find(d => d.date === activeDay)?.onCall].filter(Boolean)
+              if (!names.length) return null
+              return (
+                <div data-lists-on-call style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: space.sm }}>
+                  {names.map(n => <OnCallChip key={n} name={n} onOpen={() => onNavigate?.({ tab: 'me', sub: 'oncall' })} />)}
+                </div>
+              )
+            })()}
+            <ListOrder plan={plan} today={today} day={desktop ? null : activeDay} />
+          </>
         )}
 
         {plan && span === 'week' && (plan.notes || (plan.keyFlags || []).length > 0) && (

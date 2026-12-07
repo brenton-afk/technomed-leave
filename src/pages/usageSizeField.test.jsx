@@ -22,3 +22,12 @@ describe('usage review: size and quantity', () => {
     expect(src).toMatch(/<Field label="Procedure" wide/)
   })
 })
+
+// Aimee, 7 Dec 2026: the review showed the reader's guess at her handwritten
+// name ("form reads 'Aimee Vulmovich'"), spelt differently every time.
+describe('usage review: the rep', () => {
+  it('shows the signed-in rep only, never the name read off the form', () => {
+    expect(src).toMatch(/data-rep-name[^\n]*\{caseRecord\.repName\}/)
+    expect(src).not.toMatch(/form reads "\$\{caseRecord\.repNameOnForm\}"/)
+  })
+})
