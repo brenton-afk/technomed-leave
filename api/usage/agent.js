@@ -21,6 +21,7 @@ import { DISTRIBUTORS, BOOST_TRACKING, groupByDistributor, ccFor, distributorNam
 import { buildUsageWorkbook } from '../_usageExcel.js'
 import { buildScanPdf, stampLines } from '../_usagePdf.js'
 import { loanStampFlags, stockConflicts, withStock } from '../../src/usageLoanCheck.js'
+import { quantityGaps, quantityGapMessage } from '../../src/usageItemCheck.js'
 import { splitBoostReadings, boostPagesFromWhole, cleanBoostPages, splitPages } from '../_boostPages.js'
 import { splitDtbvReadings, dtbvPagesFromWhole, splitFormPages, DTBV_FORM_FILE } from '../_dtbvPages.js'
 import {
@@ -74,7 +75,8 @@ Return ONLY a JSON object (no markdown fences, no preamble, no trailing commenta
       "referenceCode": "",
       "lotNumber": "",
       "size": "",
-      "quantity": "as written, e.g. x1",
+      "quantity": "exactly as written in the form's quantity space for this item, e.g. x1 — empty string if that space is blank; never assume 1 from a sticker",
+      "quantityWritten": "true if a quantity is written or printed for this item on the form, false if its quantity space is blank",
       "rebateCode": "",
       "description": "",
       "notes": "anything ambiguous a human should check",
@@ -396,6 +398,12 @@ async function handleSave(req, res, session) {
   const conflicts = stockConflicts(caseRecord.items, incoming.bookingKit || '')
   if (conflicts.length && !req.body?.stockConfirmed) {
     blocking.push(`loan or consignment — ${conflicts.map(c => c.message).join(' ')}`)
+  }
+  // No quantity on the form (Brent, 7 Dec 2026): never filed or sent. Its own
+  // sentence — this is the form to fix, not a field to fill in here.
+  const noQuantity = quantityGaps(caseRecord.items)
+  if (noQuantity.length) {
+    return res.status(400).json({ error: quantityGapMessage(noQuantity), quantityMissing: true })
   }
   if (blocking.length) {
     return res.status(400).json({ error: `Complete these before saving: ${blocking.join(', ')}` })

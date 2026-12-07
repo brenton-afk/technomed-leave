@@ -1431,6 +1431,20 @@ preview lists them, Send correction is disabled, and the server answers 409
 Signus Diplomat titanium rod code from shape and length — AB0955-00{len}
 curved, AB0855-00{len} straight — as a button, never filled in by itself.
 
+**No quantity on the form, no usage** (Brent, 7 Dec 2026: a usage went with
+no quantities — "The usage cannot be sent from portal unless the qtys are on the
+usage form. The portal must stop staff from sending and alert them that they
+forgot to put qtys"). A blank quantity used to read as 1 and only go to review,
+where it could be resolved. Now the reader returns the quantity exactly as
+written and `quantityWritten`; `normaliseItem` sets `quantityMissing` (blank, or
+`quantityWritten` false — not for excluded lines), and `quantityGaps` /
+`quantityGapMessage` in `src/usageItemCheck.js` are the one test: the review
+shows a red **You forgot the quantities** (`data-qty-missing`) naming the items,
+Confirm and Test send are off, and the only way on is **Scan the form again**
+(`data-qty-rescan`) — typing a number in the portal does not clear it, because
+the form is the record. `action=save` refuses it (400, `quantityMissing`) before
+anything is filed or emailed. `api/usageQuantity.test.js`.
+
 ### Amending a sent usage (Aimee and Brent, 4 Nov 2026)
 
 **Amend** on each past usage (`scan/AmendUsage.jsx`) edits the items — change a

@@ -12,7 +12,7 @@ import { releaseCamera } from '../scanner/cameraStream.js'
 import { partitionItems } from '../usageReview.js'
 import { useIsDesktop } from '../design/viewport.js'
 import { Header as ShellHeader } from '../design/Shell.jsx'
-import { itemGaps, suggestedCode } from '../usageItemCheck.js'
+import { itemGaps, suggestedCode, quantityGaps, quantityGapMessage } from '../usageItemCheck.js'
 import { loanStampFlags, stockConflicts, asConsignment } from '../usageLoanCheck.js'
 import KitAfterCase from './cases/KitAfterCase.jsx'
 import { SURGEON_KEYS, normaliseSurgeon } from '../clinicalPlan/parse.js'
@@ -1074,7 +1074,11 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
     // LOAN read on the form for a system the booking has as consignment (Toni,
     // 19 Nov 2026): the rep says which it is before it goes.
     const conflicts = stockConflicts(caseRecord.items, caseRecord.bookingKit)
+    // No quantity written on the form (Brent, 7 Dec 2026): nothing goes until
+    // the form is filled in and scanned again — there is no tick to get past it.
+    const noQuantity = quantityGaps(caseRecord.items)
     const loanBlocked = (loanFlags.length > 0 && !caseRecord.loanConfirmed) || (conflicts.length > 0 && !caseRecord.stockConfirmed)
+      || noQuantity.length > 0
 
     return (
       <div style={{ minHeight: '100%', background: colour.canvas, fontFamily: '-apple-system,sans-serif' }}>
@@ -1082,6 +1086,19 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
         <div style={{ padding: 16 }}>
           {error && <Banner tone="danger">{error}</Banner>}
           {notice && <Banner tone="warning">{notice}</Banner>}
+          {noQuantity.length > 0 && (
+            <div data-qty-missing role="alert" style={{ background: colour.dangerSoft, border: `1px solid ${colour.danger}`, borderRadius: 12, padding: 14, marginBottom: 14 }}>
+              <div style={{ fontSize: 15, fontWeight: 700, color: colour.danger, marginBottom: 6 }}>You forgot the quantities</div>
+              <div style={{ fontSize: 13, color: NAVY, lineHeight: 1.5, marginBottom: 8 }}>{quantityGapMessage(noQuantity)}</div>
+              <div style={{ fontSize: 12, color: MUTED, lineHeight: 1.5, marginBottom: 10 }}>
+                This usage cannot be filed or sent until every item has its quantity on the form.
+              </div>
+              <button type="button" data-qty-rescan onClick={() => setStep('capture')} disabled={busy}
+                style={{ fontSize: 14, fontWeight: 700, padding: '10px 16px', minHeight: 44, borderRadius: 10, border: 'none', background: colour.danger, color: 'white', cursor: 'pointer' }}>
+                Scan the form again
+              </button>
+            </div>
+          )}
           {/* A count that goes down. Previously this said how many items needed
               review and never changed as they were dealt with, so there was
               nothing on the page that answered "how many are left?". */}

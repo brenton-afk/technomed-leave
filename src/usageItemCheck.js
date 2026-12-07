@@ -81,3 +81,24 @@ export function itemGaps(item) {
   }
   return gaps
 }
+
+// ─── The quantity must be on the form (Brent, 7 Dec 2026) ───────────────────
+// "The usage cannot be sent from portal unless the qtys are on the usage form.
+// The portal must stop staff from sending and alert them that they forgot to
+// put qtys." A usage went with no quantities written: a blank quantity had
+// been read as 1 and only put in review, where it could be resolved and sent.
+// The form is the record the distributor and hospital keep, so typing a number
+// in the portal does not fix it — the quantity is written on the form and the
+// form scanned again. `quantityMissing` is set when the form is read
+// (api/_usageCase.js normaliseItem); this is the one test of it, used by the
+// review screen and by action=save.
+export function quantityGaps(items) {
+  return (items || []).filter(it => it && !it.excluded && it.quantityMissing === true)
+}
+
+/** The sentence the rep is shown, and the server refuses with. */
+export function quantityGapMessage(gaps) {
+  const names = gaps.map(it => it.productName || it.description || it.referenceCode || 'an item').slice(0, 4)
+  const more = gaps.length > names.length ? ` and ${gaps.length - names.length} more` : ''
+  return `No quantity is written on the form for ${names.join(', ')}${more}. Write the quantity beside every item on the form, then scan it again.`
+}

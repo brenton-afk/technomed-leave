@@ -300,6 +300,10 @@ export function normaliseItem(raw, index) {
   const excluded = isExcludedProduct(productName, description, modelDistributor)
   const distributorKey = detectDistributor(searchText)
   const { quantity, uncertain: quantityUncertain } = parseQuantity(raw.quantity)
+  // Nothing written in the form's quantity space (Brent, 7 Dec 2026): stops
+  // the usage until the form is filled in and scanned again — see
+  // quantityGaps in src/usageItemCheck.js.
+  const quantityMissing = !excluded && (raw.quantityWritten === false || /^false$/i.test(str(raw.quantityWritten)) || !str(raw.quantity))
 
   // Anything the model was unsure of, anything we could not route, and anything
   // missing a product name goes to review. The rep confirms before it is sent.
@@ -308,7 +312,8 @@ export function normaliseItem(raw, index) {
   if (str(raw.confidence).toLowerCase() === 'low') reasons.push('low confidence')
   if (!productName) reasons.push('no product name read')
   if (!distributorKey && !excluded) reasons.push('distributor not identified')
-  if (quantityUncertain) reasons.push('quantity unclear')
+  if (quantityMissing) reasons.push('no quantity written on the form')
+  else if (quantityUncertain) reasons.push('quantity unclear')
   // A line a distributor cannot resupply from (Brent, 9 Nov 2026): no product
   // code, or a rod or screw with no size. See src/usageItemCheck.js.
   if (!excluded) reasons.push(...itemGaps({ productName, description, size, referenceCode }))
@@ -323,6 +328,7 @@ export function normaliseItem(raw, index) {
     description,
     size,
     quantity,
+    quantityMissing,
     rebateCode,
     notes,
     // Which of TechnoMed's stamps is on the sticker — red LOAN or blue CONSIGNMENT —
