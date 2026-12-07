@@ -1276,7 +1276,9 @@ on today, else e.g. "Tue 22"), who leads that day (Header C,
 **Since 25 Nov 2026 there is no glance on the band at all** (Brent: "too
 big. Reduce it down", then "The Team leader is written twice. The date is
 written twice"): the strip says the day, and on a phone the day's line under
-it is the count and the leader chip only — no date (the desktop keeps it).
+it is the count and the leader chip only — no date (the desktop keeps it). On a phone the leader and on-call chips are a row of
+their own under the count (`data-day-chips`, Brent, 7 Dec 2026: beside it the
+count broke one word a line).
 The who's-where avatars are a wrapping grid of even columns
 (`data-whos-where-grid`), never a sideways scroll, and the home screen's
 "N actions assigned to you" prompt is gone (`PromptBanner.jsx`). An Away / Training entry in the portal's

@@ -2384,9 +2384,13 @@ export default function CaseWeek({ user, promptBanner, spoken, onSpokenDone, onN
                   <div style={{ ...text('caption'), color: colour.inkFaint }}>{dayPlan.caseCountLine}</div>
                 )}
               </div>
-              <span style={{ flexShrink: 0 }}>{leaderChip(activeDay)}</span>
+              {desktop && <span style={{ flexShrink: 0 }}>{leaderChip(activeDay)}</span>}
               <AddBooking day={activeDay} onAdd={setChoosing} inline />
             </div>
+            {/* On a phone the chips get a row of their own under the count —
+                squeezed beside it, "4 cases — 1 RHH, 3 Calvary" broke one word
+                a line (Brent, 7 Dec 2026). */}
+            {!desktop && <div data-day-chips style={{ marginBottom: space.md }}>{leaderChip(activeDay)}</div>}
             {dayPlan
               ? <DayPanel day={dayPlan} onOpen={setEditing} hideAway hideKitJobs hideOthers
                   due={dueFor(activeDay)} today={today} onDueDone={openDueSheet}
