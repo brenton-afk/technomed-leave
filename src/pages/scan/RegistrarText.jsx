@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react'
 import { colour, text, space, radius } from '../../design/tokens.js'
-import { registrarDraft, registrarMessage, levelsFrom, isScrewFixation, smsLink } from '../../usageText.js'
+import { registrarDraft, registrarMessage, levelsFrom, discLevelsFrom, isScrewFixation, smsLink } from '../../usageText.js'
 import { systemsInKit } from '../../clinicalPlan/systems.js'
 import { inventoryFor } from '../../clinicalPlan/inventory.js'
 
@@ -28,7 +28,13 @@ export default function RegistrarText({ caseRecord, booking }) {
   const [screwRows, setScrewRows] = useState(() => isScrewFixation(booking?.procedure || caseRecord?.procedure || ''))
   const set = (key, value) => { setCopied(false); setD(c => ({ ...c, [key]: value })) }
   const levels = screwRows ? levelsFrom(levelText) : []
-  const message = registrarMessage({ ...d, levels })
+  // An ACDF / ALIF reads by disc level, no sides (Aimee, 7 Dec 2026).
+  const discs = screwRows ? [] : discLevelsFrom(levelText)
+  const message = registrarMessage({ ...d, levels, discs })
+  const addPart = (disc, part) => {
+    const now = String(d.atLevel?.[disc] || '').trim()
+    set('atLevel', { ...d.atLevel, [disc]: now ? `${now}, ${part}` : part })
+  }
 
   const input = {
     width: '100%', boxSizing: 'border-box', minWidth: 0, minHeight: 40, padding: `6px ${space.sm}px`,
@@ -59,10 +65,10 @@ export default function RegistrarText({ caseRecord, booking }) {
           ...text('caption'), color: colour.accent
         }}>+ Add screw levels (fixation only)</button>
       )}
-      {screwRows && (
+      {(screwRows || discs.length > 0) && (
       <label style={{ display: 'block', marginBottom: space.sm }}>
         <span style={label}>Levels</span>
-        <input value={levelText} placeholder="e.g. T12-L2" onChange={e => { setCopied(false); setLevelText(e.target.value) }} style={input} />
+        <input value={levelText} placeholder={screwRows ? 'e.g. T12-L2' : 'e.g. C5/6, C6/7'} onChange={e => { setCopied(false); setLevelText(e.target.value) }} style={input} />
       </label>
       )}
       {levels.length > 0 && (
@@ -77,6 +83,33 @@ export default function RegistrarText({ caseRecord, booking }) {
                   onChange={e => set('screws', { ...d.screws, [`${level} ${side}`]: e.target.value })}
                   style={input} />
               ))}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {discs.length > 0 && (
+        <div data-disc-levels style={{ marginBottom: space.sm }}>
+          <span style={label}>At each level — tap what went in</span>
+          {discs.map(disc => (
+            <div key={disc} data-disc-level={disc} style={{ marginBottom: space.sm }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '52px minmax(0, 1fr)', gap: space.xs, alignItems: 'center' }}>
+                <span style={{ ...text('bodyStrong'), color: colour.ink }}>{disc}</span>
+                <input aria-label={disc} placeholder="e.g. cage 16 x 14mm, 2 screws 4.0 x 14mm"
+                  value={d.atLevel?.[disc] || ''}
+                  onChange={e => set('atLevel', { ...d.atLevel, [disc]: e.target.value })}
+                  style={input} />
+              </div>
+              {(d.parts || []).length > 0 && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4, paddingLeft: 56 }}>
+                  {d.parts.map(part => (
+                    <button key={part} type="button" data-add-part onClick={() => addPart(disc, part)} style={{
+                      padding: '4px 8px', borderRadius: radius.pill, cursor: 'pointer',
+                      border: `1px solid ${colour.line}`, background: colour.canvas, ...text('caption'), color: colour.ink
+                    }}>+ {part}</button>
+                  ))}
+                </div>
+              )}
             </div>
           ))}
         </div>

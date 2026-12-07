@@ -163,6 +163,36 @@ export function isScrewFixation(procedure) {
   return FIXATION.test(text)
 }
 
+// ─── An ACDF reads by disc level (Aimee, 7 Dec 2026) ─────────────────────────
+// "can we get it for ACDF to copy over the screws used in the usage form and
+// then we can just match them to levels ie C3/4 … L/R doesn't apply". An
+// anterior case gets a row per disc level from the booking ("C3-5 ACDF" →
+// C3/4, C4/5), no sides, and the screws and cages off the usage are offered to
+// drop onto each level. With one level they are put there to start with.
+
+const discName = (a, b) => a[0] === b[0] ? `${a}/${b.slice(1)}` : `${a}/${b}`
+
+/** The disc levels a procedure names, in order: "C3-5 ACDF" → C3/4, C4/5. */
+export function discLevelsFrom(procedure) {
+  const text = String(procedure || '')
+  const found = new Set()
+  const range = /\b([CTLS])(\d{1,2})\s*(?:[-\u2013/]|to)\s*([CTLS])?(\d{1,2})\b/gi
+  let m
+  while ((m = range.exec(text))) {
+    const a = SPINE.indexOf(`${m[1].toUpperCase()}${Number(m[2])}`)
+    const b = SPINE.indexOf(`${(m[3] || m[1]).toUpperCase()}${Number(m[4])}`)
+    if (a < 0 || b < 0 || a === b) continue
+    for (let i = Math.min(a, b); i < Math.max(a, b); i++) found.add(i)
+  }
+  return [...found].sort((x, y) => x - y).map(i => discName(SPINE[i], SPINE[i + 1]))
+}
+
+/** "x2" → "2 x ", "1" / blank → "". */
+const howMany = q => {
+  const n = Number(String(q || '').replace(/[^\d.]/g, ''))
+  return n > 1 ? `${n} x ` : ''
+}
+
 const BRANDS = { signus: 'Signus', kt: 'Orthofix', device: 'SeaSpine', e4: 'E4' }
 // Titles the team has used; anything else is the surname alone, to be edited.
 const SURGEON_TITLES = { fowler: 'Mr' }
@@ -185,13 +215,24 @@ export function registrarDraft(record = {}, items = [], booking = null, { system
     .map(s => [BRANDS[inventoryFor?.(s)?.distributor], s].filter(Boolean).join(' '))
     .join(' + ')
   const procedure = booking?.procedure || record.procedure || ''
+  const fixation = isScrewFixation(procedure)
+  const discs = fixation ? [] : discLevelsFrom(procedure)
+  // Screws and cages off the usage, sizes only, to match to the levels.
+  const screws = has(used, /\bscrews?\b/i).filter(i => !/set\s*screw|\bcap\b|tulip|removal/i.test(`${name(i)} ${i.description || ''}`))
+  const parts = [...screws, ...has(used, /cage|interbody|spacer/i)]
+    .map(i => `${howMany(i.quantity)}${sized(i)}`)
+  const atLevel = {}
+  if (discs.length === 1 && screws.length) atLevel[discs[0]] = screws.map(i => `${howMany(i.quantity)}${sized(i)}`).join(', ')
   return {
     patient: String(record.patientSurname || ''),
     consultant: [title, surgeon].filter(Boolean).join(' '),
     system,
-    fixation: isScrewFixation(procedure),
-    levels: isScrewFixation(procedure) ? levelsFrom(procedure) : [],
+    fixation,
+    levels: fixation ? levelsFrom(procedure) : [],
     screws: {},
+    discs,
+    atLevel,
+    parts: [...new Set(parts)],
     rods: has(used, /\brods?\b/i).map(sized).join(', '),
     crossConnector: has(used, /cross|transverse connector/i).length > 0,
     graft: has(used, /allograft|\bdbm\b|boost|bone graft|graft/i)
@@ -213,6 +254,10 @@ export function registrarMessage(d = {}) {
       const v = String(d.screws?.[`${level} ${side}`] || '').trim()
       if (v) lines.push(`${level} ${side}: ${v}`)
     }
+  }
+  for (const disc of d.discs || []) {
+    const v = String(d.atLevel?.[disc] || '').trim()
+    if (v) lines.push(`${disc}: ${v}`)
   }
   lines.push(
     d.rods && `Rods: ${d.rods}`,

@@ -1403,7 +1403,13 @@ fixation only** (Brent, 9 Nov 2026: pedicles and lateral masses, "NOT for ACDF
 or ALIF"): `isScrewFixation` — posterior screw words win (pedicle, lateral
 mass, PSF, PLIF, TLIF, posterior, S2AI, percutaneous, extension), an anterior
 operation alone (ACDF, ALIF, corpectomy…) gets no level rows even when its
-booking says "fixation" for the plate; "+ Add screw levels" brings them back. **RHH cases only**
+booking says "fixation" for the plate; "+ Add screw levels" brings them back. **An ACDF / ALIF reads by disc level**
+(Aimee, 7 Dec 2026: "copy over the screws used in the usage form and then we
+can just match them to levels ie C3/4 … L/R doesn't apply"): `discLevelsFrom`
+gives the booking's disc levels ("C3-5" → C3/4, C4/5; "C7/T1"), each a row
+with one box (`data-disc-level`) and the usage's screws and cages, sizes and
+counts only, as taps (`data-add-part`, `parts` / `atLevel` in the draft); with
+one level its screws are put there to start with. The text reads "C5/6: …". **RHH cases only**
 (Brent, 24 Nov 2026: "we don't need a registrar text message for calvary
 bookings, only for RHH") — `isRhhCase` in `UsageScan.jsx` gates it on the
 Done screen; `registrarRhhOnly.test.jsx`. Consultant titles are guessed

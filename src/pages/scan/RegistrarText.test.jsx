@@ -31,4 +31,34 @@ describe('registrar text form', () => {
     fireEvent.click(document.querySelector('[data-add-screw-levels]'))
     expect(screen.getByLabelText('C5 Left')).toBeInTheDocument()
   })
+
+  // Aimee, 7 Dec 2026: "for ACDF … copy over the screws used in the usage
+  // form and then we can just match them to levels ie C3/4 … L/R doesn't apply".
+  it('gives an ACDF a row per disc level, with the usage screws to tap on', () => {
+    const acdf = {
+      id: 'y', patientSurname: 'Sample', surgeonSurname: 'Fowler',
+      items: [
+        { productName: 'Dakota screw', size: '4.0 x 14mm', quantity: 'x4', referenceCode: 'S-414' },
+        { productName: 'Dakota interbody', size: '16 x 14mm x 7mm', quantity: 'x1' },
+        { productName: 'Dakota interbody', size: '18 x 15mm x 8mm', quantity: 'x1' }
+      ]
+    }
+    render(<RegistrarText caseRecord={acdf} booking={{ procedure: 'C5/6, C6/7 ACDF', kit: 'Dakota' }} />)
+    expect(screen.queryByLabelText('C5 Left')).toBeNull()
+    expect(screen.getByLabelText('C5/6')).toBeInTheDocument()
+    expect(screen.getByLabelText('C6/7')).toBeInTheDocument()
+    const row = document.querySelector('[data-disc-level="C6/7"]')
+    const chips = [...row.querySelectorAll('[data-add-part]')]
+    expect(chips.map(c => c.textContent)).toContain('+ 4 x Dakota screw 4.0 x 14mm')
+    fireEvent.click(chips.find(c => /18 x 15/.test(c.textContent)))
+    const text = document.querySelector('pre').textContent
+    expect(text).toContain('C6/7: Dakota interbody 18 x 15mm x 8mm')
+    expect(text).not.toMatch(/Left|Right|S-414/)
+  })
+
+  it('puts the screws on the level by itself when there is one', () => {
+    const one = { id: 'z', patientSurname: 'Sample', items: [{ productName: 'Plate screw', size: '4.0 x 14mm', quantity: 'x4' }] }
+    render(<RegistrarText caseRecord={one} booking={{ procedure: 'C5/6 ACDF', kit: 'CYLOX' }} />)
+    expect(document.querySelector('pre').textContent).toContain('C5/6: 4 x Plate screw 4.0 x 14mm')
+  })
 })

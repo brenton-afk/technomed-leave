@@ -73,3 +73,15 @@ describe('which cases get screw levels', () => {
     expect(d.fixation).toBe(false)
   })
 })
+
+describe('disc levels for an anterior case (Aimee, 7 Dec 2026)', () => {
+  it('reads disc levels from the booking', async () => {
+    const { discLevelsFrom } = await import('./usageText.js')
+    expect(discLevelsFrom('C5/6 ACDF')).toEqual(['C5/6'])
+    expect(discLevelsFrom('C3-5 ACDF')).toEqual(['C3/4', 'C4/5'])
+    expect(discLevelsFrom('C3/4, C5/6 ACDF')).toEqual(['C3/4', 'C5/6'])
+    expect(discLevelsFrom('C6/7 C7/T1 ACDF')).toEqual(['C6/7', 'C7/T1'])
+    expect(discLevelsFrom('L5/S1 ALIF')).toEqual(['L5/S1'])
+    expect(discLevelsFrom('C6 corpectomy')).toEqual([])
+  })
+})
