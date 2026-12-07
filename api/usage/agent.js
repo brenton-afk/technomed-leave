@@ -24,6 +24,7 @@ import { loanStampFlags, stockConflicts, withStock } from '../../src/usageLoanCh
 import { quantityGaps, quantityGapMessage } from '../../src/usageItemCheck.js'
 import { splitBoostReadings, boostPagesFromWhole, cleanBoostPages, splitPages } from '../_boostPages.js'
 import { splitDtbvReadings, dtbvPagesFromWhole, splitFormPages, DTBV_FORM_FILE } from '../_dtbvPages.js'
+import { snapshotAsRead, portalCorrections, unsignedForms, unsignedMessage } from '../../src/usageCorrections.js'
 import {
   caseFolderPath, saveUsageFiles, dropboxConfigured,
   listFolder, temporaryLink, resourcesRoot, usageRoot, patientHistory, uploadFile, caseFoldersOnDay, downloadFile
@@ -62,6 +63,9 @@ Return ONLY a JSON object (no markdown fences, no preamble, no trailing commenta
   "pageType": "usage | boost_tracking | dtbv_allograft | other — for a single page: what THIS page is (see below)",
   "boostTrackingPages": [],
   "dtbvAllograftPages": [],
+  "formSigned": "for a single page that is a Boost tracking form or a DTBV allograft form: true if its signature space is signed, false if it is blank; null for any other page",
+  "boostFormSigned": "true or false for the Boost tracking form's signature, null if there is none",
+  "dtbvFormSigned": "true or false for the DTBV allograft form's signature, null if there is none",
   "patientSurname": "",
   "surgeonName": "",
   "date": "YYYY-MM-DD, or the raw text if you cannot resolve it",
@@ -92,6 +96,7 @@ How to tell the forms apart (fill "pageType", "boostTrackingPages" and "dtbvAllo
 - "dtbv_allograft": the Donor Tissue Bank of Victoria allograft form — headed or branded Donor Tissue Bank of Victoria, DTBV, VIFM or Victorian Institute of Forensic Medicine, or an allograft / tissue usage or recipient record for CBM or DBM bone (cancellous or cortical bone matrix, demineralised bone), usually with tissue ID / lot numbers like CBM-######-##-##, the recipient's date of birth and sex, and a signature. List its page numbers in "dtbvAllograftPages".
 - "boost_tracking": Device Technologies' / Australian Biotechnologies' Boost allograft patient tracking form. List its page numbers in "boostTrackingPages".
 - "usage": the hospital's record of implantable / rebatable / chargeable items used (Calvary or Royal Hobart).
+A Boost tracking form and a DTBV allograft form each have a signature space (the clinician's or nurse's signature). Say whether it is signed — a handwritten signature or initials in it — in "formSigned" (and "boostFormSigned" / "dtbvFormSigned"); false only when the space is visibly empty.
 When in doubt between "usage" and "dtbv_allograft" for a page whose only content is allograft tissue details with recipient details, it is "dtbv_allograft".`
 
 export default async function handler(req, res) {
@@ -243,10 +248,13 @@ export function mergeExtractions(readings) {
 async function readForm(pages) {
   if (!FAST) {
     const whole = await readOnce(pages, 'high')
+    const boostPages = boostPagesFromWhole(whole.extracted, pages.length)
+    const dtbvPages = dtbvPagesFromWhole(whole.extracted, pages.length)
     return {
       ...whole,
-      boostPages: boostPagesFromWhole(whole.extracted, pages.length),
-      dtbvPages: dtbvPagesFromWhole(whole.extracted, pages.length),
+      boostPages,
+      dtbvPages,
+      unsigned: unsignedForms({ whole: whole.extracted, boostPages, dtbvPages }),
       documentKind: documentKindOf(whole.extracted?.documentKind)
     }
   }
@@ -275,6 +283,8 @@ async function readForm(pages) {
     truncated: readings.some(r => r.truncated),
     boostPages: split.boostPages,
     dtbvPages: dtbv.dtbvPages,
+    // An allograft form left unsigned stops the usage (Brent, 7 Dec 2026).
+    unsigned: unsignedForms({ readings: readings.map(r => r.extracted), boostPages: split.boostPages, dtbvPages: dtbv.dtbvPages }),
     documentKind: documentKindOfPages(readings.map(r => r.extracted?.documentKind))
   }
 }
@@ -299,8 +309,8 @@ async function handleScan(req, res, session) {
 
   const pages = validatePages(req.body?.pages)
 
-  const { extracted, truncated, boostPages = [], dtbvPages = [], documentKind = '' } = await readForm(pages)
-  const caseRecord = normaliseCase(extracted, {
+  const { extracted, truncated, boostPages = [], dtbvPages = [], unsigned = [], documentKind = '' } = await readForm(pages)
+  let caseRecord = normaliseCase(extracted, {
     // The device's own date. The server has none to offer: Vercel runs in UTC, so
     // through a Hobart evening its "today" is already tomorrow here, and a case
     // scanned at 8pm would be filed under the wrong day.
@@ -335,6 +345,11 @@ async function handleScan(req, res, session) {
   caseRecord.boostPages = boostPages
   // And the DTBV allograft form's: they go with the DTBV email alone.
   caseRecord.dtbvPages = dtbvPages
+  // A Boost / DTBV allograft form read as unsigned: the review stops on it.
+  caseRecord.unsignedForms = unsigned
+  // What the form said, so whatever the rep changes is listed on the filed
+  // form (src/usageCorrections.js).
+  caseRecord = snapshotAsRead(caseRecord)
 
   return res.status(200).json({
     case: caseRecord,
@@ -405,6 +420,12 @@ async function handleSave(req, res, session) {
   if (noQuantity.length) {
     return res.status(400).json({ error: quantityGapMessage(noQuantity), quantityMissing: true })
   }
+  // An unsigned Boost or DTBV allograft form (Brent, 7 Dec 2026): never filed
+  // or sent — the form is signed and scanned again.
+  const unsignedNow = Array.isArray(incoming.unsignedForms) ? incoming.unsignedForms : []
+  if (unsignedNow.length) {
+    return res.status(400).json({ error: unsignedMessage(unsignedNow), unsignedForm: true })
+  }
   if (blocking.length) {
     return res.status(400).json({ error: `Complete these before saving: ${blocking.join(', ')}` })
   }
@@ -444,8 +465,11 @@ async function handleSave(req, res, session) {
   // The DTBV allograft form likewise (api/_dtbvPages.js, Brent 26 Nov 2026).
   const dtbvPages = cleanBoostPages(incoming.dtbvPages, pages.length)
   const { usagePages, trackingPages, dtbvPages: dtbvFormPages } = splitFormPages(pages, { boostPages, dtbvPages })
+  // What was changed in the portal, as a last page of the filed form (Aimee).
+  const corrections = { lines: portalCorrections(caseRecord), by: session.name }
+  caseRecord.corrections = corrections.lines
   const [scanPdf, usageSheet, trackingPdf, dtbvPdf] = await Promise.all([
-    buildScanPdf(usagePages.length ? usagePages : pages),
+    buildScanPdf(usagePages.length ? usagePages : pages, { corrections }),
     // The Dropbox copy: every distributor's items together, and the only place
     // that records who scanned it and which rows never left the building.
     buildUsageWorkbook(caseRecord, included, { internal: true }),
@@ -637,11 +661,13 @@ async function handleEmail(req, res, session) {
         dtbvPages: cleanBoostPages(record.dtbvPages, valid.length)
       })
       trackingPages = split.trackingPages
+      // The corrections page goes with the form here too, as filed.
+      const corrections = { lines: Array.isArray(record.corrections) ? record.corrections : portalCorrections(record), by: record.repName || session.name }
       if (split.dtbvPages.length) {
-        dtbvScanPdf = await buildScanPdf([...split.usagePages, ...split.dtbvPages])
+        dtbvScanPdf = await buildScanPdf([...split.usagePages, ...split.dtbvPages], { corrections })
         dtbvFormOnly = await buildScanPdf(split.dtbvPages)
       }
-      if (split.usagePages.length) scanPdf = await buildScanPdf(split.usagePages)
+      if (split.usagePages.length) scanPdf = await buildScanPdf(split.usagePages, { corrections })
       else scanError = split.trackingPages.length
         ? 'only the Boost tracking form was scanned — the chargeable items form was not'
         : 'only the DTBV allograft form was scanned — the chargeable items form was not'

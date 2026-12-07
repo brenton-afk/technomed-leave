@@ -54,7 +54,7 @@ describe('nothing is filed or sent without them', () => {
     expect(agent).toMatch(/never assume 1 from a sticker/)
     expect(agent).toMatch(/"quantityWritten"/)
   })
-  it('the review says so and the send buttons are off, with no way past but scanning again', () => {
+  it('the review says so and the send buttons are off until the form is rescanned or each quantity entered', () => {
     expect(screen).toMatch(/data-qty-missing role="alert"/)
     expect(screen).toMatch(/You forgot the quantities/)
     expect(screen).toMatch(/\|\| noQuantity\.length > 0/)

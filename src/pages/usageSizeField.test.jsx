@@ -31,3 +31,13 @@ describe('usage review: the rep', () => {
     expect(src).not.toMatch(/form reads "\$\{caseRecord\.repNameOnForm\}"/)
   })
 })
+
+// Aimee, 7 Dec 2026 (Brent: "build your suggestions"): a blank quantity can be
+// entered on the review instead of rescanning, marked so the filed form says so.
+describe('usage review: a quantity entered in the portal', () => {
+  it('offers a box per item and marks the line as entered', () => {
+    expect(src).toMatch(/<QuantityEntry key=\{it\.id\} item=\{it\} onEnter=\{v => enterQuantity\(it\.id, v\)\} \/>/)
+    expect(src).toMatch(/quantity: n, quantityMissing: false, quantityEntered: true/)
+    expect(src).toMatch(/data-qty-use disabled=\{!ok\}/)
+  })
+})

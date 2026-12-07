@@ -1452,6 +1452,29 @@ Confirm and Test send are off, and the only way on is **Scan the form again**
 (`data-qty-rescan`) — typing a number in the portal does not clear it, because
 the form is the record. `action=save` refuses it (400, `quantityMissing`) before
 anything is filed or emailed. `api/usageQuantity.test.js`.
+**…or entered in the portal, and marked** (Aimee via Brent, 7 Dec 2026:
+"no written usage should trigger us to need to rescan"; "build your
+suggestions"): each item in that banner has a box and **Use**
+(`QuantityEntry`, `data-qty-entry` / `data-qty-use`) — the line gets the
+number, `quantityMissing: false`, `quantityEntered: true`; Scan the form again
+stays beside it. **Everything changed in the portal goes on the filed form**
+(Aimee: "any changes made in the 'resolve' area … updated on the saved dropbox
+form as well for billing"): `src/usageCorrections.js` (pure,
+`usageCorrections.test.js`) — `snapshotAsRead` keeps what was read (header and
+each item's name, code, size, lot, quantity as `asRead`) at the end of
+`action=scan`; `portalCorrections` lists every difference at save (a header
+field, a line's field, a code put right from the price list, a quantity
+entered, a line left out, a line added), kept as `corrections` on the record,
+and `buildScanPdf(pages, { corrections })` adds a last page **Corrections made
+in the portal** to the filed scan and to the scan emailed to distributors (none
+when nothing changed). **An unsigned allograft form stops the usage** (Brent,
+same day: "Don't let the usage be sent if the Boost allograft form, or the DTBV
+allograft form is not signed"): the reader gives `formSigned` per page
+(`boostFormSigned` / `dtbvFormSigned` on a whole read), `unsignedForms` lists
+the Boost / DTBV pages read as unsigned into `caseRecord.unsignedForms`, the
+review shows a red **The allograft form is not signed** (`data-form-unsigned`)
+with Scan the form again only, and `action=save` refuses it (400,
+`unsignedForm`). Only a page read as unsigned stops it — no answer does not.
 
 ### Amending a sent usage (Aimee and Brent, 4 Nov 2026)
 

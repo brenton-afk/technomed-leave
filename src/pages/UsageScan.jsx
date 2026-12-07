@@ -13,6 +13,7 @@ import { partitionItems } from '../usageReview.js'
 import { useIsDesktop } from '../design/viewport.js'
 import { Header as ShellHeader } from '../design/Shell.jsx'
 import { itemGaps, suggestedCode, quantityGaps, quantityGapMessage } from '../usageItemCheck.js'
+import { unsignedMessage } from '../usageCorrections.js'
 import { loanStampFlags, stockConflicts, asConsignment } from '../usageLoanCheck.js'
 import KitAfterCase from './cases/KitAfterCase.jsx'
 import { SURGEON_KEYS, normaliseSurgeon } from '../clinicalPlan/parse.js'
@@ -671,6 +672,18 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
     }))
   }
 
+  // A quantity blank on the form, entered here (Aimee, 7 Dec 2026: "no
+  // written usage should trigger us to need to rescan"). Marked, so the filed
+  // form's corrections page says it was entered in the portal.
+  function enterQuantity(id, value) {
+    const n = parseInt(value, 10)
+    if (!Number.isFinite(n) || n < 1 || n > 99) return
+    setCaseRecord(c => ({
+      ...c,
+      items: c.items.map(it => it.id === id ? { ...it, quantity: n, quantityMissing: false, quantityEntered: true } : it)
+    }))
+  }
+
   function toggleExcluded(id) {
     setCaseRecord(c => ({
       ...c,
@@ -1077,8 +1090,11 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
     // No quantity written on the form (Brent, 7 Dec 2026): nothing goes until
     // the form is filled in and scanned again — there is no tick to get past it.
     const noQuantity = quantityGaps(caseRecord.items)
+    // An unsigned Boost / DTBV allograft form (Brent, 7 Dec 2026): only a
+    // signed form, scanned again, gets past it.
+    const unsignedForms = caseRecord.unsignedForms || []
     const loanBlocked = (loanFlags.length > 0 && !caseRecord.loanConfirmed) || (conflicts.length > 0 && !caseRecord.stockConfirmed)
-      || noQuantity.length > 0
+      || noQuantity.length > 0 || unsignedForms.length > 0
 
     return (
       <div style={{ minHeight: '100%', background: colour.canvas, fontFamily: '-apple-system,sans-serif' }}>
@@ -1086,15 +1102,28 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
         <div style={{ padding: 16 }}>
           {error && <Banner tone="danger">{error}</Banner>}
           {notice && <Banner tone="warning">{notice}</Banner>}
+          {unsignedForms.length > 0 && (
+            <div data-form-unsigned role="alert" style={{ background: colour.dangerSoft, border: `1px solid ${colour.danger}`, borderRadius: 12, padding: 14, marginBottom: 14 }}>
+              <div style={{ fontSize: 15, fontWeight: 700, color: colour.danger, marginBottom: 6 }}>The allograft form is not signed</div>
+              <div style={{ fontSize: 13, color: NAVY, lineHeight: 1.5, marginBottom: 10 }}>{unsignedMessage(unsignedForms)}</div>
+              <button type="button" data-unsigned-rescan onClick={() => setStep('capture')} disabled={busy}
+                style={{ fontSize: 14, fontWeight: 700, padding: '10px 16px', minHeight: 44, borderRadius: 10, border: 'none', background: colour.danger, color: 'white', cursor: 'pointer' }}>
+                Scan the form again
+              </button>
+            </div>
+          )}
           {noQuantity.length > 0 && (
             <div data-qty-missing role="alert" style={{ background: colour.dangerSoft, border: `1px solid ${colour.danger}`, borderRadius: 12, padding: 14, marginBottom: 14 }}>
               <div style={{ fontSize: 15, fontWeight: 700, color: colour.danger, marginBottom: 6 }}>You forgot the quantities</div>
               <div style={{ fontSize: 13, color: NAVY, lineHeight: 1.5, marginBottom: 8 }}>{quantityGapMessage(noQuantity)}</div>
               <div style={{ fontSize: 12, color: MUTED, lineHeight: 1.5, marginBottom: 10 }}>
-                This usage cannot be filed or sent until every item has its quantity on the form.
+                Or enter each one here — the filed form will say it was entered in the portal.
               </div>
+              {noQuantity.map(it => (
+                <QuantityEntry key={it.id} item={it} onEnter={v => enterQuantity(it.id, v)} />
+              ))}
               <button type="button" data-qty-rescan onClick={() => setStep('capture')} disabled={busy}
-                style={{ fontSize: 14, fontWeight: 700, padding: '10px 16px', minHeight: 44, borderRadius: 10, border: 'none', background: colour.danger, color: 'white', cursor: 'pointer' }}>
+                style={{ fontSize: 14, fontWeight: 700, padding: '10px 16px', minHeight: 44, borderRadius: 10, border: 'none', background: colour.danger, color: 'white', cursor: 'pointer', marginTop: 4 }}>
                 Scan the form again
               </button>
             </div>
@@ -1554,6 +1583,22 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
         }}>
         Start again
       </button>
+    </div>
+  )
+}
+
+/** One item whose quantity is blank on the form: a box and Use (Aimee, 7 Dec 2026). */
+function QuantityEntry({ item, onEnter }) {
+  const [value, setValue] = useState('')
+  const ok = /^\d{1,2}$/.test(value) && Number(value) >= 1
+  return (
+    <div data-qty-entry style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 64px auto', gap: 8, alignItems: 'center', marginBottom: 8 }}>
+      <span style={{ fontSize: 13, color: NAVY, overflowWrap: 'anywhere' }}>{item.productName || item.description || item.referenceCode || 'Item'}{item.size ? ` · ${item.size}` : ''}</span>
+      <input inputMode="numeric" aria-label={`Quantity for ${item.productName || item.description || 'item'}`} value={value}
+        onChange={e => setValue(e.target.value.replace(/\D/g, '').slice(0, 2))}
+        style={{ minHeight: 40, padding: '6px 8px', borderRadius: 8, border: `1px solid ${colour.line}`, fontSize: 16, boxSizing: 'border-box', width: '100%' }} />
+      <button type="button" data-qty-use disabled={!ok} onClick={() => onEnter(value)}
+        style={{ minHeight: 40, padding: '0 12px', borderRadius: 8, border: 'none', background: ok ? colour.accent : colour.line, color: 'white', fontWeight: 700, cursor: ok ? 'pointer' : 'default' }}>Use</button>
     </div>
   )
 }
