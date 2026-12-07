@@ -41,6 +41,8 @@ export const DIVISION_TINT = {
 const tintOfDivision = d => DIVISION_TINT[d] || PROJECT_TINTS.slate
 
 const PREFS_KEY = 'tm_projects_view'
+const formatShortDay = d => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-AU', { timeZone: 'UTC', day: 'numeric', month: 'short' })
+
 function loadPrefs() {
   try { return JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') || {} } catch { return {} }
 }
@@ -104,7 +106,10 @@ export default function Workspace({
   projects = [], items = [], user, today, wide,
   onOpenProject, onOpenTask, onMove, onCreateProject, busyProject, onAdd, adding, canPrivate,
   // Given by Projects.jsx, whose one row of tabs chooses it on a phone.
-  phoneTab: phoneTabGiven
+  phoneTab: phoneTabGiven,
+  // The next meeting's agenda: which projects are on it, and Erin's one tap
+  // to put one on (Brent, 7 Dec 2026). Null when it could not be read.
+  agenda = null, onOpenMeeting = null
 }) {
   const me = STAFF.find(p => p.email === user?.email)
   const isMine = task => (me ? isAssignedTo(task, me) : peopleOn(task).includes(user?.name))
@@ -484,10 +489,13 @@ export default function Workspace({
               {here.map((p, i) => {
                 const progress = progressOf(p, items)
                 const tint = p.division ? tintOfDivision(p.division).solid : tintOf(p.colour).solid
+                const onAgenda = agenda?.on?.has(String(p.id))
+                const mayAdd = !onAgenda && agenda?.canEdit && !p.private && !p.archived && openIn(p.id) > 0
                 return (
-                  <button key={p.id} type="button" onClick={() => onOpenProject(p)} aria-label={`Open the ${p.name} board`}
-                    style={{ display: 'flex', alignItems: 'center', gap: space.sm, width: '100%', textAlign: 'left', cursor: 'pointer', background: 'none', border: 'none',
-                      borderTop: i ? `1px solid ${colour.lineSoft}` : 'none', padding: `${space.sm}px ${space.md}px`, minHeight: 56 }}>
+                  <div key={p.id} style={{ display: 'flex', alignItems: 'center', borderTop: i ? `1px solid ${colour.lineSoft}` : 'none' }}>
+                  <button type="button" onClick={() => onOpenProject(p)} aria-label={`Open the ${p.name} board`}
+                    style={{ display: 'flex', alignItems: 'center', gap: space.sm, flex: 1, minWidth: 0, textAlign: 'left', cursor: 'pointer', background: 'none', border: 'none',
+                      padding: `${space.sm}px ${space.md}px`, minHeight: 56 }}>
                     <Ring fraction={progress.fraction} tint={tint} />
                     <span style={{ flex: 1, minWidth: 0 }}>
                       <span style={{ ...text('bodyStrong'), color: colour.ink, display: 'block' }}>{p.private ? '🔒 ' : ''}{p.name}</span>
@@ -499,6 +507,18 @@ export default function Workspace({
                     <span style={{ ...text('caption'), color: colour.inkFaint, fontVariantNumeric: 'tabular-nums' }}>{progress.done}/{progress.total}</span>
                     <span aria-hidden="true" style={{ color: colour.inkFaint }}>›</span>
                   </button>
+                  {onAgenda && (
+                    <span data-on-agenda={p.id} style={{ ...text('caption'), fontWeight: 700, color: colour.accentDeep, background: colour.accentSoft, borderRadius: radius.pill, padding: '4px 10px', marginRight: space.sm, whiteSpace: 'nowrap' }}>
+                      On {agenda.date ? formatShortDay(agenda.date) : 'next'} agenda ✓
+                    </span>
+                  )}
+                  {mayAdd && (
+                    <button type="button" data-add-to-agenda={p.id} onClick={() => agenda.add(p)}
+                      style={{ ...text('caption'), fontWeight: 700, color: colour.navy, background: colour.surface, border: `1px solid ${colour.line}`, borderRadius: radius.pill, padding: '6px 10px', marginRight: space.sm, minHeight: 34, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                      + Next agenda
+                    </button>
+                  )}
+                  </div>
                 )
               })}
             </div>
@@ -848,7 +868,7 @@ export default function Workspace({
     return (
       <div>
         {!phoneTabGiven && phoneTabs}
-        <MyToDo name={me?.firstName} tasks={live.filter(isMine)} today={today}
+        <MyToDo name={me?.firstName} tasks={live.filter(isMine)} today={today} onOpenMeeting={onOpenMeeting}
           projectFor={projectFor}
           tintFor={p => (p.division ? tintOfDivision(p.division) : tintOf(p.colour))}
           onTick={tick} onOpenTask={onOpenTask} quickAdd={quickAdd} />

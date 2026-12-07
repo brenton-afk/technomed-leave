@@ -60,7 +60,7 @@ function Section({ title, list, note }) {
   )
 }
 
-export default function MeetingReport({ user, items, today, onClose }) {
+export default function MeetingReport({ user, items, today, onClose, initialId = '' }) {
   useBackLayer(true, () => onClose?.()) // the phone's back button closes it
   const [meetings, setMeetings] = useState(null)
   const [error, setError] = useState('')
@@ -78,11 +78,12 @@ export default function MeetingReport({ user, items, today, onClose }) {
         setMeetings(b.meetings || [])
         // The last meeting before today is where the period starts.
         const last = (b.meetings || []).find(m => m.date <= today) || (b.meetings || [])[0]
-        if (last) setFromId(last.id)
+        const asked = initialId && (b.meetings || []).find(m => m.id === initialId)
+        if (asked || last) setFromId((asked || last).id)
       })
       .catch(err => live && setError(err.message))
     return () => { live = false }
-  }, [user?.token, today])
+  }, [user?.token, today, initialId])
 
   const meeting = meetings?.find(m => m.id === fromId)
   const report = useMemo(() => (meeting ? meetingReport(items, meeting, { to, today }) : null), [items, meeting, to, today])

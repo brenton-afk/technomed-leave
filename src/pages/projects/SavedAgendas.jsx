@@ -13,7 +13,7 @@ const dmy = d => (d ? new Date(`${d}T12:00:00`).toLocaleDateString('en-AU', { we
 const short = d => (d ? new Date(`${d}T12:00:00`).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Australia/Hobart' }) : '')
 const first = name => String(name || '').split(' ')[0]
 
-function SavedOne({ agenda, onNote }) {
+export function SavedOne({ agenda, onNote }) {
   const btn = on => ({ ...text('caption'), fontWeight: 700, minHeight: 38, padding: `0 ${space.md}px`, borderRadius: radius.pill, cursor: 'pointer', ...(on ? face.navy : face.secondary) })
   const card = { background: colour.surface, border: border.hairline, borderRadius: radius.card, padding: space.md }
   async function download() {

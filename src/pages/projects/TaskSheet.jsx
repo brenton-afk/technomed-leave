@@ -43,8 +43,7 @@ const control = {
 }
 
 export default function TaskSheet({
-  task, project, projects, busy, onChange, onComment, onArchive, onDelete, onClose
-}) {
+  task, project, projects, busy, onChange, onComment, onArchive, onDelete, onClose, onOpenMeeting }) {
   useBackLayer(true, onClose) // the phone's back button closes it (src/backButton.js)
   const [update, setUpdate] = useState('')
   const [confirmingDelete, setConfirmingDelete] = useState(false)
@@ -163,11 +162,17 @@ export default function TaskSheet({
         {/* Where it came from, if anywhere. Kept because "we agreed this at the
             spine meeting on the 28th" is most of what makes a task credible a
             month later. */}
-        {task.sourceMeetingTitle && (
+        {task.sourceMeetingTitle && (task.sourceMeetingId && onOpenMeeting ? (
+          // Back to the meeting that raised it (Brent, 7 Dec 2026).
+          <button type="button" data-open-meeting={task.sourceMeetingId} onClick={() => onOpenMeeting(task.sourceMeetingId)}
+            style={{ ...text('caption'), fontWeight: 600, color: colour.accentDeep, background: colour.accentSoft, border: 'none', borderRadius: 999, padding: '6px 12px', marginBottom: space.md, cursor: 'pointer' }}>
+            From {task.sourceMeetingTitle} · {formatDate(task.sourceMeetingDate)} ›
+          </button>
+        ) : (
           <div style={{ ...text('caption'), color: colour.inkFainter, marginBottom: space.md }}>
             From {task.sourceMeetingTitle} · {formatDate(task.sourceMeetingDate)}
           </div>
-        )}
+        ))}
 
         {/* ── The thread ── */}
         <div style={{

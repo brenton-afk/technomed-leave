@@ -8,7 +8,7 @@ import Cases from './pages/Cases.jsx'
 import { Screens, LazyScreen, prefetchScreens } from './lazyScreens.jsx'
 // Loaded when opened rather than with the app — see lazyScreens.jsx.
 const {
-  LeaveForm, MyLeave, OnCall, Incidents, Policies, KitRoom, Projects, TeamLeader, UsageScan, ScanTab, TheatreGuides, Chat, Timesheets,
+  LeaveForm, MyLeave, OnCall, Incidents, Policies, Meetings, KitRoom, Projects, TeamLeader, UsageScan, ScanTab, TheatreGuides, Chat, Timesheets,
   AdminPortal, FileBrowser, Resources, PatientHistory, Notifications
 } = Screens
 import FaceIdSetup from './pages/FaceIdSetup.jsx'
@@ -83,7 +83,7 @@ const SELF_BACK = new Set([
   'notifications', 'payslips',
   // Migrated to design/Shell.jsx's Header, so they draw their own.
   'kitroom', 'projects', 'teamlead', 'timesheets', 'leave', 'treasury', 'events',
-  'myleave', 'oncall', 'policies', 'incidents'
+  'myleave', 'oncall', 'policies', 'incidents', 'meetings'
 ])
 
 // Matches the server-side session TTL in api/_auth.js.
@@ -499,7 +499,7 @@ export default function App() {
       return <ScanTab user={user} onNavigate={navigate} />
     }
 
-    if (tab === 'projects') return <Projects user={user} />
+    if (tab === 'projects') return <Projects user={user} onNavigate={navigate} />
 
     if (tab === 'kit') {
       switch (sub) {
@@ -523,6 +523,8 @@ export default function App() {
         case 'incidents': return <Incidents user={user} onBack={back} />
         // Policies and procedures from Dropbox (Brent, 1 Dec 2026).
         case 'policies': return <Policies user={user} onBack={back} />
+        // Meetings, out of Projects into a section of their own (Brent, 7 Dec 2026).
+        case 'meetings': return <Meetings key={nav.meeting || ''} user={user} onBack={back} openMeeting={nav.meeting || ''} />
         case 'treasury':
           return <Treasury user={user} notice={nav.notice} onBack={back} />
         case 'events':
@@ -775,6 +777,8 @@ export function movedTarget(nav) {
   // Option B of 1 Dec 2026 (Brent): the business's things to Office, files to Scan.
   if (nav?.tab === 'me' && ['incidents', 'policies', 'events', 'treasury'].includes(nav.sub)) return { ...nav, tab: 'office' }
   if (nav?.tab === 'me' && ['patient', 'usagefiles'].includes(nav.sub)) return { ...nav, tab: 'scan' }
+  // Meetings left Projects for Office (Brent, 7 Dec 2026).
+  if (nav?.tab === 'projects' && ['meeting', 'meetings', 'capture'].includes(nav.sub)) return { ...nav, tab: 'office', sub: 'meetings' }
   return nav
 }
 

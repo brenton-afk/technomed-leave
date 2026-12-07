@@ -48,7 +48,8 @@ export const SCREENS = [
   { label: 'Theatre guides & preference cards', words: 'theatre guide guides preference preferences cards surgeon', to: { tab: 'kit', sub: 'guides' } },
   { label: 'Resources', words: 'resources documents ifu brochures files', to: { tab: 'kit', sub: 'resources' } },
   { label: 'Team leader', words: 'team leader run sheet runsheet rota', to: { tab: 'cases', sub: 'teamlead' } },
-  { label: 'Projects & To Do', words: 'projects project tasks to do todo meeting minutes actions', to: { tab: 'projects' } },
+  { label: 'Projects & To Do', words: 'projects project tasks to do todo actions', to: { tab: 'projects' } },
+  { label: 'Meetings', words: 'meeting meetings agenda minutes actions live staff', to: { tab: 'office', sub: 'meetings' } },
   { label: 'Stock take', words: 'stock take count', to: { tab: 'kit', sub: 'stock' } },
   { label: 'Notifications', words: 'notifications alerts push', to: { tab: 'me', sub: 'notifications' } },
   { label: 'Admin portal', words: 'admin invoices quotes notices email log approve leave timesheets system xero dropbox', to: { tab: 'admin' }, admin: true }

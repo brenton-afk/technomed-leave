@@ -89,6 +89,7 @@ export default async function handler(req, res) {
   if (action === 'task') return handleTask(req, res, session)
   // The meetings whose action items went to the team, for the meeting report.
   if (action === 'meetings') return handleMeetings(req, res)
+  if (action === 'meeting') return handleOneMeeting(req, res)
   // The next meeting's agenda: everyone reads it, Erin writes it.
   if (action === 'agenda') return handleAgenda(req, res, session)
   if (action === 'agenda-setup') return handleAgendaSetup(req, res, session)
@@ -118,6 +119,22 @@ async function handleMeetings(req, res) {
       items: Array.isArray(m.actionItems) ? m.actionItems.length : 0 }))
     .sort((a, b) => String(b.date).localeCompare(String(a.date)))
   return res.status(200).json({ meetings })
+}
+
+/**
+ * One filed meeting's minutes, for the meeting's own page (Meetings → a past
+ * meeting → Minutes; Brent, 7 Dec 2026). Sent meetings only, as the list.
+ */
+async function handleOneMeeting(req, res) {
+  if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' })
+  const id = String(req.query.id || '')
+  if (!/^[\w:-]{4,80}$/.test(id)) return res.status(400).json({ error: 'Which meeting?' })
+  const m = await getMeeting(id)
+  if (!m || m.status !== 'sent') return res.status(404).json({ error: 'That meeting could not be found' })
+  return res.status(200).json({ meeting: {
+    id: m.id, title: m.title || 'Meeting', date: m.date || String(m.createdAt || '').slice(0, 10),
+    summary: String(m.summary || ''), transcript: String(m.transcript || ''), live: Boolean(m.live)
+  } })
 }
 
 // ─── The live meeting (Brent, 11 Nov 2026) ────────────────────────────────────
@@ -741,8 +758,16 @@ async function handleReadFile(req, res) {
 
 async function handleAddTask(req, res, session) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
-  const { task, assignee, priority, due_date: dueDate, notes, addedByEmail, projectId } = req.body || {}
+  const { task, assignee, priority, due_date: dueDate, notes, addedByEmail, projectId, meetingId } = req.body || {}
   if (!String(task || '').trim()) return res.status(400).json({ error: 'Say what the task is' })
+  // An action added on a meeting's own page belongs to that meeting
+  // (Brent, 7 Dec 2026), so it counts on its Actions tab and in its report.
+  let fromMeeting = null
+  if (meetingId) {
+    const m = /^[\w:-]{4,80}$/.test(String(meetingId)) ? await getMeeting(String(meetingId)) : null
+    if (!m || m.status !== 'sent') return res.status(404).json({ error: 'That meeting could not be found' })
+    fromMeeting = { sourceMeetingId: m.id, sourceMeetingTitle: m.title || 'Meeting', sourceMeetingDate: m.date || String(m.createdAt || '').slice(0, 10) }
+  }
   if (projectId && (await hiddenProjectIdsFor(session?.email)).has(String(projectId))) {
     return res.status(404).json({ error: 'That project is not there' })
   }
@@ -762,7 +787,8 @@ async function handleAddTask(req, res, session) {
       ? { projectId: String(projectId) } : {}),
     // No meeting behind it. Said rather than left blank, so the board can show
     // where a task came from without having to guess from a missing field.
-    source: 'typed',
+    source: fromMeeting ? 'meeting' : 'typed',
+    ...(fromMeeting || {}),
     addedByEmail: addedByEmail || null,
     createdAt: new Date().toISOString()
   }

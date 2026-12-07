@@ -170,6 +170,10 @@ export function OfficeHub({ user, onNavigate, treasury = false, events = false }
       <Header eyebrow="TechnoMed" title="Office" />
       <Body>
         <NavGroup label="For everyone" first>
+          {/* Meetings, their own section (Brent, 7 Dec 2026): the next agenda,
+              the live meeting, every meeting held and its actions. */}
+          <NavCard icon={IconChat} label="Meetings" tint="ocean"
+            detail="Next agenda, start the meeting, past meetings and their actions" onClick={go({ tab: 'office', sub: 'meetings' })} />
           {/* Policies and procedures from Dropbox (Brent, 1 Dec 2026). */}
           <NavCard icon={IconFile} label="Policies & procedures" tint="navy"
             detail="Leave, WHS, accounts, EAP and more — read on your phone" onClick={go({ tab: 'office', sub: 'policies' })} />

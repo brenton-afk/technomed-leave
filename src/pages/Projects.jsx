@@ -17,6 +17,8 @@ import TaskSheet from './projects/TaskSheet.jsx'
 import { DIVISIONS, isAssignedTo, peopleOn } from '../projects/model.js'
 import { useIsDesktop } from '../design/viewport.js'
 import Suggested from './projects/Suggested.jsx'
+import { editItems } from './projects/Agenda.jsx'
+import { projectsOnAgenda } from '../meetings/model.js'
 import {
   PRIORITY_COLOURS as PRIORITY_COLORS, PRIORITY_LABELS,
   formatDate, todayISO, tintOf
@@ -28,7 +30,7 @@ function formatElapsed(seconds) {
   return `${m}:${s}`
 }
 
-export default function Projects({ user, onBack }) {
+export default function Projects({ user, onBack, onNavigate }) {
   // Every call below carries this. The endpoint behind them holds meeting
   // recordings, their transcripts and the shared worklist, and until now none
   // of it asked who was calling.
@@ -112,6 +114,47 @@ export default function Projects({ user, onBack }) {
   const timerRef = useRef(null)
 
   useEffect(() => { loadWorklist() }, [])
+
+  // The next meeting's agenda, for the projects that are on it and Erin's
+  // "+ Next agenda" (Brent, 7 Dec 2026 — mock-up 3 of the meetings overhaul).
+  const [agendaInfo, setAgendaInfo] = useState(null)
+  const loadAgenda = useCallback(async () => {
+    try {
+      const res = await fetch('/api/meetings/agent?action=agenda', { headers: auth })
+      if (res.ok) setAgendaInfo(await res.json())
+    } catch { /* the chips just do not show */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.token])
+  useEffect(() => { loadAgenda() }, [loadAgenda])
+
+  /** Erin's one tap: the project onto the next agenda, its open tasks as the points. */
+  async function addToAgenda(project) {
+    setError('')
+    try {
+      const res = await fetch('/api/meetings/agent?action=agenda', { headers: auth })
+      const cur = await res.json()
+      if (!res.ok || !cur.agenda) throw new Error(cur.error || 'Set up the next meeting on the agenda first')
+      if (projectsOnAgenda(cur.agenda).has(String(project.id))) { setAgendaInfo(cur); return }
+      const sug = (cur.suggestions || []).find(s => s.projectId === String(project.id))
+      const next = editItems(cur.agenda, { type: 'add', title: project.name, points: sug?.points || [], lead: sug?.lead || '', projectId: String(project.id) })
+      const put = await fetch('/api/meetings/agent?action=agenda', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json', ...auth },
+        body: JSON.stringify({ agenda: next, version: cur.agenda.version || 0 })
+      })
+      const out = await put.json().catch(() => ({}))
+      if (!put.ok) throw new Error(out.error || 'Could not add it to the agenda')
+      setAgendaInfo(a => ({ ...(a || {}), ...out, canEdit: true }))
+    } catch (err) {
+      setError(err.message || 'Could not add it to the agenda')
+    }
+  }
+  const agendaChips = agendaInfo?.agenda ? {
+    date: agendaInfo.agenda.date || '',
+    on: projectsOnAgenda(agendaInfo.agenda),
+    canEdit: Boolean(agendaInfo.canEdit),
+    add: addToAgenda
+  } : null
+  const openMeeting = onNavigate ? id => onNavigate({ tab: 'office', sub: 'meetings', meeting: id }) : null
 
   /**
    * The whole board, in one request.
@@ -549,14 +592,13 @@ export default function Projects({ user, onBack }) {
           Meeting switch in the band itself. */}
       <Header title="Projects" compact
         subtitle={board ? board.name : summaryLine}
-        right={!board && wide ? (
-          <div role="tablist" aria-label="Projects" style={{ display: 'flex', gap: 3, background: colour.navySoft, borderRadius: radius.control, padding: 3 }}>
-            {[['projects', 'Tasks'], ['capture', 'Meeting']].map(([key, label]) => (
-              <button key={key} role="tab" aria-selected={at === key} onClick={() => setView(key)}
+        right={!board && wide && onNavigate ? (
+          <div style={{ display: 'flex', gap: 3, background: colour.navySoft, borderRadius: radius.control, padding: 3 }}>
+            {[['meetings', 'Meetings ›']].map(([key, label]) => (
+              <button key={key} type="button" data-go-meetings onClick={() => onNavigate({ tab: 'office', sub: 'meetings' })}
                 style={{
                   ...text('caption'), fontWeight: 700, minHeight: 32, padding: `0 ${space.md}px`, border: 'none',
-                  borderRadius: radius.control - 2, cursor: 'pointer',
-                  background: at === key ? colour.surface : 'transparent', color: at === key ? colour.navy : colour.surface
+                  borderRadius: radius.control - 2, cursor: 'pointer', background: 'transparent', color: colour.surface
                 }}>{label}</button>
             ))}
           </div>
@@ -836,7 +878,7 @@ export default function Projects({ user, onBack }) {
             It used to be two rows of tabs, one inside the other. */}
         {!board && !wide && (
           <div role="tablist" aria-label="Projects" style={{ display: 'flex', borderBottom: `1px solid ${colour.line}`, margin: `-16px -16px ${space.md}px`, background: colour.surface }}>
-            {[['todo', 'My To Do'], ['projects', 'Projects'], ['capture', 'Meeting']].map(([key, label]) => {
+            {[['todo', 'My To Do'], ['projects', 'Projects']].map(([key, label]) => {
               const on = key === 'capture' ? at === 'capture' : at === 'projects' && phoneTab === key
               return (
                 <button key={key} type="button" role="tab" aria-selected={on}
@@ -981,7 +1023,8 @@ export default function Projects({ user, onBack }) {
             busyProject={savingProject}
             onAdd={addFromWorkspace}
             adding={addingTask}
-            phoneTab={phoneTab} canPrivate={canPrivate} />
+            phoneTab={phoneTab} canPrivate={canPrivate}
+            agenda={agendaChips} onOpenMeeting={openMeeting} />
         )}
       </div>
 
@@ -1015,6 +1058,7 @@ export default function Projects({ user, onBack }) {
               onComment={commentOnTask}
               onArchive={archiveTask}
               onDelete={t => deleteItem(t.id)}
+              onOpenMeeting={openMeeting ? id => { setOpenTaskId(null); openMeeting(id) } : null}
               onClose={() => setOpenTaskId(null)} />
           </div>
           </div>

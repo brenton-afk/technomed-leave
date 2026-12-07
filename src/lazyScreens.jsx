@@ -21,6 +21,7 @@ const loaders = {
   OnCall: () => import('./pages/OnCall.jsx'),
   Incidents: () => import('./pages/incidents/Incidents.jsx'),
   Policies: () => import('./pages/Policies.jsx'),
+  Meetings: () => import('./pages/meetings/Meetings.jsx'),
   KitRoom: () => import('./pages/KitRoom.jsx'),
   Projects: () => import('./pages/Projects.jsx'),
   TeamLeader: () => import('./pages/TeamLeader.jsx'),

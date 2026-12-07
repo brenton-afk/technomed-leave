@@ -26,7 +26,7 @@ A mobile-first PWA staff portal for TechnoMed (a Tasmanian surgical device distr
 
 ### Navigation is state, not routes
 
-`src/App.jsx` holds `{tab, sub}` in state — no router, and `react-router-dom` is no longer imported. **Six tabs since 1 Dec 2026 (Brent, option B of `claude.ai/artifact/SGjJvaWEdao7tJzRmiNvAy`): Cases · Scan · Projects · Kit · Office · Me.** **Office** (`OfficeHub` in `Hubs.jsx`, `IconOffice`) holds what belongs to the business: Policies & procedures, Incidents and Events (`{tab:'office', sub}`) for everyone, and for admins every Admin section as its own row (`{tab:'admin', sub: section}` — leave with the pending count; Commissions and the stock preview only when `commission-access` says so); opened on a section, AdminPortal's back goes to Office (`onExit`). Treasury is there too. **Me is personal only**: timesheets, My leave, Apply for leave, payslips, sign-in, notifications, log out. **Messages is gone** (the card, the tile and the unread badge; `useUnread` no longer polls — the Chat code remains, unreachable). Patient history and Filed usage sheets are under Past scans on **Scan** (`{tab:'scan', sub:'patient'|'usagefiles'}`). `movedTarget` sends the old Me links on. Checked in a real 360px render: six tabs at 60px, no label clipped. The older layout notes follow. **Five tabs since 21 Nov 2026 (Brent): Cases · Scan · Projects · Kit · Me.** Projects has its own tab; **Kit** is Kit room, Stock take, Theatre guides and **Resources** (`{tab:'kit', sub:'resources'}` — its own tab 12–21 Nov; `movedTarget` sends `tab: 'resources'` there); **Team leader is under Cases** (`{tab:'cases', sub:'teamlead'}`, opened from the "who's leading" sheet — `onOpenGuide` on `TeamLeaderStrip`); **Messages is a card at the top of Me** (`{tab:'me', sub:'messages'}`, the unread badge on the Me tab) until it has its own app. `movedTarget` sends links written to the old places to the new ones (applied in `navigate` and `renderTarget`). Checked in a real 360px render: six tabs, 60px each, no label clipped. **The sidebar shows from 760px on a computer with a mouse or trackpad** (`DESKTOP_QUERY` in `design/viewport.js` and the same `@media` in `index.css` — keep them in step; Brent, 12 Nov 2026: Erin's laptop, display scaling put it under 1024 CSS px and the tabs went to the bottom); a touch screen still needs 1024. Admin is reached from Me. A tab with no `sub` renders its **hub**; a `sub` renders one screen.
+`src/App.jsx` holds `{tab, sub}` in state — no router, and `react-router-dom` is no longer imported. **Six tabs since 1 Dec 2026 (Brent, option B of `claude.ai/artifact/SGjJvaWEdao7tJzRmiNvAy`): Cases · Scan · Projects · Kit · Office · Me.** **Office** (`OfficeHub` in `Hubs.jsx`, `IconOffice`) holds what belongs to the business: **Meetings** (since 7 Dec 2026, see below), Policies & procedures, Incidents and Events (`{tab:'office', sub}`) for everyone, and for admins every Admin section as its own row (`{tab:'admin', sub: section}` — leave with the pending count; Commissions and the stock preview only when `commission-access` says so); opened on a section, AdminPortal's back goes to Office (`onExit`). Treasury is there too. **Me is personal only**: timesheets, My leave, Apply for leave, payslips, sign-in, notifications, log out. **Messages is gone** (the card, the tile and the unread badge; `useUnread` no longer polls — the Chat code remains, unreachable). Patient history and Filed usage sheets are under Past scans on **Scan** (`{tab:'scan', sub:'patient'|'usagefiles'}`). `movedTarget` sends the old Me links on. Checked in a real 360px render: six tabs at 60px, no label clipped. The older layout notes follow. **Five tabs since 21 Nov 2026 (Brent): Cases · Scan · Projects · Kit · Me.** Projects has its own tab; **Kit** is Kit room, Stock take, Theatre guides and **Resources** (`{tab:'kit', sub:'resources'}` — its own tab 12–21 Nov; `movedTarget` sends `tab: 'resources'` there); **Team leader is under Cases** (`{tab:'cases', sub:'teamlead'}`, opened from the "who's leading" sheet — `onOpenGuide` on `TeamLeaderStrip`); **Messages is a card at the top of Me** (`{tab:'me', sub:'messages'}`, the unread badge on the Me tab) until it has its own app. `movedTarget` sends links written to the old places to the new ones (applied in `navigate` and `renderTarget`). Checked in a real 360px render: six tabs, 60px each, no label clipped. **The sidebar shows from 760px on a computer with a mouse or trackpad** (`DESKTOP_QUERY` in `design/viewport.js` and the same `@media` in `index.css` — keep them in step; Brent, 12 Nov 2026: Erin's laptop, display scaling put it under 1024 CSS px and the tabs went to the bottom); a touch screen still needs 1024. Admin is reached from Me. A tab with no `sub` renders its **hub**; a `sub` renders one screen.
 
 **The phone's back button walks back through the portal** (Brent, 18 Nov
 2026: "it exits the entire app"). `src/backButton.js`: every page change
@@ -1708,6 +1708,38 @@ projects page … put the recorder on and still navigate the pages"; built 1–4
   has a Project picker (`data-live-project`, General first), and `live-act`
   saves `projectId` only for a project the meeting offered — never the
   private board. Recordings and the live meeting use the same project rule.
+
+**Meetings, their own section** (Brent, 7 Dec 2026: "complete the projects and
+meetings overhaul"; mock-ups 1, 2, 3 and 5 of
+`claude.ai/artifact/b5c407b5-5f10-477f-b88d-76ac6857d85f`, placed in Office so
+there is no seventh tab). **Office → Meetings** (`pages/meetings/Meetings.jsx`,
+sub `meetings`, `{tab:'office', sub:'meetings', meeting: id}` opens one;
+`movedTarget` sends `projects/meeting|meetings|capture` there): the next
+meeting's card (`data-next-meeting` — date badge, time · place · chair, the
+agenda in a few lines with the outstanding actions' overdue count,
+`agendaPreview`; **Open agenda** = the Agenda overlay, **Start the meeting** =
+Live meeting), **Past meetings** (`action=meetings`, each with "N of M actions
+done" from the tasks carrying its `sourceMeetingId`, `actionsOf`;
+**Import minutes**), and two tiles — actions still open from all meetings (the
+report) and Saved agendas. A held meeting is its own page (`MeetingPage`,
+`data-meeting-page`): **Agenda** (the saved agenda of that day,
+`savedAgendaFor`, drawn by `SavedOne`), **Minutes** (`action=meeting&id=` —
+summary, transcript behind a button), **Actions** (default; open and done,
+ticked through `action=task` PATCH like everywhere, project chip; **+ Add an
+action** — `add-task` with `meetingId`, which stamps `sourceMeeting*` from a
+sent meeting) and **Report** (`meetingReport` totals, the full report via
+`MeetingReport initialId`). On a computer the list and the meeting sit side by
+side (`data-meetings-desktop`), the next meeting showing its whole agenda.
+Pure rules in `src/meetings/model.js` (`model.test.js`). **Projects lost its
+Meeting tab** — a phone has My To Do · Projects, a computer's band has
+**Meetings ›**; a task from a meeting shows "From the 24 Nov meeting" in My
+To Do (`data-from-meeting`, the speech-bubble opens the meeting) and in the
+task sheet (`data-open-meeting`); a project on the next agenda says "On 8 Dec
+agenda ✓" (`data-on-agenda`) and Erin (`canEdit` from `action=agenda`) has
+**+ Next agenda** (`data-add-to-agenda`: the same item as tapping its
+suggestion on the agenda, PUT against the agenda's version). The old
+record-and-review capture screen in `Projects.jsx` is unreachable (Live
+meeting and Import minutes replaced it) and its test went with it.
 
 **Suggested emails have "✓ Already done"** (Brent, 12 Nov 2026: "we need a
 'done' option or already sorted") — `done`, reason "already sorted", and

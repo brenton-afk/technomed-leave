@@ -1,4 +1,5 @@
 import React from 'react'
+import { fromMeetingWords } from '../../meetings/model.js'
 import { colour, text, space, radius } from '../../design/tokens.js'
 import { commentCount } from '../../projects/model.js'
 import { formatShort } from './shared.js'
@@ -61,7 +62,7 @@ function Ring({ done, total }) {
   )
 }
 
-export default function MyToDo({ name, tasks, today, projectFor, tintFor, onTick, onOpenTask, quickAdd }) {
+export default function MyToDo({ name, tasks, today, projectFor, tintFor, onTick, onOpenTask, quickAdd, onOpenMeeting }) {
   const sections = toDoSections(tasks, today)
   const { done, total } = todayTally(sections)
   const left = total - done
@@ -124,7 +125,21 @@ export default function MyToDo({ name, tasks, today, projectFor, tintFor, onTick
                         </span>
                       )}
                     </span>
+                    {/* The meeting that raised it (Brent, 7 Dec 2026 — mock-up 3). */}
+                    {task.sourceMeetingId && !finished && (
+                      <span data-from-meeting={task.sourceMeetingId} style={{ ...text('caption'), fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 5, marginTop: 4, background: colour.warningSoft, color: colour.warning, borderRadius: radius.pill, padding: '2px 9px' }}>
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M4 6h16v11H9l-5 4z" /></svg>
+                        {fromMeetingWords(task)}
+                      </span>
+                    )}
                   </button>
+                  {task.sourceMeetingId && !finished && onOpenMeeting && (
+                    <button type="button" data-open-meeting={task.sourceMeetingId} onClick={() => onOpenMeeting(task.sourceMeetingId)}
+                      aria-label={`Open the meeting: ${fromMeetingWords(task)}`}
+                      style={{ ...text('caption'), color: colour.inkFaint, background: 'none', border: 'none', minWidth: 36, minHeight: 44, cursor: 'pointer', flexShrink: 0 }}>
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M4 6h16v11H9l-5 4z" /></svg>
+                    </button>
+                  )}
                   {notes > 0 && (
                     <span aria-label={`${notes} ${notes === 1 ? 'note' : 'notes'}`} style={{ ...text('caption'), color: colour.inkFaint, display: 'inline-flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
                       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z" /></svg>
