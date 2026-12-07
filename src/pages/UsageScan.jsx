@@ -13,7 +13,7 @@ import { partitionItems } from '../usageReview.js'
 import { useIsDesktop } from '../design/viewport.js'
 import { Header as ShellHeader } from '../design/Shell.jsx'
 import { itemGaps, suggestedCode, quantityGaps, quantityGapMessage } from '../usageItemCheck.js'
-import { unsignedMessage, mustSign } from '../usageCorrections.js'
+import { unsignedMessage, mustSign, boostFormMissing, BOOST_FORM_MISSING } from '../usageCorrections.js'
 import { procedureLabel } from '../usageProcedure.js'
 import { loanStampFlags, stockConflicts, asConsignment } from '../usageLoanCheck.js'
 import KitAfterCase from './cases/KitAfterCase.jsx'
@@ -1094,8 +1094,10 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
     // An unsigned Boost / DTBV allograft form (Brent, 7 Dec 2026): only a
     // signed form, scanned again, gets past it.
     const unsignedForms = mustSign(caseRecord.unsignedForms)
+    // Boost on the usage, no tracking form in the scan (Brent, 8 Dec 2026).
+    const noBoostForm = boostFormMissing(caseRecord)
     const loanBlocked = (loanFlags.length > 0 && !caseRecord.loanConfirmed) || (conflicts.length > 0 && !caseRecord.stockConfirmed)
-      || noQuantity.length > 0 || unsignedForms.length > 0
+      || noQuantity.length > 0 || unsignedForms.length > 0 || noBoostForm
 
     return (
       <div style={{ minHeight: '100%', background: colour.canvas, fontFamily: '-apple-system,sans-serif' }}>
@@ -1103,6 +1105,16 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
         <div style={{ padding: 16 }}>
           {error && <Banner tone="danger">{error}</Banner>}
           {notice && <Banner tone="warning">{notice}</Banner>}
+          {noBoostForm && (
+            <div data-boost-form-missing role="alert" style={{ background: colour.dangerSoft, border: `1px solid ${colour.danger}`, borderRadius: 12, padding: 14, marginBottom: 14 }}>
+              <div style={{ fontSize: 15, fontWeight: 700, color: colour.danger, marginBottom: 6 }}>Scan the Boost tracking form</div>
+              <div style={{ fontSize: 13, color: NAVY, lineHeight: 1.5, marginBottom: 10 }}>{BOOST_FORM_MISSING}</div>
+              <button type="button" data-boost-form-rescan onClick={() => setStep('capture')} disabled={busy}
+                style={{ fontSize: 14, fontWeight: 700, padding: '10px 16px', minHeight: 44, borderRadius: 10, border: 'none', background: colour.danger, color: 'white', cursor: 'pointer' }}>
+                Add the tracking form
+              </button>
+            </div>
+          )}
           {unsignedForms.length > 0 && (
             <div data-form-unsigned role="alert" style={{ background: colour.dangerSoft, border: `1px solid ${colour.danger}`, borderRadius: 12, padding: 14, marginBottom: 14 }}>
               <div style={{ fontSize: 15, fontWeight: 700, color: colour.danger, marginBottom: 6 }}>The allograft form is not signed</div>

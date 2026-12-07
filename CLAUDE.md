@@ -1489,7 +1489,15 @@ with Scan the form again only, and `action=save` refuses it (400,
 **Only the DTBV form** (Brent, 8 Dec 2026: "The form doesn't need to be
 signed" — the Boost tracking form): `unsignedForms` checks DTBV pages only, and
 `mustSign` drops any Boost entry a record already carries, on the review and at
-save. The review's folder line now uses the same `procedureLabel` as the server
+save.
+**…but it must be scanned** (Brent, 8 Dec 2026: "the usage to be stopped if
+a boost form wasn't scanned at all, for cases when the portal has seen a boost
+usage … It doesn't need to be signed"): `boostFormMissing` in
+`src/usageCorrections.js` — a Boost line (`device_boost`, not excluded), no
+`boostPages` and no `boost_tracking` already sent — shows a red **Scan the
+Boost tracking form** (`data-boost-form-missing`) with **Add the tracking form**
+(back to the pages, which are kept), Confirm is off, and `action=save` refuses
+it (400, `boostFormMissing`). The review's folder line now uses the same `procedureLabel` as the server
 (`src/usageProcedure.js`), so it reads `…_ACDF+Fixation_CLV`, not the whole
 operation.
 

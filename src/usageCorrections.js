@@ -126,3 +126,19 @@ export function unsignedMessage(forms) {
   const pages = forms.map(f => f.page).join(', ')
   return `The ${kinds.join(' and the ')} ${kinds.length > 1 ? 'are' : 'is'} not signed (page ${pages}). Get it signed, then scan it again — the usage cannot be sent until it is.`
 }
+
+// A Boost graft on the usage and no Boost tracking form in the scan (Brent,
+// 8 Dec 2026: "stopped if a boost form wasn't scanned at all … to prevent the
+// missed step of scanning the allograft tracking form. It doesn't need to be
+// signed"). A form already sent for this case counts.
+export function boostFormMissing(record) {
+  const r = record || {}
+  const hasBoost = (r.items || []).some(i => i?.distributorKey === 'device_boost' && !i.excluded)
+  if (!hasBoost) return false
+  if (Array.isArray(r.boostPages) && r.boostPages.length) return false
+  const sent = r.emailsSent?.boost_tracking
+  if (sent && (sent.ok || sent.sentAt)) return false
+  return true
+}
+
+export const BOOST_FORM_MISSING = 'This usage has Boost on it but the Boost allograft tracking form was not in the scan. Scan the tracking form with the usage before it can be sent.'

@@ -48,6 +48,9 @@ const CASE = {
   items: [{ id: 'i1', referenceCode: 'AB-1', productName: 'Boost allograft', distributorKey: 'device_boost', quantity: 1 }]
 }
 
+// A Boost case is scanned with its tracking form (Brent, 8 Dec 2026).
+const TWO_PAGES = [{ mediaType: 'image/jpeg', data: 'A'.repeat(40) }, { mediaType: 'image/jpeg', data: 'B'.repeat(40) }]
+
 beforeEach(() => { records.clear(); claims.clear(); sends.length = 0; messages.length = 0 })
 
 describe('sending a usage', () => {
@@ -87,7 +90,7 @@ describe('sending a usage', () => {
     records.set(CASE.id, CASE)
     await call('email', { usageId: CASE.id })
     const stale = { ...CASE, emailsSent: [], createdAt: '2030-01-01T00:00:00Z', createdByEmail: 'someone@example.test', folderName: 'Renamed_06112026_Sample_PLIF_CLV' }
-    const saved = await call('save', { case: stale, pages: [{ mediaType: 'image/jpeg', data: 'A'.repeat(40) }] })
+    const saved = await call('save', { case: { ...stale, boostPages: [1] }, pages: TWO_PAGES })
     expect(saved.status).toBe(200)
     const kept = records.get(CASE.id)
     expect(kept.emailsSent.filter(e => e.ok)).toHaveLength(1)
@@ -101,26 +104,26 @@ describe('sending a usage', () => {
 
   it('save with send files and emails in one request (weak hospital wifi, 30 Nov 2026)', async () => {
     const fresh = { ...CASE, id: 'case-2', createdAt: undefined }
-    const saved = await call('save', { case: fresh, pages: [{ mediaType: 'image/jpeg', data: 'A'.repeat(40) }], send: { note: 'Sent with the save.' } })
+    const saved = await call('save', { case: { ...fresh, boostPages: [1] }, pages: TWO_PAGES, send: { note: 'Sent with the save.' } })
     expect(saved.status).toBe(200)
     expect(saved.data.emailed.results[0]).toMatchObject({ ok: true })
     expect(sends).toHaveLength(1)
     expect(messages[0].note).toBe('Sent with the save.')
-    expect(records.get('case-2').emailsSent.filter(e => e.ok)).toHaveLength(1)
+    expect(records.get('case-2').emailsSent.filter(e => e.ok && e.key !== 'boost_tracking')).toHaveLength(1)
     // The phone retrying the old second step sends nothing twice.
     await call('email', { usageId: 'case-2' })
     expect(sends).toHaveLength(1)
   })
 
   it('save without send emails nobody, as before', async () => {
-    const saved = await call('save', { case: { ...CASE, id: 'case-3', createdAt: undefined }, pages: [{ mediaType: 'image/jpeg', data: 'A'.repeat(40) }] })
+    const saved = await call('save', { case: { ...CASE, id: 'case-3', createdAt: undefined , boostPages: [1] }, pages: TWO_PAGES })
     expect(saved.status).toBe(200)
     expect(saved.data.emailed).toBeUndefined()
     expect(sends).toHaveLength(0)
   })
 
   it('a test sent with the save goes to the rep only', async () => {
-    const saved = await call('save', { case: { ...CASE, id: 'case-4', createdAt: undefined }, pages: [{ mediaType: 'image/jpeg', data: 'A'.repeat(40) }], send: { testOnly: true } })
+    const saved = await call('save', { case: { ...CASE, id: 'case-4', createdAt: undefined , boostPages: [1] }, pages: TWO_PAGES, send: { testOnly: true } })
     expect(saved.data.emailed.sentTo).toBe('rep@example.test')
     expect(messages[0].to).toEqual(['rep@example.test'])
     expect(records.get('case-4').emailsSent || []).toHaveLength(0)

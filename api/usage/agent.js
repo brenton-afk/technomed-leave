@@ -24,7 +24,7 @@ import { loanStampFlags, stockConflicts, withStock } from '../../src/usageLoanCh
 import { quantityGaps, quantityGapMessage } from '../../src/usageItemCheck.js'
 import { splitBoostReadings, boostPagesFromWhole, cleanBoostPages, splitPages } from '../_boostPages.js'
 import { splitDtbvReadings, dtbvPagesFromWhole, splitFormPages, DTBV_FORM_FILE } from '../_dtbvPages.js'
-import { snapshotAsRead, portalCorrections, unsignedForms, unsignedMessage, mustSign } from '../../src/usageCorrections.js'
+import { snapshotAsRead, portalCorrections, unsignedForms, unsignedMessage, mustSign, boostFormMissing, BOOST_FORM_MISSING } from '../../src/usageCorrections.js'
 import {
   caseFolderPath, saveUsageFiles, dropboxConfigured,
   listFolder, temporaryLink, resourcesRoot, usageRoot, patientHistory, uploadFile, caseFoldersOnDay, downloadFile
@@ -426,6 +426,10 @@ async function handleSave(req, res, session) {
   const unsignedNow = mustSign(incoming.unsignedForms)
   if (unsignedNow.length) {
     return res.status(400).json({ error: unsignedMessage(unsignedNow), unsignedForm: true })
+  }
+  // A Boost graft with no tracking form scanned (Brent, 8 Dec 2026).
+  if (boostFormMissing(incoming)) {
+    return res.status(400).json({ error: BOOST_FORM_MISSING, boostFormMissing: true })
   }
   if (blocking.length) {
     return res.status(400).json({ error: `Complete these before saving: ${blocking.join(', ')}` })

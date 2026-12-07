@@ -84,3 +84,21 @@ describe('the allograft form must be signed', () => {
     expect(screen).toMatch(/\|\| noQuantity\.length > 0 \|\| unsignedForms\.length > 0/)
   })
 })
+
+describe('a Boost graft needs its tracking form scanned (Brent, 8 Dec 2026)', () => {
+  const boost = { distributorKey: 'device_boost', productName: 'Boost UltraFibres' }
+  it('stops a usage with Boost and no tracking form', async () => {
+    const { boostFormMissing } = await import('./usageCorrections.js')
+    expect(boostFormMissing({ items: [boost], boostPages: [] })).toBe(true)
+  })
+  it('lets it go with the form scanned, signed or not, or already sent', async () => {
+    const { boostFormMissing } = await import('./usageCorrections.js')
+    expect(boostFormMissing({ items: [boost], boostPages: [2] })).toBe(false)
+    expect(boostFormMissing({ items: [boost], emailsSent: { boost_tracking: { ok: true } } })).toBe(false)
+  })
+  it('asks nothing of a usage without Boost, or with Boost left out', async () => {
+    const { boostFormMissing } = await import('./usageCorrections.js')
+    expect(boostFormMissing({ items: [{ distributorKey: 'signus' }] })).toBe(false)
+    expect(boostFormMissing({ items: [{ ...boost, excluded: true }] })).toBe(false)
+  })
+})
