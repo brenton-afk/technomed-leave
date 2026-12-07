@@ -171,15 +171,13 @@ export function kitTitle(title, beforeKit, afterKit) {
     ...LOAN_SETS.map(set => ({ name: set.name, matched: (set.test.exec(title) || [])[0] })).filter(f => f.matched)
   ]
   const leaving = inTitle.filter(f => gone.includes(f.name))
-  // Nothing of the old kit is written in the title — a placeholder or a title
-  // typed some other way — so there is nothing to swap, and it is left alone.
-  if (!leaving.length) return null
   // As the kit line words it ("Mariner MIS", not the family name "Mariner"),
   // without its supply in brackets.
   const wording = name => {
     const entry = parseKitSupplies(afterKit).find(e => kitParts(e.system).includes(name))
-    return String(entry?.system || name).trim().toUpperCase()
+    return String(entry?.system || name).replace(/;.*$/, '').trim().toUpperCase()
   }
+  if (!leaving.length) return kitTitleNothingLeaving(title, beforeKit, afterKit, inTitle, added, wording)
   const arriving = added.filter(n => !inTitle.some(f => f.name === n)).map(wording)
 
   const esc = v => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -199,6 +197,46 @@ export function kitTitle(title, beforeKit, afterKit) {
   proposed = proposed.replace(/\s{2,}/g, ' ').replace(/\s+-\s+/, ' - ').trim()
   if (proposed === title.trim()) return null
   return { field: 'kit', was: leaving.map(h => h.matched).join(', '), now: arriving.join(' + '), proposed }
+}
+
+// Nothing the title names left the kit (Toni, 7 Dec 2026: "the changes come
+// across to the description field, but the title of the event remains
+// incorrect"). Three cases, each in the team's own convention:
+//  - a system was added beside one the title already names: it is added after
+//    it ("DIPLOMAT" + Mariner MIS → "DIPLOMAT / MARINER MIS"); the Mariner
+//    Outrigger on standby is never written in;
+//  - the title carries the old kit line as typed ("WILL LIAISE C TECHNOMED"),
+//    the way a new booking writes it: that is replaced by the new kit's;
+//  - the title names no kit at all ("Testa - Gupta"): the kit goes in after the
+//    surname, as a new booking would have it.
+const titleWorthy = name => !/outrigger/i.test(name)
+const kitHead = kit => String(kit || '').replace(/\s*[([{].*$/s, '').trim()
+function kitTitleNothingLeaving(title, beforeKit, afterKit, inTitle, added, wording) {
+  const done = proposed => {
+    proposed = proposed.replace(/\s{2,}/g, ' ').trim()
+    return proposed === title.trim() ? null : { field: 'kit', was: '', now: proposed, proposed }
+  }
+  const adding = added.filter(titleWorthy).filter(n => !inTitle.some(f => f.name === n)).map(wording)
+  if (inTitle.length) {
+    if (!adding.length) return null
+    const last = findSystems(title).sort((a, b) => (b.index + b.matched.length) - (a.index + a.matched.length))[0]
+    if (!last) return null
+    const at = last.index + last.matched.length
+    return done(`${title.slice(0, at)} / ${adding.join(' / ')}${title.slice(at)}`)
+  }
+  const newHead = kitHead(afterKit).toUpperCase()
+  if (!newHead) return null
+  const oldHead = kitHead(beforeKit)
+  if (oldHead.length >= 3) {
+    const i = title.toLowerCase().indexOf(oldHead.toLowerCase())
+    if (i >= 0) return done(title.slice(0, i) + newHead + title.slice(i + oldHead.length))
+  }
+  // "Testa - Gupta" / "Testa Rossa - Gupta (Mat)": only a surname before the
+  // dash, nothing else, so there is no doubt where the kit goes.
+  const bare = /^([A-Z][A-Za-z'’-]*(?: [A-Z][a-z'’-]+)?)\s+-\s+(.+)$/.exec(title.trim())
+  if (bare && !systemsInKit(afterKit).length) return null
+  if (bare) return done(`${bare[1]} ${newHead} - ${bare[2]}`)
+  return null
 }
 
 export function staleTitle(summary, before, after) {

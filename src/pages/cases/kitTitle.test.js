@@ -35,4 +35,33 @@ describe('the kit in the title follows the kit field', () => {
     const stale = staleTitle('Testa DIPLOMAT - Dubey', { kit: 'Diplomat', surgeon: 'Dubey' }, { kit: 'Mariner', surgeon: 'Gupta' })
     expect(stale.proposed).toBe('Testa MARINER - Gupta')
   })
+
+  // Toni, 7 Dec 2026: "the changes come across to the description field, but
+  // the title of the event remains incorrect."
+  it('adds a system put beside the one the title names', () => {
+    expect(kitTitle('Testa DIPLOMAT - Dubey (Brent)', 'Diplomat (Consignment)',
+      'Diplomat (Consignment) / Mariner MIS (Consignment)').proposed)
+      .toBe('Testa DIPLOMAT / MARINER MIS - Dubey (Brent)')
+  })
+
+  it('never writes the Outrigger on standby into the title', () => {
+    expect(kitTitle('Testa DIPLOMAT - Dubey', 'Diplomat', 'Diplomat / Mariner Outrigger (DNO) (Consignment)')).toBeNull()
+  })
+
+  it('replaces an old kit line the title carried as typed', () => {
+    expect(kitTitle('Testa WILL LIAISE C TECHNOMED; SPINAL - Thani', 'Will liaise c Technomed; Spinal', 'Diplomat (Consignment)').proposed)
+      .toBe('Testa DIPLOMAT - Thani')
+  })
+
+  it('puts the kit into a title that had none', () => {
+    expect(kitTitle('Testa - Gupta (Mat)', '', 'Mariner MIS (Consignment)').proposed)
+      .toBe('Testa MARINER MIS - Gupta (Mat)')
+    expect(staleTitle('Testa - Gupta', { kit: '' }, { kit: 'Cylox (Consignment)' }).proposed)
+      .toBe('Testa CYLOX - Gupta')
+  })
+
+  it('leaves a title with words it cannot place', () => {
+    expect(kitTitle('Testa ACDF - Ibbett', '', 'Dakota (Consignment)')).toBeNull()
+  })
 })
+

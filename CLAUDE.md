@@ -198,6 +198,15 @@ the title is often a placeholder like "Booking" — and both sides are tokenised
 the same function, because splitting them differently reported `C4/5` as unread
 while it was on screen, and a check that cries wolf gets ignored.
 
+**The title follows the kit** (Toni, 7 Dec 2026: "changes come across to
+the description field, but the title of the event remains incorrect"). Edit
+booking's second save already swapped a system that left the kit for the one
+that came (`kitTitle` in `EditBooking.jsx`); now, when nothing the title names
+left (`kitTitleNothingLeaving`), a system added beside one it names is added
+after it ("DIPLOMAT / MARINER MIS", never the Outrigger on standby), an old
+kit line the title carried as typed is replaced by the new one, and a title
+with only a surname before the dash gets the kit put in. Anything else is
+left alone. `cases/kitTitle.test.js`.
 **Every edit path reads plain notes** (Brent, 11 Nov 2026: Edit booking
 opened with "Gupta<br>Patient: …<br>Date: …" in the surgeon box and the rest
 blank). Google stores a description as HTML once it is touched in its web
