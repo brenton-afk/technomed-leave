@@ -13,7 +13,8 @@ import { partitionItems } from '../usageReview.js'
 import { useIsDesktop } from '../design/viewport.js'
 import { Header as ShellHeader } from '../design/Shell.jsx'
 import { itemGaps, suggestedCode, quantityGaps, quantityGapMessage } from '../usageItemCheck.js'
-import { unsignedMessage } from '../usageCorrections.js'
+import { unsignedMessage, mustSign } from '../usageCorrections.js'
+import { procedureLabel } from '../usageProcedure.js'
 import { loanStampFlags, stockConflicts, asConsignment } from '../usageLoanCheck.js'
 import KitAfterCase from './cases/KitAfterCase.jsx'
 import { SURGEON_KEYS, normaliseSurgeon } from '../clinicalPlan/parse.js'
@@ -281,7 +282,7 @@ function folderPreview(c) {
     seg(c.patientSurname) || 'UnknownPatient',
     dmy ? `${dmy[3]}${dmy[2]}${dmy[1]}` : 'UnknownDate',
     seg(c.surgeonSurname) || 'UnknownSurgeon',
-    seg(c.procedure) || 'Procedure',
+    seg(procedureLabel(c.procedure, c.items || [])) || 'Procedure',
     seg(c.hospital) || 'Hospital'
   ].join('_')
 }
@@ -1092,7 +1093,7 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
     const noQuantity = quantityGaps(caseRecord.items)
     // An unsigned Boost / DTBV allograft form (Brent, 7 Dec 2026): only a
     // signed form, scanned again, gets past it.
-    const unsignedForms = caseRecord.unsignedForms || []
+    const unsignedForms = mustSign(caseRecord.unsignedForms)
     const loanBlocked = (loanFlags.length > 0 && !caseRecord.loanConfirmed) || (conflicts.length > 0 && !caseRecord.stockConfirmed)
       || noQuantity.length > 0 || unsignedForms.length > 0
 

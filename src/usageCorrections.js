@@ -108,8 +108,15 @@ export function unsignedForms({ readings = null, whole = null, boostPages = [], 
     }
   }
   check(dtbvPages, 'dtbv', 'dtbvFormSigned')
-  check(boostPages.filter(i => !dtbvPages.includes(i)), 'boost', 'boostFormSigned')
+  // The Boost tracking form does not need signing (Brent, 8 Dec 2026), so it
+  // never stops a usage; `boostPages` is still taken so older callers work.
   return out
+}
+
+/** Only the forms that must be signed — the DTBV allograft form. A record
+ *  scanned before 8 Dec 2026 may still carry a Boost entry; it is ignored. */
+export function mustSign(forms) {
+  return (Array.isArray(forms) ? forms : []).filter(f => f?.form === 'dtbv')
 }
 
 /** The sentence the rep is shown, and the server refuses with. */

@@ -1477,6 +1477,12 @@ the Boost / DTBV pages read as unsigned into `caseRecord.unsignedForms`, the
 review shows a red **The allograft form is not signed** (`data-form-unsigned`)
 with Scan the form again only, and `action=save` refuses it (400,
 `unsignedForm`). Only a page read as unsigned stops it — no answer does not.
+**Only the DTBV form** (Brent, 8 Dec 2026: "The form doesn't need to be
+signed" — the Boost tracking form): `unsignedForms` checks DTBV pages only, and
+`mustSign` drops any Boost entry a record already carries, on the review and at
+save. The review's folder line now uses the same `procedureLabel` as the server
+(`src/usageProcedure.js`), so it reads `…_ACDF+Fixation_CLV`, not the whole
+operation.
 
 ### Amending a sent usage (Aimee and Brent, 4 Nov 2026)
 

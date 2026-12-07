@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { PDFDocument } from 'pdf-lib'
-import { snapshotAsRead, portalCorrections, unsignedForms, unsignedMessage } from './usageCorrections.js'
+import { snapshotAsRead, portalCorrections, unsignedForms, unsignedMessage, mustSign } from './usageCorrections.js'
 import { buildScanPdf } from '../api/_usagePdf.js'
 
 // Invented case. Aimee, 7 Dec 2026: "any changes made in the 'resolve' area of
@@ -57,7 +57,14 @@ describe('corrections made in the portal', () => {
 describe('the allograft form must be signed', () => {
   it('finds an unsigned page from a page-by-page read', () => {
     const readings = [{ pageType: 'usage' }, { pageType: 'boost_tracking', formSigned: false }, { pageType: 'dtbv_allograft', formSigned: true }]
-    expect(unsignedForms({ readings, boostPages: [1], dtbvPages: [2] })).toEqual([{ form: 'boost', page: 2 }])
+    expect(unsignedForms({ readings: [{ pageType: 'usage' }, { pageType: 'dtbv_allograft', formSigned: false }], dtbvPages: [1] })).toEqual([{ form: 'dtbv', page: 2 }])
+  })
+  // Brent, 8 Dec 2026: "The form doesn't need to be signed" (the Boost form).
+  it('an unsigned Boost tracking form does not stop it', () => {
+    const readings = [{ pageType: 'usage' }, { pageType: 'boost_tracking', formSigned: false }, { pageType: 'dtbv_allograft', formSigned: true }]
+    expect(unsignedForms({ readings, boostPages: [1], dtbvPages: [2] })).toEqual([])
+    expect(mustSign([{ form: 'boost', page: 3 }])).toEqual([])
+    expect(mustSign([{ form: 'boost', page: 3 }, { form: 'dtbv', page: 4 }])).toEqual([{ form: 'dtbv', page: 4 }])
   })
   it('and from a whole read', () => {
     expect(unsignedForms({ whole: { dtbvFormSigned: 'false' }, dtbvPages: [1] })).toEqual([{ form: 'dtbv', page: 2 }])

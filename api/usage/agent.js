@@ -24,7 +24,7 @@ import { loanStampFlags, stockConflicts, withStock } from '../../src/usageLoanCh
 import { quantityGaps, quantityGapMessage } from '../../src/usageItemCheck.js'
 import { splitBoostReadings, boostPagesFromWhole, cleanBoostPages, splitPages } from '../_boostPages.js'
 import { splitDtbvReadings, dtbvPagesFromWhole, splitFormPages, DTBV_FORM_FILE } from '../_dtbvPages.js'
-import { snapshotAsRead, portalCorrections, unsignedForms, unsignedMessage } from '../../src/usageCorrections.js'
+import { snapshotAsRead, portalCorrections, unsignedForms, unsignedMessage, mustSign } from '../../src/usageCorrections.js'
 import {
   caseFolderPath, saveUsageFiles, dropboxConfigured,
   listFolder, temporaryLink, resourcesRoot, usageRoot, patientHistory, uploadFile, caseFoldersOnDay, downloadFile
@@ -420,9 +420,10 @@ async function handleSave(req, res, session) {
   if (noQuantity.length) {
     return res.status(400).json({ error: quantityGapMessage(noQuantity), quantityMissing: true })
   }
-  // An unsigned Boost or DTBV allograft form (Brent, 7 Dec 2026): never filed
-  // or sent — the form is signed and scanned again.
-  const unsignedNow = Array.isArray(incoming.unsignedForms) ? incoming.unsignedForms : []
+  // An unsigned DTBV allograft form (Brent, 7 Dec 2026): never filed or sent —
+  // the form is signed and scanned again. The Boost form need not be signed
+  // (Brent, 8 Dec 2026).
+  const unsignedNow = mustSign(incoming.unsignedForms)
   if (unsignedNow.length) {
     return res.status(400).json({ error: unsignedMessage(unsignedNow), unsignedForm: true })
   }

@@ -2,6 +2,7 @@
 import { itemGaps } from '../src/usageItemCheck.js'
 import { surnameFromField, normaliseSurgeon } from '../src/clinicalPlan/parse.js'
 import { findSystems } from '../src/clinicalPlan/systems.js'
+import { procedureLabel, PROCEDURE_KEYWORDS } from '../src/usageProcedure.js'
 // Turns whatever the vision extraction returned into a normalised case record:
 // distributors resolved by our own rules, peripherals dropped, uncertain rows
 // flagged, and the Dropbox folder name derived. Deliberately does not trust the
@@ -58,35 +59,10 @@ function safeSegment(value) {
     .replace(/ /g, '-')
 }
 
-// ─── The procedure as a label, not a description (Brent, 5 Nov 2026) ─────────
-// "You don't need a full op description including hyphens. Just use the
-// keywords/acronyms: PLIF, ACDF, Fixation, TLIF, ALIF, Boost UF." A folder
-// called Smith_05112026_Thani_C5-6-anterior-cervical-discectomy-and-fusion_CLV
-// is a line nobody can scan in Dropbox. Every keyword the operation (or, for
-// Boost, the implants used) mentions, in this order, joined by "+".
-const PROCEDURE_KEYWORDS = [
-  ['ACDF', /\bacdf\b|anterior\s+cervical\s+disc\w*(\s+(and|&|\+))?\s+fusion/i],
-  ['ALIF', /\balif\b|anterior\s+lumbar\s+interbody/i],
-  ['PLIF', /\bplif\b|posterior\s+lumbar\s+interbody/i],
-  ['TLIF', /\btlif\b|transforaminal/i],
-  ['Fixation', /fixation|\bfixate|\bpsf\b|pedicle\s+screw|instrument(ed|ation)|stabili[sz]ation|posterior\s+(spinal\s+)?fusion|percutaneous\s+screw/i],
-  ['Boost UF', /\bboost\b|ultrafib/i]
-]
-const LEVEL = /^[CTLS]\d{1,2}([-/]?[CTLS]?\d{1,2})*$/i
-
-export function procedureLabel(procedure, items = []) {
-  const text = str(procedure)
-  const used = items.map(i => `${i?.productName || ''} ${i?.referenceCode || ''}`).join(' ')
-  const found = PROCEDURE_KEYWORDS
-    .filter(([name, re]) => re.test(text) || (name === 'Boost UF' && /\bboost\b|ultrafib|ABT-AB/i.test(used)))
-    .map(([name]) => name)
-  if (found.length) return found.join('+')
-  // Nothing on the list: an acronym the form used (XLIF, OLIF…), else the
-  // first two words — short either way, never the whole description.
-  const words = text.replace(/[^A-Za-z0-9/ -]/g, ' ').split(/\s+/).filter(w => w && !LEVEL.test(w))
-  const acronym = words.find(w => /^[A-Z]{3,6}$/.test(w))
-  return acronym || words.slice(0, 2).join(' ')
-}
+// The procedure label lives in src/usageProcedure.js, shared with the review
+// screen's folder preview (Brent, 8 Dec 2026: the preview showed the whole
+// operation while the server filed ACDF+Fixation).
+export { procedureLabel }
 
 const BOOST_ITEM = /\bboost\b|ultrafib|ABT-AB/i
 
