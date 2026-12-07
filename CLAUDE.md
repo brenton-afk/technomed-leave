@@ -3058,6 +3058,11 @@ what the team already writes by hand. Notably, **`api/auth/pin.js` imports it ac
    changed** — the payroll 1.0 API cannot cancel a leave application — so leave
    that reached Xero shows "Still in Xero — delete it there" with **Removed in
    Xero ✓** (`action: 'xero-removed'`). `api/leaveCancel.test.js`.
+   **The timesheet follows the portal's cancel** (Ben, 7 Dec 2026: a cancelled
+   day still showed as annual leave): `leaveForPeriod` skips a Xero application
+   matching a cancelled record (by `xero.id`, else same days and type) and notes
+   "cancelled in the portal but is still in Xero — delete it there".
+   `src/timesheetLeaveCancelled.test.js`.
 
 7. **My leave** (Toni, 26 Nov 2026: "the ME section of portal could hold all
    future leave dates for yourself that have been requested and already

@@ -115,9 +115,27 @@ export function leaveForPeriod({ leave = {}, xero = [], xeroRead = true, email, 
   const typeOf = a => (LEAVE_LABEL[a.leaveType] ? a.leaveType : 'OTHER')
 
   const mine = (leave.approved || []).filter(a => same(a.email, email) && a.source !== 'timesheet')
+  // Leave cancelled in the portal stays in Xero until someone deletes it there
+  // (the payroll API cannot cancel). Ben, 7 Dec 2026: a cancelled annual leave
+  // day still showed on his timesheet. The portal's cancel is the answer for
+  // the timesheet; the note says Xero still needs it deleted.
+  const cancelled = (leave.cancelled || []).filter(a => same(a.email, email))
+  const cancelledXero = new Map(cancelled.filter(a => a.xero?.id).map(a => [a.xero.id, a]))
+  const cancelledFor = x => {
+    if (cancelledXero.has(x.id)) return cancelledXero.get(x.id)
+    return cancelled.find(a => !a.xero?.id && a.startDate === x.start && a.endDate === x.end
+      && typeFromTitle(`${x.typeName || ''} ${x.title || ''}`) === typeOf(a)) || null
+  }
   if (xeroRead) {
     for (const x of xero || []) {
       if (!x || x.source === 'timesheet') continue
+      const gone = cancelledFor(x)
+      if (gone) {
+        if (daysBetween(x.start, x.end).some(d => inPeriod.has(d))) {
+          notes.push(`${LEAVE_LABEL[typeOf(gone)] || 'Leave'} ${x.start}${x.end !== x.start ? ` to ${x.end}` : ''} was cancelled in the portal but is still in Xero — not counted here. Delete it in Xero so it is not paid as leave.`)
+        }
+        continue
+      }
       const spread = xeroDays(x, email, standardDay)
       if (!spread.length) {
         if (daysBetween(x.start, x.end).some(d => inPeriod.has(d))) {
