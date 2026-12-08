@@ -15,7 +15,7 @@ import { listPurchaseOrders, readPurchaseOrder, invoicedByPo, splitOrders } from
 import { autoInvoice, autoRecords, retryPo } from '../_poAuto.js'
 import { accountsAudit } from '../_remittances.js'
 import { listQuoteRequests } from '../_quoteRequests.js'
-import { autoQuotes, quoteRecords, forgetQuoteRequest } from '../_quoteAuto.js'
+import { autoQuotes, quoteRecords, forgetQuoteRequest, planQuote, draftQuoteFromPlan, saveQuoteReply, sendQuoteReply } from '../_quoteAuto.js'
 import { STAFF } from '../../src/staffConfig.js'
 import { getTimesheetDraft, registeredDeviceCount } from '../_redis.js'
 import { pushConfigured, pushFault } from '../_push.js'
@@ -285,7 +285,7 @@ export default async function handler(req, res) {
   }
 }
 
-const INVOICE_ACTIONS = new Set(['supplier-quotes', 'supplier-quote-read', 'supplier-po-save', 'supplier-quote-dismiss', 'quote-auto', 'quote-retry', 'quote-requests', 'quote-templates', 'accounts-audit', 'po-list', 'po-read', 'po-auto', 'po-retry', 'sales-lookup', 'invoice-create', 'quote-create', 'brainlab-month', 'brainlab-decide', 'brainlab-invoice'])
+const INVOICE_ACTIONS = new Set(['supplier-quotes', 'supplier-quote-read', 'supplier-po-save', 'supplier-quote-dismiss', 'quote-auto', 'quote-retry', 'quote-plan', 'quote-draft', 'quote-reply-save', 'quote-reply', 'quote-requests', 'quote-templates', 'accounts-audit', 'po-list', 'po-read', 'po-auto', 'po-retry', 'sales-lookup', 'invoice-create', 'quote-create', 'brainlab-month', 'brainlab-decide', 'brainlab-invoice'])
 
 async function handleInvoices(action, req, res, session) {
   const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {})
@@ -353,6 +353,15 @@ async function handleInvoices(action, req, res, session) {
       // Read it again now, this request alone, so the screen shows the answer.
       return res.status(200).json({ ok: true, ...(await autoQuotes({ by: session.email, first: id, max: 1 })) })
     }
+    // Prepare a quote by hand, and reply to the requester (Brent, 8 Dec 2026).
+    if (['quote-plan', 'quote-draft', 'quote-reply-save', 'quote-reply'].includes(action)) {
+      const id = String(body.id || '')
+      if (!/^[A-Za-z0-9_-]{6,}$/.test(id)) return res.status(400).json({ error: 'Which request?' })
+      if (action === 'quote-plan') return res.status(200).json(await planQuote(id, { instruction: String(body.instruction || '') }))
+      if (action === 'quote-draft') return res.status(200).json(await draftQuoteFromPlan(id, body, session.email))
+      if (action === 'quote-reply-save') return res.status(200).json({ record: await saveQuoteReply(id, body.text) })
+      return res.status(200).json({ record: await sendQuoteReply(id, body.text, session.email) })
+    }
     if (action === 'po-auto') return res.status(200).json(await autoInvoice({ by: session.email }))
     if (action === 'po-retry') {
       const po = String(body.po || '').toUpperCase()
@@ -365,7 +374,7 @@ async function handleInvoices(action, req, res, session) {
     if (action === 'invoice-create') return res.status(200).json({ invoice: await createDraftInvoice(body) })
     if (action === 'quote-create') return res.status(200).json({ quote: await createDraftQuote(body) })
   } catch (err) {
-    const code = err.code === 'permission' ? 403 : (err.code === 'duplicate' || err.code === 'billed') ? 409 : 400
+    const code = err.code === 'permission' ? 403 : (err.code === 'duplicate' || err.code === 'billed' || err.code === 'not-sent' || err.code === 'busy') ? 409 : err.code === 'missing' ? 404 : 400
     return res.status(code).json({ error: err.message, code: err.code || null, existing: err.existing || null })
   }
 }

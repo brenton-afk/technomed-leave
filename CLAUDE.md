@@ -3333,6 +3333,32 @@ usage scan reads the booking's quote number (`bookingFacts` →
 filed (`quoteFilePath`, `extraAttachments` on `sendUsageEmail`) to every
 distributor's usage email but DTBV's; never fatal. Any staff member may open
 the quote (Brent, same day). `api/selfFundingFlag.test.js`.
+- **Prepare a quote by hand, and reply to the requester** (Brent, 8 Dec
+  2026: Kathy's request asked for 4 Diplomat screws for a T9–T11 fixation —
+  "the quote should be a 2 level Pedicle screw fixation so 6 screws … make it
+  in the portal so I can generate the quote and also send an editable reply to
+  her when the quote is sent"). On each waiting request in Admin → Invoices →
+  Quote requests, **Prepare the quote** (`admin/PrepareQuote.jsx`,
+  `data-quote-prepare`; **Redo QU-…** on a draft) → `quote-plan` on
+  `api/xero/info.js` (`planQuote` in `_quoteAuto.js`: the reader, now also told
+  screws follow the levels — two per vertebra — and returning `requesterName`
+  and `differences`; an optional instruction "Read it again with this"
+  overrides the request): the template's lines at list prices with − / +,
+  patient / surgeon / procedure / levels, and a reply drafted by `replyDraft`.
+  **Draft the quote in Xero** → `quote-draft` (`draftQuoteFromPlan`, under the
+  quote lock): `checkPlan` again — only that template's lines — a new DRAFT,
+  or the request's own draft **updated in place** while still a draft
+  (`updateDraftQuote` in `_xeroAccounting.js`), never a second quote; a quote
+  already in Xero for that patient is asked about first. The reply is kept on
+  the record (`reply: {text, status}`, `quote-reply-save`) and goes with
+  **Send the reply** (`quote-reply`, `sendQuoteReply`) only once the quote is
+  SENT in Xero (409 `not-sent` before): to the request's own From
+  (`addressOf`, never from the screen), `Re:` its subject, in its thread
+  (`In-Reply-To` / `References` — `headers` on `send()` and
+  `sendBookingNotice`; `messageId` now on each request), from Brent with
+  bookings@ copied, the quote PDF attached, once (`quote:reply:{id}`). A
+  request with a reply still to send stays in the waiting list.
+  `api/quotePrepare.test.js`, `admin/prepareQuote.test.jsx`.
 - **Quote prices come from Toni's price list** (Brent, 5 Nov 2026, "option 2"):
   the template decides the lines, `api/_priceList.js` the prices — the newest
   `…Distributor_Price_Lists….xlsx` in Dropbox `/Admin/Accounts`

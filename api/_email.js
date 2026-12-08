@@ -214,7 +214,7 @@ export function fromAddress(sender) {
 const SUBJECT_IS_SAFE = new Set(['leave', 'timesheet', 'meeting', 'pin'])
 
 async function send({
-  to, cc, subject, html, text, attachments, sender, replyTo, kind, caseId, label
+  to, cc, subject, html, text, attachments, sender, replyTo, kind, caseId, label, headers
 }) {
   const apiKey = process.env.RESEND_API_KEY
   if (!apiKey) throw new EmailNotSent('RESEND_API_KEY not configured')
@@ -228,6 +228,8 @@ async function send({
   const payload = { from, to: recipients, subject, html, text }
   if (replyTo) payload.reply_to = replyTo
   if (copies.length) payload.cc = copies
+  // A reply in the requester's own thread (a quote reply, 8 Dec 2026).
+  if (headers && Object.keys(headers).length) payload.headers = headers
   // Every email wears the letterhead (api/_emailLayout.js), whose logo travels
   // inside the message — attached here once, whoever built the email.
   const files = [...(attachments || [])]
@@ -794,7 +796,7 @@ export function bookingSignature(sender) {
   return { text, html }
 }
 
-export async function sendBookingNotice({ to, cc, subject, html, text, sender, caseId, attachments = [], label = '', badge = '' }) {
+export async function sendBookingNotice({ to, cc, subject, html, text, sender, caseId, attachments = [], label = '', badge = '', headers }) {
   const sig = bookingSignature(sender)
   const lower = a => String(a).toLowerCase()
   const addressed = new Set((to || []).map(lower))
@@ -808,7 +810,7 @@ export async function sendBookingNotice({ to, cc, subject, html, text, sender, c
       ? emailShell({ label: badge || 'Notice', body: `${html}\n${sig.html}` })
       : shellFromText({ label: badge || 'Notice', text, signature: sig.html }),
     text: `${String(text || '').replace(/\s+$/, '')}\n${sig.text}`,
-    attachments,
+    attachments, headers,
     replyTo: [sender?.email, BOOKINGS_INBOX].filter(Boolean)
   })
 }

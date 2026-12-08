@@ -59,7 +59,7 @@ export async function listQuoteRequests({ max = 20 } = {}) {
   }))
   return {
     requests: dedupe(found).filter(m => !aboutOurQuote(m.subject)).map(m => ({
-      id: m.id, mailbox: m.mailbox, mailboxes: m.mailboxes, from: m.from, subject: m.subject,
+      id: m.id, mailbox: m.mailbox, mailboxes: m.mailboxes, from: m.from, subject: m.subject, messageId: m.messageId || '',
       receivedAt: m.receivedAt, ...readRequest(m), text: String(m.text || '').slice(0, 1500)
     })),
     errors

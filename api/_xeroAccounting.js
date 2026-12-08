@@ -278,6 +278,34 @@ export async function quotePdf(id) {
   return Buffer.from(await res.arrayBuffer()).toString('base64')
 }
 
+/**
+ * A draft quote's lines and words replaced (Brent, 8 Dec 2026: the portal
+ * drafted 4 screws, the case needs 6). Only while it is still a DRAFT.
+ */
+export async function updateDraftQuote({ quoteId, contactId, reference, title, summary, date, expiryDate, lines }) {
+  const now = await getQuote(quoteId)
+  if (!now) throw new Error('The quote is no longer in Xero')
+  if (now.status !== 'DRAFT') throw Object.assign(new Error(`${now.number} is ${String(now.status).toLowerCase()} — change it in Xero`), { code: 'duplicate' })
+  const LineItems = lineItems(lines, await listItems().catch(() => []))
+  if (!LineItems.length) throw new Error('Add at least one line')
+  const data = await call('POST', '/Quotes', {
+    Quotes: [{
+      QuoteID: quoteId,
+      Contact: { ContactID: contactId },
+      Date: date || new Date().toISOString().slice(0, 10),
+      ...(expiryDate ? { ExpiryDate: expiryDate } : {}),
+      ...(reference ? { Reference: String(reference).slice(0, 255) } : {}),
+      ...(title ? { Title: String(title).slice(0, 100) } : {}),
+      ...(summary ? { Summary: String(summary).slice(0, 3000) } : {}),
+      LineAmountTypes: 'EXCLUSIVE',
+      Status: 'DRAFT',
+      LineItems
+    }]
+  })
+  const made = data.Quotes?.[0] || {}
+  return { id: made.QuoteID || quoteId, number: made.QuoteNumber || now.number, total: made.Total, status: made.Status }
+}
+
 /** A draft quote. */
 export async function createDraftQuote({ contactId, reference, title, summary, date, expiryDate, lines }) {
   if (!contactId) throw new Error('Choose who the quote is for')

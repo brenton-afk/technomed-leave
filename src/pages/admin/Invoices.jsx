@@ -1,3 +1,4 @@
+import { PrepareQuote, QuoteReply } from './PrepareQuote.jsx'
 import React, { useState, useEffect, useCallback } from 'react'
 import { connectXero } from './xeroConnect.js'
 import { todayStr } from '../../clinicalPlan/week.js'
@@ -179,7 +180,7 @@ export default function Invoices({ user }) {
         Only a PO that could not be done the usual way is left here, with the reason.
       </div>
 
-      {requests && !requests.running && <QuoteRequests data={requests} onClose={() => setRequests(null)} onRetry={async id => { await api('quote-retry', { body: { id } }); await showRequests() }} />}
+      {requests && !requests.running && <QuoteRequests api={api} onChanged={showRequests} data={requests} onClose={() => setRequests(null)} onRetry={async id => { await api('quote-retry', { body: { id } }); await showRequests() }} />}
       {templates && !templates.running && <QuoteTemplates data={templates} onClose={() => setTemplates(null)} />}
       {audit && !audit.running && <AccountsAudit audit={audit} onClose={() => setAudit(null)} />}
       {xero === 'permission' && <AllowInvoices user={user} />}
@@ -236,7 +237,8 @@ export default function Invoices({ user }) {
 }
 
 // Read-only: CNS's self-funding quote requests in bookings@ and brenton@.
-function QuoteRequests({ data, onClose, onRetry }) {
+function QuoteRequests({ data, onClose, onRetry, api, onChanged }) {
+  const [preparing, setPreparing] = useState('')
   // Try again reads the request there and then — up to a minute — so it says
   // it is working and shows a failure under the request itself (Brent, 3 Dec
   // 2026: tapped, nothing changed, and the error was off the bottom of the page).
@@ -250,7 +252,8 @@ function QuoteRequests({ data, onClose, onRetry }) {
   // Xero for that patient) is folded under "Dealt with" (Brent, 3 Dec 2026:
   // "The portal shouldn't show old requests").
   const all = data.requests || []
-  const dealtWith = r => (r.auto?.status === 'sent' && r.auto.complete) || r.auto?.status === 'already'
+  // A reply still to send keeps it on the list (Brent, 8 Dec 2026).
+  const dealtWith = r => ((r.auto?.status === 'sent' && r.auto.complete) || r.auto?.status === 'already') && !(r.auto.reply && r.auto.reply.status !== 'sent')
   const list = all.filter(r => !dealtWith(r))
   const done = all.filter(dealtWith)
   const row = { fontSize: 12, color: '#5a6478' }
@@ -291,6 +294,16 @@ function QuoteRequests({ data, onClose, onRetry }) {
           {r.auto?.status === 'held' && r.auto.at && <div style={row} data-quote-checked>Checked {new Date(r.auto.at).toLocaleString('en-AU', { timeZone: 'Australia/Hobart', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}{r.auto.booking ? (r.auto.booking === 'none' ? ' · no booking found on the calendar' : ' · read with the booking') : ''}</div>}
           {r.auto?.status === 'held' && onRetry && <button data-quote-retry style={{ ...btn(false), marginTop: 4, padding: '4px 10px' }} disabled={Boolean(trying && !trying.error)} onClick={() => retry(r.id)}>{trying?.id === r.id && !trying.error ? 'Reading it again — up to a minute…' : 'Try again'}</button>}
           {trying?.id === r.id && trying.error && <div style={{ fontSize: 12, color: '#b42318', marginTop: 4 }}>Try again did not finish: {trying.error}</div>}
+          {/* Prepare it by hand — quantities, an instruction, the reply (Brent, 8 Dec 2026). */}
+          {api && preparing !== r.id && (!r.auto || r.auto.status === 'held' || (r.auto.status === 'drafted' && r.auto.quoteId)) && (
+            <button type="button" data-quote-prepare style={{ ...btn(!r.auto || r.auto.status === 'held'), marginTop: 4, marginLeft: r.auto?.status === 'held' ? 6 : 0, padding: '4px 10px' }} onClick={() => setPreparing(r.id)}>
+              {r.auto?.quoteId ? `Redo ${r.auto.quoteNumber}` : 'Prepare the quote'}
+            </button>
+          )}
+          {api && preparing === r.id && (
+            <PrepareQuote api={api} request={r} record={r.auto} onCancel={() => setPreparing('')} onDone={async () => { setPreparing(''); await onChanged() }} />
+          )}
+          {api && r.auto?.quoteId && preparing !== r.id && <QuoteReply key={`${r.id}-${r.auto.reply?.text || ''}`} api={api} request={r} record={r.auto} onDone={onChanged} />}
         </div>
       ))}
     </div>

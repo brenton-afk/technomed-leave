@@ -1,7 +1,7 @@
 import { redis, redisSetBody } from './_redis.js'
 import { askClaude } from './_anthropic.js'
 import { listQuoteRequests } from './_quoteRequests.js'
-import { quoteTemplates, quotesFor, findContacts, createDraftQuote, getQuote, quotePdf } from './_xeroAccounting.js'
+import { quoteTemplates, quotesFor, findContacts, createDraftQuote, updateDraftQuote, getQuote, quotePdf } from './_xeroAccounting.js'
 import { DISTRIBUTORS, detectDistributor, distributorsForKit } from './_distributors.js'
 import { ensureFolder, uploadFile, dropboxConfigured } from './_dropbox.js'
 import { sendBookingNotice, escapeHtml } from './_email.js'
@@ -115,12 +115,16 @@ Below is a quote request from a neurosurgery practice (CNS), then TechnoMed's qu
 Choose the ONE template that best fits the operation, surgeon and number of levels. Copy its lines exactly (code and description unchanged).
 You may change a quantity only where the levels differ from the template (e.g. two-level fixation needs more screws than one-level), and you may drop a line the operation clearly does not need. Never add a line that is not in the chosen template.
 Reply with JSON only:
-{"templateId":"", "surgeon":"", "patient":"", "surgeryDate":"", "procedure":"", "levels":"", "system":"", "lines":[{"code":"","description":"","quantity":0}], "why":"", "hold":""}
+{"templateId":"", "surgeon":"", "patient":"", "surgeryDate":"", "procedure":"", "levels":"", "system":"", "lines":[{"code":"","description":"","quantity":0}], "why":"", "hold":"", "requesterName":"", "differences":[]}
 - patient: the patient's name exactly as written in the request ("" if none).
 - surgeryDate: the day of the operation as YYYY-MM-DD if the request names it, else "".
 - surgeon: as written in the request; if it does not say, the surgeon the chosen template is for (its title or summary names them, e.g. "Thani Diplomat" → Thani); "" only if neither says.
 - If a BOOKING ON TECHNOMED'S CALENDAR is given, it is this patient's case: take the surgeon, procedure, levels and system from it wherever the request does not say. Do not hold for anything the booking answers.
-- hold: a short reason if no template fits well enough to quote safely; otherwise "".`
+- hold: a short reason if no template fits well enough to quote safely; otherwise "".
+- Quantities follow the operation: a pedicle screw fixation needs two screws per vertebra instrumented (T9-T11 is three vertebrae, two levels → 6 screws), with a set screw per screw and two rods. If the request asks for a different number than the operation needs, quote what the operation needs and say so in differences.
+- requesterName: the first name the request is signed with (e.g. "Kathy"), else "".
+- differences: short sentences addressed to the requester, one for each place the quote differs from what the request asked (e.g. "You asked for 4 Diplomat screws; a T9–T11 fixation is two levels and needs 6, so we have quoted 6."). [] when none.
+- If an INSTRUCTION FROM TECHNOMED is given, follow it — it overrides the request.`
 
 /** The booking's facts as lines the reader can use, or ''. */
 export function bookingNote(b) {
@@ -130,7 +134,7 @@ export function bookingNote(b) {
     `Procedure: ${b.procedure || ''}`, `Kit: ${b.kit || ''}`].join('\n')
 }
 
-async function plan(request, templates, booking = null) {
+async function plan(request, templates, booking = null, instruction = '') {
   const list = templates.map(t => ({ id: t.id, title: t.title, summary: t.summary, lines: t.lines.map(l => ({ code: l.code, description: l.description, quantity: l.quantity })) }))
   const reply = await askClaude({
     feature: 'self-funding-quote',
@@ -138,7 +142,7 @@ async function plan(request, templates, booking = null) {
     timeoutMs: 40000,
     request: {
       model: MODEL, max_tokens: 3000, thinking: { type: 'adaptive' },
-      messages: [{ role: 'user', content: `REQUEST\nFrom: ${request.from}\nSubject: ${request.subject}\n\n${request.text}\n\n${bookingNote(booking)}\n\nTEMPLATES\n${JSON.stringify(list).slice(0, 60000)}\n\n${PROMPT}` }]
+      messages: [{ role: 'user', content: `REQUEST\nFrom: ${request.from}\nSubject: ${request.subject}\n\n${request.text}\n\n${bookingNote(booking)}\n\n${instruction ? `INSTRUCTION FROM TECHNOMED (overrides the request)\n${String(instruction).slice(0, 1000)}\n\n` : ''}TEMPLATES\n${JSON.stringify(list).slice(0, 60000)}\n\n${PROMPT}` }]
     }
   })
   const text = reply.content.filter(b => b.type === 'text').map(b => b.text).join('')
@@ -386,5 +390,164 @@ export async function autoQuotes({ max = 2, by = 'automatic', first = '' } = {})
     return { drafted, held, followed, marked, failed }
   } finally {
     await redis('DEL', LOCK).catch(() => {})
+  }
+}
+
+
+// ─── Prepare a quote by hand, and reply to the requester (Brent, 8 Dec 2026) ──
+// "I want a quote generated from Kathy's email request. She says 4 diplomat
+// screws, but the quote should be a 2 level Pedicle screw fixation so 6 screws
+// … make it in the portal so I can generate the quote and also send an
+// editable reply to her when the quote is sent."
+//
+//  quote-plan   the portal's reading of one request (optionally with an
+//               instruction), checked against the templates and the price
+//               list, with a drafted reply. Nothing saved.
+//  quote-draft  the lines a person settled on — still only that template's
+//               lines, at list prices — as a DRAFT quote in Xero, and the reply
+//               kept on the record.
+//  quote-reply  once the quote is SENT in Xero, the reply goes to whoever sent
+//               the request (from the mailbox, never from the screen), in
+//               their thread, from Brent, bookings@ copied, the quote attached.
+//               Once.
+
+async function requestById(id) {
+  const { requests } = await listQuoteRequests()
+  const r = requests.find(x => x.id === id)
+  if (!r) throw Object.assign(new Error('That request is no longer in bookings@ or brenton@'), { code: 'missing' })
+  return r
+}
+
+/** The reply's first draft: a greeting, the quote, what differs, a question. */
+export function replyDraft({ requesterName = '', patient = '', quoteNumber = '', differences = [] } = {}) {
+  const surname = String(patient || '').trim().split(/\s+/).pop()
+  const lines = [`Hi ${requesterName || 'there'},`, '',
+    `Thanks for the quote request${surname ? ` for ${surname}` : ''}. The quote${quoteNumber ? ` (${quoteNumber})` : ''} has been sent through and is attached.`]
+  const diff = (differences || []).map(d => String(d || '').trim()).filter(Boolean)
+  if (diff.length) lines.push('', ...diff, '', 'Please let me know if that is not right and I will amend it.')
+  return lines.join('\n')
+}
+
+const withLock = async (by, fn) => {
+  let got = await redis('SET', LOCK, by, 'NX', 'EX', '90')
+  for (let i = 0; got !== 'OK' && i < 12; i++) {
+    await new Promise(r => setTimeout(r, 2500))
+    got = await redis('SET', LOCK, by, 'NX', 'EX', '90')
+  }
+  if (got !== 'OK') throw Object.assign(new Error('The portal is reading quote requests right now — try again in a minute'), { code: 'busy' })
+  try { return await fn() } finally { await redis('DEL', LOCK).catch(() => {}) }
+}
+
+export async function planQuote(id, { instruction = '' } = {}) {
+  const r = await requestById(id)
+  const templates = await quoteTemplates()
+  if (!templates.length) throw new Error('No quote templates found in Xero')
+  const list = await priceList().catch(() => null)
+  let p = await plan(r, templates, null, instruction)
+  const booking = await bookingFor(p, r)
+  if (booking) p = { ...(await plan(r, templates, booking, instruction)), fromBooking: true }
+  if (booking) p.date = p.date || ddmmyyyy(booking.date)
+  const checked = checkPlan(p, templates, { prices: list?.rows || null })
+  return {
+    request: { id: r.id, subject: r.subject, from: r.from, receivedAt: r.receivedAt, text: r.text },
+    reading: { patient: p.patient || '', surgeon: p.surgeon || '', procedure: p.procedure || '', levels: p.levels || '', system: p.system || '', date: p.date || '', why: p.why || '' },
+    templateId: checked.ok ? checked.template.id : (p.templateId || ''),
+    template: checked.ok ? checked.template.title : '',
+    lines: checked.ok ? checked.lines : [],
+    flags: checked.ok ? checked.flags : [],
+    hold: checked.ok ? '' : checked.reason,
+    templates: templates.map(t => ({ id: t.id, title: t.title || t.number, lines: t.lines.map(l => ({ code: l.code, description: l.description, quantity: l.quantity })) })),
+    booking: booking ? { date: booking.date, surgeon: booking.surgeon, procedure: booking.procedure } : null,
+    reply: replyDraft({ requesterName: p.requesterName, patient: p.patient, differences: p.differences }),
+    priceList: list?.file || ''
+  }
+}
+
+export async function draftQuoteFromPlan(id, { templateId, lines = [], reading = {}, reply = '', confirmDuplicate = false }, by = 'portal') {
+  const r = await requestById(id)
+  return withLock(by, async () => {
+    // A draft the portal already made for this request is redone in place
+    // while it is still a draft — never a second quote.
+    const existingRec = (await quoteRecords([id]))[id]
+    const redo = existingRec?.quoteId && ['drafted', 'sent'].includes(existingRec.status) ? existingRec : null
+    const templates = await quoteTemplates()
+    const contact = (await findContacts(CUSTOMER)).find(c => c.name.toLowerCase() === CUSTOMER.toLowerCase())
+    if (!contact) throw new Error(`No Xero contact named ${CUSTOMER}`)
+    const p = {
+      templateId, lines: (lines || []).map(l => ({ code: String(l.code || ''), description: String(l.description || ''), quantity: Number(l.quantity) || 0 })),
+      patient: String(reading.patient || '').slice(0, 80), surgeon: String(reading.surgeon || '').slice(0, 60),
+      procedure: String(reading.procedure || '').slice(0, 200), levels: String(reading.levels || '').slice(0, 60),
+      system: String(reading.system || '').slice(0, 80), date: String(reading.date || '').slice(0, 20)
+    }
+    if (!confirmDuplicate && !redo) {
+      const before = alreadyQuoted(p.patient, await quotesFor(CUSTOMER).catch(() => []))
+      if (before) throw Object.assign(new Error(`There is already a quote for ${p.patient} in Xero: ${before.number}`), { code: 'duplicate', existing: before.number })
+    }
+    const list = await priceList().catch(() => null)
+    const checked = checkPlan(p, templates, { prices: list?.rows || null })
+    if (!checked.ok) throw new Error(checked.reason)
+    const today = todayStr()
+    const fields = {
+      contactId: contact.id, title: checked.template.title || 'Self-funding quote',
+      reference: [p.procedure, p.levels].filter(Boolean).join(' ').slice(0, 250) || r.subject,
+      summary: quoteSummary(p), date: today, expiryDate: toDateStr(addCivilDays(parseDateStr(today), 30)),
+      lines: checked.lines
+    }
+    const made = redo ? await updateDraftQuote({ quoteId: redo.quoteId, ...fields }) : await createDraftQuote(fields)
+    const rec = { ...(redo || {}), status: 'drafted', quoteId: made.id, quoteNumber: made.number, template: checked.template.title,
+      patient: p.patient, surgeon: p.surgeon, procedure: [p.procedure, p.levels].filter(Boolean).join(' '), notified: [],
+      priceList: list?.file || '', flags: list ? checked.flags : [{ reason: 'Price list could not be read — every price is from the template' }],
+      by, prepared: true, ...(redo ? { redoneAt: new Date().toISOString() } : {}),
+      reply: { text: String(reply || '').slice(0, 4000), status: 'waiting' } }
+    await save(id, rec)
+    return { quote: made, record: rec }
+  })
+}
+
+/** Keep an edited reply on the record, before it is sent. */
+export async function saveQuoteReply(id, text) {
+  const rec = (await quoteRecords([id]))[id]
+  if (!rec?.quoteId) throw new Error('Draft the quote first')
+  if (rec.reply?.status === 'sent') throw Object.assign(new Error('The reply has already been sent'), { code: 'duplicate' })
+  const next = { ...rec, reply: { ...(rec.reply || {}), text: String(text || '').slice(0, 4000), status: 'waiting' } }
+  await save(id, next)
+  return next
+}
+
+/** The address in a From header: "Kathy" <k@x> → k@x. */
+export function addressOf(from = '') {
+  const m = /<([^>]+)>/.exec(String(from)) || /([^\s<>"]+@[^\s<>"]+)/.exec(String(from))
+  return m ? m[1].trim().toLowerCase() : ''
+}
+
+export async function sendQuoteReply(id, text, by = 'portal') {
+  const rec = (await quoteRecords([id]))[id]
+  if (!rec?.quoteId) throw new Error('Draft the quote first')
+  if (rec.reply?.status === 'sent') throw Object.assign(new Error('The reply has already been sent'), { code: 'duplicate' })
+  const q = await getQuote(rec.quoteId)
+  if (!q) throw new Error('The quote is no longer in Xero')
+  if (!SENT.has(q.status)) throw Object.assign(new Error(`Send ${q.number} from Xero first — it is still ${String(q.status).toLowerCase()}`), { code: 'not-sent' })
+  const r = await requestById(id)
+  const to = addressOf(r.from)
+  if (!to) throw new Error('Could not read who sent the request')
+  const body = String(text ?? rec.reply?.text ?? '').trim()
+  if (!body) throw new Error('Write the reply first')
+  const claim = await redis('SET', `quote:reply:${id}`, by, 'NX', 'EX', '120')
+  if (claim !== 'OK') throw Object.assign(new Error('The reply is being sent'), { code: 'duplicate' })
+  try {
+    const pdf = await quotePdf(q.id)
+    const subject = /^re:/i.test(r.subject || '') ? r.subject : `Re: ${r.subject || 'Quote request'}`
+    await sendBookingNotice({
+      to: [to], subject, text: body, sender: SENDER, caseId: `quote:${q.number}`,
+      label: `Quote reply ${q.number} → CNS`, badge: 'Self-funding quote',
+      attachments: [{ filename: quoteFileName(rec.patient, q.number), content: pdf, content_type: 'application/pdf' }],
+      headers: r.messageId ? { 'In-Reply-To': r.messageId, References: r.messageId } : undefined
+    })
+    const next = { ...rec, reply: { text: body, status: 'sent', sentAt: new Date().toISOString(), by, to } }
+    await save(id, next)
+    return next
+  } catch (err) {
+    await redis('DEL', `quote:reply:${id}`).catch(() => {})
+    throw err
   }
 }
