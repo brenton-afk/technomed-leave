@@ -4101,6 +4101,16 @@ Invariants worth preserving:
   (name, role, phone, email) — no closing line before it (Brent, 18 Nov 2026:
   "Any questions, reply here…" was "a bit unprofessional"). Corrections and tests use the same layout, the
   correction line first, TEST at the top.
+- **The subject spells the date out, and DTBV always says DTBV** (Toni,
+  9 Dec 2026: "26th November 2026 rather than 26112026, due to filter/searching
+  by month in email … some of the usage emails for DTBV have 'DTBV' or
+  'CBM/DBM' in the email title, and some just have procedure"). `usageSubject`
+  in `api/_usageCase.js` writes every usage email's subject (usage, correction,
+  DTBV form, Boost tracking) from the folder-style name with spaces and the
+  date as "26 November 2026"; a DTBV email gains "DTBV" and the grafts it
+  carries (CBM, DBM — `dtbvWords`) before the hospital: "Sainsbury 26 November
+  2026 Peters-Willke ACDF DTBV CBM DBM CLV". The Dropbox folder and the
+  attachment names keep `{Surname}_{DDMMYYYY}_…`. `api/usageSubject.test.js`.
 - **The rep on the review is the signed-in person** (Aimee, 7 Dec 2026: "form reads 'Aimee Vulmovich'" — the reader's guess at her handwriting, different every time): the review shows `repName` only (`data-rep-name`); the name read off the form is not shown.
 - **Patient data never reaches a log.** Identifiers travel inside the Excel attachment; the usage email's panel carries the surname only (19 Nov 2026), never a first name, UR or date of birth. Error strings never interpolate extracted content — keep it that way when adding to this module.
 - **The review's size box has the room** (Ben, 24 Nov 2026: a BMD cage's

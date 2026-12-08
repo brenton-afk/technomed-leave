@@ -16,7 +16,7 @@ import {
 } from '../_resupply.js'
 import { loadPriceBook } from '../_priceStore.js'
 import { priceCheckCase, priceCheckResupply, withListedCodes } from '../../src/usagePriceCheck.js'
-import { normaliseCase, recomputeCase, normaliseItem, nameForDistributor, looksSwapped, knownSurgeon, fillFromBooking } from '../_usageCase.js'
+import { normaliseCase, recomputeCase, normaliseItem, nameForDistributor, usageSubject, looksSwapped, knownSurgeon, fillFromBooking } from '../_usageCase.js'
 import { DISTRIBUTORS, BOOST_TRACKING, groupByDistributor, ccFor, distributorName } from '../_distributors.js'
 import { buildUsageWorkbook } from '../_usageExcel.js'
 import { buildScanPdf, stampLines } from '../_usagePdf.js'
@@ -786,7 +786,7 @@ async function handleEmail(req, res, session) {
       if (test || await claimUsageSend(record.id, 'dtbv')) {
         try {
           await sendDtbvFormEmail({
-            to, cc: test ? [] : d.cc, subject: record.folderName, pdf: dtbvFormOnly,
+            to, cc: test ? [] : d.cc, subject: usageSubject(record.folderName, { distributor: 'dtbv' }), pdf: dtbvFormOnly,
             pdfFilename: DTBV_FORM_FILE(record.folderName), caseId: record.id,
             test: test ? { wouldSendTo: d.to } : undefined,
             sender: { name: session.name, email: session.email }
@@ -861,7 +861,8 @@ async function handleEmail(req, res, session) {
       const sent = await sendUsageEmail({
         to,
         cc: theirCc,
-        subject: theirName,
+        // The date spelled out, and DTBV always named (Toni, 9 Dec 2026).
+        subject: usageSubject(theirName, { distributor: key, items }),
         // Personal from both ends (Brent, 17 Nov 2026): their greeting, the
         // case facts for their items, the rep's note and signature.
         greeting: greetings[key],
@@ -993,7 +994,7 @@ async function sendTrackingForm({ record, pdf, test, session }) {
     await sendBoostTrackingEmail({
       to,
       cc: test ? [] : BOOST_TRACKING.cc,
-      subject: record.folderName,
+      subject: usageSubject(record.folderName),
       pdf,
       pdfFilename: `${record.folderName}_Boost_Tracking_Form.pdf`,
       caseId: record.id,
@@ -1143,7 +1144,7 @@ async function handleAmend(req, res, session) {
       const theirName = theirs.length ? nameForDistributor(amended.folderName, amended.procedure, theirs) : amended.folderName
       await sendUsageEmail({
         to, cc: test ? [] : ccFor(session.email),
-        subject: theirName, caseId: record.id,
+        subject: usageSubject(theirName, { distributor: change.key, items: theirs }), caseId: record.id,
         greeting: (await usageGreetings())[change.key],
         record: amended, items: theirs,
         distributorLabel: distributor.name,

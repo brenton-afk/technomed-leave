@@ -539,3 +539,40 @@ export function recomputeCase(caseRecord) {
     monthFolder: monthFolder(date)
   }
 }
+
+// ─── The usage email's subject (Toni, 9 Dec 2026) ───────────────────────────
+// "26th November 2026 rather than 26112026, due to filter/searching by month
+// in email … some of the usage emails for DTBV have 'DTBV' or 'CBM/DBM' in the
+// email title, and some just have procedure ie ACDF. Consistency here also
+// would be helpful." The folder name stays as it is in Dropbox (the duplicate
+// checks read `{Surname}_{DDMMYYYY}_`); only the subject is written out:
+// "Sainsbury 26 November 2026 Peters-Willke ACDF DTBV CBM DBM CLV".
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+
+function spelledDate(d) {
+  const dd = Number(d.slice(0, 2)), mm = Number(d.slice(2, 4)), yy = Number(d.slice(4, 8))
+  const made = new Date(Date.UTC(yy, mm - 1, dd))
+  if (!(mm >= 1 && mm <= 12) || made.getUTCDate() !== dd || made.getUTCMonth() !== mm - 1) return d
+  return `${dd} ${MONTHS[mm - 1]} ${yy}`
+}
+
+/** What a DTBV email always says: DTBV, and the grafts on it (CBM, DBM). */
+export function dtbvWords(items = []) {
+  const used = items.map(i => `${i?.productName || ''} ${i?.referenceCode || ''}`).join(' ')
+  return ['DTBV',
+    ...(/\bcbm\b|cancellous\s*bone\s*matrix/i.test(used) ? ['CBM'] : []),
+    ...(/\bdbm\b|demineral/i.test(used) ? ['DBM'] : [])]
+}
+
+export function usageSubject(name, { distributor = '', items = [] } = {}) {
+  const parts = str(name).split('_').filter(Boolean)
+  const at = parts.findIndex(p => /^\d{8}$/.test(p))
+  if (at >= 0) parts[at] = spelledDate(parts[at])
+  const suffix = parts.length > 3 && /^\d{1,2}$/.test(parts[parts.length - 1]) ? `(${parts.pop()})` : ''
+  if (distributor === 'dtbv' && parts.length) {
+    const have = new Set(parts.flatMap(p => p.split(/[+\s-]/)).map(w => w.toUpperCase()))
+    const add = dtbvWords(items).filter(w => !have.has(w))
+    if (add.length) parts.splice(parts.length - 1, 0, ...add)
+  }
+  return [...parts, suffix].filter(Boolean).join(' ')
+}
