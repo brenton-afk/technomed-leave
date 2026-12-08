@@ -3499,6 +3499,26 @@ the quote (Brent, same day). `api/selfFundingFlag.test.js`.
   Code + ✕, the description (grows to fit), then Qty | Unit ex GST |
   Discount % and the line's amount; "Paste from a spreadsheet" is a link
   that opens the paste box only when wanted.
+- **Instrument quotes read from the email** (Brent, 9 Dec 2026: "I'm not
+  really interested in doing quotes manually and searching contacts … I want
+  the portal to read the email and build the quote. 40% mark up is fine").
+  Admin → Invoices → **Quote instruments** now opens `InstrumentQuotes`
+  (`data-instrument-quotes`): Ben's forwards in brenton@
+  (`INSTRUMENT_QUOTE_QUERY`: from projects@ / ben@, quote words, 45 days, with
+  a $ price or a PDF) → **Build the quote** (`instr-quote-read`,
+  `readInstrumentQuote` in `api/_instrumentQuotes.js`): the first name of who
+  asked ("Kylie has requested…") is looked up in brenton@ over a year
+  (`peopleNamed` / `tallyPeople`: full name, address, how often, hospital by
+  address domain — `CUSTOMERS`), Claude reads the email with those people into
+  hospital, attention, items with the maker's price, supplier, lead time,
+  reference and checks (e.g. a laser marking naming another hospital); the
+  portal finds the hospital in Xero itself (no contact search). Priced at
+  cost + 40% plus $80 freight, editable; **Draft the quote in Xero**
+  (`instr-quote-draft`, `draftInstrumentQuote`): a DRAFT with "Attention: …",
+  the maker and lead time in the Summary, the cost never sent, once per email
+  (`instrquote:{id}`; "Draft another anyway"). Nothing is emailed. "Or start
+  one by hand" keeps the manual form below. `api/instrumentQuotes.test.js`,
+  `admin/instrumentQuotesScreen.test.jsx`.
 - **Quote instruments** (Brent, 9 Dec 2026: "add a 40% margin to the
   instruments plus freight and do a quote … with the tap of a button"):
   Admin → Invoices → **Quote instruments** (`data-instrument-quote`, the

@@ -1,3 +1,4 @@
+import { listInstrumentQuoteEmails, readInstrumentQuote, draftInstrumentQuote, contactsFor } from '../_instrumentQuotes.js'
 import { requireAdmin, requireSession } from '../_auth.js'
 import { mayPreviewStock } from '../_stockPreview.js'
 import { brainlabMonth, decide, draftBrainlabInvoice } from '../_brainlabMonth.js'
@@ -285,7 +286,7 @@ export default async function handler(req, res) {
   }
 }
 
-const INVOICE_ACTIONS = new Set(['supplier-quotes', 'supplier-quote-read', 'supplier-po-save', 'supplier-quote-dismiss', 'quote-auto', 'quote-retry', 'quote-plan', 'quote-draft', 'quote-reply-save', 'quote-reply', 'quote-send', 'quote-requests', 'quote-templates', 'accounts-audit', 'po-list', 'po-read', 'po-auto', 'po-retry', 'sales-lookup', 'invoice-create', 'quote-create', 'brainlab-month', 'brainlab-decide', 'brainlab-invoice'])
+const INVOICE_ACTIONS = new Set(['instr-quotes', 'instr-quote-read', 'instr-quote-contacts', 'instr-quote-draft', 'supplier-quotes', 'supplier-quote-read', 'supplier-po-save', 'supplier-quote-dismiss', 'quote-auto', 'quote-retry', 'quote-plan', 'quote-draft', 'quote-reply-save', 'quote-reply', 'quote-send', 'quote-requests', 'quote-templates', 'accounts-audit', 'po-list', 'po-read', 'po-auto', 'po-retry', 'sales-lookup', 'invoice-create', 'quote-create', 'brainlab-month', 'brainlab-decide', 'brainlab-invoice'])
 
 async function handleInvoices(action, req, res, session) {
   const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {})
@@ -374,6 +375,15 @@ async function handleInvoices(action, req, res, session) {
     if (action === 'supplier-quote-dismiss') return res.status(200).json(await dismissSupplierQuote(body.messageId, session.email))
     if (action === 'invoice-create') return res.status(200).json({ invoice: await createDraftInvoice(body) })
     if (action === 'quote-create') return res.status(200).json({ quote: await createDraftQuote(body) })
+    // Instrument quotes read from the email (Brent, 9 Dec 2026) — see api/_instrumentQuotes.js.
+    if (action === 'instr-quotes') return res.status(200).json(await listInstrumentQuoteEmails())
+    if (['instr-quote-read', 'instr-quote-draft'].includes(action)) {
+      const id = String(body.id || req.query.id || '')
+      if (!/^[A-Za-z0-9_-]{6,}$/.test(id)) return res.status(400).json({ error: 'Which email?' })
+      if (action === 'instr-quote-read') return res.status(200).json(await readInstrumentQuote(id))
+      return res.status(200).json(await draftInstrumentQuote(id, body, session.email))
+    }
+    if (action === 'instr-quote-contacts') return res.status(200).json({ contacts: await contactsFor(String(body.customer || req.query.customer || '')) })
   } catch (err) {
     const code = err.code === 'permission' ? 403 : (err.code === 'duplicate' || err.code === 'billed' || err.code === 'not-sent' || err.code === 'busy') ? 409 : err.code === 'missing' ? 404 : 400
     return res.status(code).json({ error: err.message, code: err.code || null, existing: err.existing || null })

@@ -56,6 +56,7 @@ export default function Invoices({ user }) {
   const [templates, setTemplates] = useState(null) // { running } | { templates } | { error }
   const [audit, setAudit] = useState(null) // the accounts@ check: { running } | result | { error }
   const [supplier, setSupplier] = useState(false) // supplier quotes → POs
+  const [instruments, setInstruments] = useState(false) // instrument quotes read from email
   const [salesCheck, setSalesCheck] = useState(false) // a distributor's sales report
 
   const headers = user?.token ? { Authorization: `Bearer ${user.token}` } : {}
@@ -131,6 +132,7 @@ export default function Invoices({ user }) {
     return <Editor api={api} draft={draft} onClose={(made) => { setDraft(null); if (made) load() }} />
   }
   if (salesCheck) return <SalesReportCheck user={user} onClose={() => setSalesCheck(false)} />
+  if (instruments) return <InstrumentQuotes api={api} onClose={() => setInstruments(false)} onByHand={() => { setInstruments(false); setDraft({ kind: 'instruments' }) }} />
   if (supplier) return <SupplierPos api={api} onClose={() => setSupplier(false)} onPermission={() => setXero('permission')} />
 
   const muted = { fontSize: 13, color: '#5a6478' }
@@ -174,7 +176,7 @@ export default function Invoices({ user }) {
           <button style={btn(false)} onClick={load}>Refresh</button>
           <button style={btn(true)} onClick={() => setDraft({ kind: 'invoice', blank: true })}>New invoice</button>
           <button style={btn(true)} onClick={() => setDraft({ kind: 'quote' })}>New quote</button>
-          <button style={btn(true)} data-instrument-quote onClick={() => setDraft({ kind: 'instruments' })}>Quote instruments</button>
+          <button style={btn(true)} data-instrument-quote onClick={() => setInstruments(true)}>Quote instruments</button>
       </div>
       <div style={{ ...muted, marginBottom: 12 }}>
         Calvary purchase orders in accounts@ are turned into <b>draft</b> invoices in Xero by themselves —
@@ -955,6 +957,176 @@ export function SupplierPos({ api, onClose, onPermission }) {
           {showDone && <div style={{ marginTop: 8 }}>{handled.map(row)}</div>}
         </div>
       )}
+    </div>
+  )
+}
+
+
+// ─── Instrument quotes read from the email (Brent, 9 Dec 2026) ──────────────
+// "I want the portal to read the email and build the quote." Ben's forwards
+// with the maker's price are listed; Build reads one (hospital, who asked,
+// items and the maker's price), prices it at the margin plus freight, and one
+// tap drafts it in Xero. See api/_instrumentQuotes.js.
+export function InstrumentQuotes({ api, onClose, onByHand }) {
+  const muted = { fontSize: 13, color: '#5a6478' }
+  const [list, setList] = useState(null)
+  const [open, setOpen] = useState(null)
+  const [read, setRead] = useState(null)
+  const [form, setForm] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [made, setMade] = useState(null)
+
+  const load = useCallback(async () => {
+    setList({ running: true })
+    try { setList(await api('instr-quotes')) } catch (err) { setList({ error: err.message }) }
+  }, [api])
+  useEffect(() => { load() }, [load])
+
+  async function build(e) {
+    setOpen(e); setRead({ running: true }); setForm(null); setMade(null); setError('')
+    try {
+      const d = await api('instr-quote-read', { body: { id: e.id } })
+      setRead(d)
+      setForm({
+        customer: d.reading.customer, contacts: d.contacts || [], contactId: d.contacts?.[0]?.id || '',
+        attention: d.reading.attention, reference: d.reading.reference, summary: d.summary,
+        supplier: d.reading.supplier, leadTime: d.reading.leadTime,
+        items: d.reading.items.length ? d.reading.items : [{ code: '', description: '', quantity: 1, cost: '' }],
+        markup: d.markup, freight: d.freight, freightText: d.freightText
+      })
+    } catch (err) { setRead({ error: err.message }) }
+  }
+  const set = patch => setForm(f => ({ ...f, ...patch }))
+  const setItem = (n, patch) => setForm(f => ({ ...f, items: f.items.map((i, k) => (k === n ? { ...i, ...patch } : i)) }))
+  async function pickCustomer(customer) {
+    set({ customer, contacts: [], contactId: '' })
+    try {
+      const { contacts } = await api('instr-quote-contacts', { body: { customer } })
+      set({ contacts, contactId: contacts[0]?.id || '' })
+    } catch (err) { setError(err.message) }
+  }
+  // Attention and the maker are kept in step with the summary's first lines.
+  const summaryWith = f => [f.attention && `Attention: ${f.attention}`, ...String(f.summary || '').split('\n').filter(l => !/^Attention:/i.test(l))].filter(Boolean).join('\n')
+
+  async function draft(again = false) {
+    setBusy(true); setError('')
+    try {
+      const d = await api('instr-quote-draft', { body: {
+        id: open.id, contactId: form.contactId, items: form.items, markup: Number(form.markup),
+        freight: Number(form.freight) || 0, freightText: form.freightText, reference: form.reference,
+        summary: summaryWith(form), again
+      } })
+      setMade(d.quote); load()
+    } catch (err) { setError(err.message) }
+    setBusy(false)
+  }
+
+  const row = { fontSize: 12, color: '#5a6478' }
+  const label = { fontSize: 12, fontWeight: 600, color: '#5a6478', marginBottom: 4, display: 'block' }
+  const quoted = form ? instrumentLines(form.items, { markup: form.markup, freight: form.freight, freightText: form.freightText }) : []
+  const total = quoted.reduce((n, l) => n + lineAmount(l), 0)
+  const totals = form ? instrumentTotals(form.items, form.markup) : null
+
+  return (
+    <div data-instrument-quotes>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+        <button style={btn(false)} onClick={open ? () => { setOpen(null); setRead(null); setForm(null) } : onClose}>← Back</button>
+        <div style={{ fontSize: 16, fontWeight: 700, color: NAVY, flex: 1, minWidth: 0 }}>Quote instruments</div>
+      </div>
+
+      {!open && <>
+        <div style={{ ...muted, marginBottom: 10 }}>Quote requests forwarded with the maker’s price (from Ben / projects@, last 45 days). Build reads the email and prices it — {DEFAULT_MARKUP}% on cost plus freight.</div>
+        {list?.running && <div style={muted}>Looking in your inbox…</div>}
+        {list?.error && <div style={{ ...card, color: '#b42318', fontSize: 13 }}>{list.error}</div>}
+        {list?.emails && !list.emails.length && <div style={card}>No quote requests with a price found.</div>}
+        {list?.emails?.map(e => (
+          <div key={e.id} style={card} data-instr-email>
+            <div style={{ fontSize: 13, fontWeight: 700, color: NAVY }}>{e.subject || '(no subject)'}</div>
+            <div style={row}>{e.from} · {e.receivedAt ? new Date(e.receivedAt).toLocaleDateString('en-AU', { timeZone: 'Australia/Hobart', day: 'numeric', month: 'short' }) : ''}</div>
+            {e.done && <div style={{ fontSize: 12, color: ACCENT, fontWeight: 600 }}>{e.done.quoteNumber} drafted in Xero</div>}
+            <button style={{ ...btn(!e.done), marginTop: 6, padding: '6px 12px' }} data-instr-build onClick={() => build(e)}>{e.done ? 'Build it again' : 'Build the quote'}</button>
+          </div>
+        ))}
+        <button type="button" onClick={onByHand} style={{ border: 'none', background: 'none', color: ACCENT, fontWeight: 600, fontSize: 13, cursor: 'pointer', padding: 0, marginTop: 4 }}>Or start one by hand</button>
+      </>}
+
+      {open && read?.running && <div style={card}>Reading the email — about half a minute…</div>}
+      {open && read?.error && <div style={{ ...card, color: '#b42318', fontSize: 13 }}>{read.error} <button style={{ ...btn(false), marginLeft: 6, padding: '4px 10px' }} onClick={() => build(open)}>Try again</button></div>}
+
+      {made && (
+        <div style={{ ...card, background: '#e6f4f1', border: '1px solid #bfe3db' }} data-instr-made>
+          <div style={{ fontSize: 15, fontWeight: 700, color: NAVY }}>{made.number} drafted in Xero</div>
+          <div style={{ fontSize: 13, color: '#5a6478' }}>{money(made.total)} incl. GST. Check it and send it from Xero.</div>
+        </div>
+      )}
+
+      {form && !made && <>
+        <div style={card}>
+          <div style={{ fontSize: 12, color: '#5a6478', marginBottom: 8 }}>From: {read.email.subject}</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
+            <div style={{ minWidth: 0 }}><label style={label}>Hospital</label>
+              <select style={input} data-instr-customer value={form.customer} onChange={e => pickCustomer(e.target.value)}>
+                <option value="">Choose…</option>
+                {read.customers.map(c => <option key={c} value={c}>{c}</option>)}
+              </select></div>
+            <div style={{ minWidth: 0 }}><label style={label}>Attention</label>
+              <input style={input} data-instr-attention value={form.attention} onChange={e => set({ attention: e.target.value })} /></div>
+          </div>
+          {form.contacts.length > 1 && (
+            <div style={{ marginTop: 8 }}><label style={label}>Xero contact</label>
+              <select style={input} value={form.contactId} onChange={e => set({ contactId: e.target.value })}>
+                {form.contacts.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select></div>
+          )}
+          {form.customer && !form.contacts.length && <div style={{ fontSize: 12, color: '#b42318', marginTop: 6 }}>{form.customer} was not found in Xero.</div>}
+          {form.contacts.length === 1 && <div style={{ ...row, marginTop: 6 }}>Xero: {form.contacts[0].name} ✓</div>}
+          <div style={{ marginTop: 8 }}><label style={label}>Reference</label>
+            <input style={input} value={form.reference} onChange={e => set({ reference: e.target.value })} /></div>
+          <div style={{ marginTop: 8 }}><label style={label}>Summary (top of the quote)</label>
+            <textarea style={{ ...input, minHeight: 64 }} value={summaryWith(form)} onChange={e => set({ summary: e.target.value })} /></div>
+        </div>
+
+        {read.reading.checks.length > 0 && (
+          <div style={{ ...card, background: '#fff8eb', border: '1px solid #f3d9a4', fontSize: 13, color: '#7a4b00' }} data-instr-checks>
+            <b>Check before sending:</b>
+            {read.reading.checks.map((c, i) => <div key={i}>• {c}</div>)}
+          </div>
+        )}
+
+        {form.items.map((it, n) => (
+          <div key={n} style={card} data-instr-item>
+            <textarea rows={2} style={{ ...input, resize: 'vertical' }} value={it.description} onChange={e => setItem(n, { description: e.target.value })} />
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8, marginTop: 8 }}>
+              <div style={{ minWidth: 0 }}><label style={label}>Qty</label>
+                <input style={input} type="number" inputMode="decimal" min="0" value={it.quantity} onChange={e => setItem(n, { quantity: e.target.value })} /></div>
+              <div style={{ minWidth: 0 }}><label style={label}>Maker’s price</label>
+                <input style={input} data-instr-cost type="number" inputMode="decimal" min="0" step="0.01" value={it.cost ?? ''} onChange={e => setItem(n, { cost: e.target.value })} /></div>
+              <div style={{ minWidth: 0 }}><label style={label}>Quoted each</label>
+                <div style={{ ...input, background: '#f4f6f9' }} data-instr-sell>{sellPrice(it.cost, form.markup) === '' ? '—' : money(sellPrice(it.cost, form.markup))}</div></div>
+            </div>
+          </div>
+        ))}
+
+        <div style={card}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
+            <div style={{ minWidth: 0 }}><label style={label}>Margin on cost %</label>
+              <input style={input} type="number" inputMode="decimal" min="0" value={form.markup} onChange={e => set({ markup: e.target.value })} /></div>
+            <div style={{ minWidth: 0 }}><label style={label}>Freight ex GST</label>
+              <input style={input} type="number" inputMode="decimal" min="0" value={form.freight} onChange={e => set({ freight: e.target.value })} /></div>
+          </div>
+          <div style={{ marginTop: 10, fontSize: 14, color: NAVY }} data-instr-total>
+            <b>{money(total)} ex GST</b> · {money(total * 1.1)} incl. GST
+          </div>
+          <div style={row}>Cost {money(totals.cost)} · we make {money(totals.made)} on the instruments</div>
+        </div>
+
+        {error && <div style={{ ...card, color: '#b42318', fontSize: 13 }}>{error}{/already drafted/.test(error) && <> <button style={{ ...btn(false), marginLeft: 6, padding: '4px 10px' }} onClick={() => draft(true)}>Draft another anyway</button></>}</div>}
+        <button style={{ ...btn(true), width: '100%', padding: '11px 14px', fontSize: 14, opacity: busy || !form.contactId ? 0.6 : 1 }}
+          data-instr-draft disabled={busy || !form.contactId} onClick={() => draft(false)}>
+          {busy ? 'Drafting in Xero…' : 'Draft the quote in Xero'}
+        </button>
+      </>}
     </div>
   )
 }
