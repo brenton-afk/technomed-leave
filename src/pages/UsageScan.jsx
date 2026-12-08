@@ -15,6 +15,7 @@ import { Header as ShellHeader } from '../design/Shell.jsx'
 import { itemGaps, suggestedCode, quantityGaps, quantityGapMessage } from '../usageItemCheck.js'
 import { unsignedMessage, mustSign, boostFormMissing, BOOST_FORM_MISSING, dtbvFormMissing, DTBV_FORM_MISSING } from '../usageCorrections.js'
 import { procedureLabel } from '../usageProcedure.js'
+import { partFlags } from '../usageParts.js'
 import { loanStampFlags, stockConflicts, asConsignment } from '../usageLoanCheck.js'
 import KitAfterCase from './cases/KitAfterCase.jsx'
 import { SURGEON_KEYS, normaliseSurgeon } from '../clinicalPlan/parse.js'
@@ -712,6 +713,8 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
           loanConfirmed: Boolean(caseRecord.loanConfirmed),
           // LOAN on the form against a consigned system, confirmed as a loan.
           stockConfirmed: Boolean(caseRecord.stockConfirmed),
+          // Parts that look missing, checked against the form on review.
+          partsChecked: Boolean(caseRecord.partsChecked),
           // File and send in one request (weak hospital wifi, 30 Nov 2026):
           // once the pages are up, the server sends the emails itself.
           send: { testOnly, note }
@@ -1097,8 +1100,14 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
     // Boost on the usage, no tracking form in the scan (Brent, 8 Dec 2026).
     const noBoostForm = boostFormMissing(caseRecord)
     const noDtbvForm = dtbvFormMissing(caseRecord)
+    // Parts that look missing (Brent, 8 Dec 2026): screws and no set screws,
+    // or a part nearly every earlier usage of the system had.
+    const parts = partFlags(caseRecord.items, caseRecord.partPatterns || {})
+    const partsStop = parts.filter(f => f.stop)
+    const partsNote = parts.filter(f => !f.stop)
     const loanBlocked = (loanFlags.length > 0 && !caseRecord.loanConfirmed) || (conflicts.length > 0 && !caseRecord.stockConfirmed)
       || noQuantity.length > 0 || unsignedForms.length > 0 || noBoostForm || noDtbvForm
+      || (partsStop.length > 0 && !caseRecord.partsChecked)
 
     return (
       <div style={{ minHeight: '100%', background: colour.canvas, fontFamily: '-apple-system,sans-serif' }}>
@@ -1114,6 +1123,30 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
                 style={{ fontSize: 14, fontWeight: 700, padding: '10px 16px', minHeight: 44, borderRadius: 10, border: 'none', background: colour.danger, color: 'white', cursor: 'pointer' }}>
                 Add the tracking form
               </button>
+            </div>
+          )}
+          {partsStop.length > 0 && (
+            <div data-parts-missing role="alert" style={{ background: caseRecord.partsChecked ? colour.canvas : colour.dangerSoft, border: `1px solid ${caseRecord.partsChecked ? colour.line : colour.danger}`, borderRadius: 12, padding: 14, marginBottom: 14 }}>
+              <div style={{ fontSize: 15, fontWeight: 700, color: caseRecord.partsChecked ? NAVY : colour.danger, marginBottom: 6 }}>Something looks missing</div>
+              {partsStop.map((f, i) => (
+                <div key={i} data-part-flag={f.part} style={{ fontSize: 13, color: NAVY, lineHeight: 1.5, marginBottom: 6 }}>{f.message}</div>
+              ))}
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
+                <button type="button" data-parts-rescan onClick={() => setStep('capture')} disabled={busy}
+                  style={{ fontSize: 14, fontWeight: 700, padding: '10px 16px', minHeight: 44, borderRadius: 10, border: 'none', background: colour.danger, color: 'white', cursor: 'pointer' }}>
+                  Scan the form again
+                </button>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 600, color: NAVY, minHeight: 44, cursor: 'pointer' }}>
+                  <input type="checkbox" data-parts-checked checked={Boolean(caseRecord.partsChecked)} onChange={e => updateCase('partsChecked', e.target.checked)}
+                    style={{ width: 20, height: 20, fontSize: 16 }} />
+                  I've checked the form — it's right
+                </label>
+              </div>
+            </div>
+          )}
+          {partsNote.length > 0 && (
+            <div data-parts-count style={{ background: colour.warningSoft, border: `1px solid ${colour.warning}`, borderRadius: 12, padding: 12, marginBottom: 14, fontSize: 13, color: NAVY, lineHeight: 1.5 }}>
+              {partsNote.map((f, i) => <div key={i}>{f.message}</div>)}
             </div>
           )}
           {noDtbvForm && (

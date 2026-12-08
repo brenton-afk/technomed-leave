@@ -24,6 +24,8 @@ import { loanStampFlags, stockConflicts, withStock } from '../../src/usageLoanCh
 import { quantityGaps, quantityGapMessage } from '../../src/usageItemCheck.js'
 import { splitBoostReadings, boostPagesFromWhole, cleanBoostPages, splitPages } from '../_boostPages.js'
 import { splitDtbvReadings, dtbvPagesFromWhole, splitFormPages, DTBV_FORM_FILE } from '../_dtbvPages.js'
+import { partsStopping, patternsFor } from '../../src/usageParts.js'
+import { usagePatterns, cachedPatterns } from '../_usagePatterns.js'
 import { snapshotAsRead, portalCorrections, unsignedForms, unsignedMessage, mustSign, boostFormMissing, BOOST_FORM_MISSING, dtbvFormMissing, DTBV_FORM_MISSING } from '../../src/usageCorrections.js'
 import {
   caseFolderPath, saveUsageFiles, dropboxConfigured,
@@ -331,6 +333,15 @@ async function handleScan(req, res, session) {
   }
   caseRecord.loanFlags = loanStampFlags(caseRecord.items, caseRecord.bookingKit)
 
+  // What earlier usages of these systems held (Brent, 8 Dec 2026): the review
+  // flags a part nearly all of them had and this one has not. Never fatal.
+  try {
+    caseRecord.partPatterns = process.env.VITEST && process.env.USAGE_PATTERNS !== 'on' ? {} : patternsFor(caseRecord.items, await usagePatterns())
+  } catch (err) {
+    console.error('usage patterns failed:', err.message)
+    caseRecord.partPatterns = {}
+  }
+
   // Each line against its distributor's price list (Brent, 18 Nov 2026): on
   // the list (rebate code filled where blank), on another distributor's list
   // (to review), or not on it (said). Never a price. Never fatal.
@@ -434,6 +445,16 @@ async function handleSave(req, res, session) {
   }
   if (dtbvFormMissing(incoming)) {
     return res.status(400).json({ error: DTBV_FORM_MISSING, dtbvFormMissing: true })
+  }
+  // Parts missing from the usage (Brent, 8 Dec 2026): screws with no set
+  // screws, or a part nearly every earlier usage of the system had. Scanned
+  // again, or the rep says the form is right.
+  if (!req.body?.partsChecked) {
+    const patterns = process.env.VITEST && process.env.USAGE_PATTERNS !== 'on' ? (incoming.partPatterns || {}) : ((await cachedPatterns()) || incoming.partPatterns || {})
+    const missing = partsStopping(caseRecord.items, patterns)
+    if (missing.length) {
+      return res.status(400).json({ error: `Check the form before it goes: ${missing.map(f => f.message).join(' ')}`, partsMissing: missing })
+    }
   }
   if (blocking.length) {
     return res.status(400).json({ error: `Complete these before saving: ${blocking.join(', ')}` })

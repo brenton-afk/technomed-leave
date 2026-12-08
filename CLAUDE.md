@@ -1516,6 +1516,27 @@ form** (`data-dtbv-form-missing`, **Add the allograft form**) and
 (`src/usageProcedure.js`), so it reads `…_ACDF+Fixation_CLV`, not the whole
 operation.
 
+**Parts missing from a usage** (Brent, 8 Dec 2026: a usage went with screws
+and no set screws — "The portal should have flagged that"; then "look at
+previous usages and check for anomalies … if a staff member forgot tulips on a
+Diplomat usage"). `src/usageParts.js` (pure, `usageParts.test.js`) looks at the
+usage as a whole: `partOf` (screw, set screw, tulip, rod, cross link, cage,
+plate, graft), `partsBySystem` (a line naming no system goes to the usage's
+only system). **Rule**: screws on a screw-and-rod system (`SCREW_ROD_SYSTEMS`:
+Diplomat, Mariner, Reform, Firebird, Northstar, REline — never plate screws)
+and no set screw, cap or closure anywhere → stopped; fewer set screws than
+screws → said only (`data-parts-count`). **Learned**: `learnPatterns` counts,
+per system, how many earlier usages had each part — from the portal's own
+records (`getUsageRecordsBulk(600)`, never Dropbox), cached 12h in Redis
+`usage:patterns` (`api/_usagePatterns.js`); a part on at least 80% of at least
+8 earlier usages of that system (`USUAL_SHARE`, `MIN_CASES`) and missing here
+→ stopped ("No tulips on this Diplomat usage — 23 of the last 24 Diplomat
+usages had them"). The scan carries `partPatterns` (this usage's systems
+only); the review shows **Something looks missing** (`data-parts-missing`)
+with **Scan the form again** or **I've checked the form — it's right**
+(`data-parts-checked` → `partsChecked`); `action=save` refuses without one
+(400, `partsMissing`). Amend is not checked. `api/usageParts.test.js`.
+
 ### Amending a sent usage (Aimee and Brent, 4 Nov 2026)
 
 **Amend** on each past usage (`scan/AmendUsage.jsx`) edits the items — change a
