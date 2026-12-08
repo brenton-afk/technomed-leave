@@ -477,7 +477,7 @@ async function periodEvents(period) {
   if (data.error) throw new Error(data.error.message)
   const events = data.items || []
   const onCallEntries = events
-    .map(e => ({ title: e.summary || '', date: (e.start?.dateTime || e.start?.date || '').slice(0, 10) }))
+    .map(e => ({ title: e.summary || '', date: (e.start?.dateTime || e.start?.date || '').slice(0, 10), start: e.start?.dateTime || null, end: e.end?.dateTime || null }))
     .filter(e => e.date)
   return { events, onCallEntries }
 }

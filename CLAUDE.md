@@ -826,6 +826,13 @@ accept/refuse … notify Erin of the swap … notify the rest of the clinical te
   on the Lists view (`data-lists-on-call`: the day's on a phone, the week's on a
   desktop — Brent, 7 Dec 2026) — tapping opens On-call swaps. Read from any on-call
   calendar entry, so the old 2026 ones and the Christmas cover show too.
+  **Part of a weekend covered** (Brent, 9 Dec 2026: covering Mat 10–4 on a
+  Saturday — "a note on the portal … Mat's hours should drop"): a **timed**
+  on-call entry ("Brent on Call 10:00am - 4:00pm (cover)") is a cover, never a
+  weekend. The chip reads "Mat · Brent 10–4" (`onCallOn`, `shortHours`), and
+  `onCallHoursFor` takes its hours off whoever holds that day (and gives them
+  to the coverer when they are paid on-call); `periodEvents` now carries each
+  entry's `start` / `end`. `clinicalPlan/onCallCover.test.js`.
   `api/onCallSwaps.test.js`.
 
 ### Events and RSVPs (Brent, 25 Nov 2026)
@@ -1497,7 +1504,13 @@ usage … It doesn't need to be signed"): `boostFormMissing` in
 `boostPages` and no `boost_tracking` already sent — shows a red **Scan the
 Boost tracking form** (`data-boost-form-missing`) with **Add the tracking form**
 (back to the pages, which are kept), Confirm is off, and `action=save` refuses
-it (400, `boostFormMissing`). The review's folder line now uses the same `procedureLabel` as the server
+it (400, `boostFormMissing`). **The DTBV form likewise, and unsigned is fine**
+(Brent, 9 Dec 2026: "No signing needed for DTBV … the usage should not go
+unless the DTBV allograft form is scanned as part of the usage"): `mustSign`
+returns nothing now (no form must be signed), and `dtbvFormMissing` — a DTBV
+line, no `dtbvPages`, no `emailsSent.dtbv` — shows **Scan the DTBV allograft
+form** (`data-dtbv-form-missing`, **Add the allograft form**) and
+`action=save` refuses it (400, `dtbvFormMissing`). The review's folder line now uses the same `procedureLabel` as the server
 (`src/usageProcedure.js`), so it reads `…_ACDF+Fixation_CLV`, not the whole
 operation.
 
@@ -3266,7 +3279,18 @@ admin-only; no new function).
   when the portal filed the PDF — the path never comes from the request — and
   opened with `temporaryLink(…, { portalFiled: true })`, any staff), and the 6pm
   usage reminder says "— self funding (quote QU-0492)" (`caseLine`).
-  `api/selfFundingFlag.test.js`.
+  **The day before, the team leader is emailed** (Brent, 9 Dec 2026: "Email
+to the team leader before the case important"): `selfFundingAlerts` in
+`api/_selfFundingAlert.js`, from the morning cron — tomorrow's live bookings
+marked self funding, to the leader on shift today (`leaderEmailOn`), once per
+booking (`selffunding:alerted:{id}`, let go if the send fails), label "Self
+funding", no patient name, the filed quote PDF attached
+(`sendSelfFundingAlert`). **The quote goes with the usage** (same day): the
+usage scan reads the booking's quote number (`bookingFacts` →
+`caseRecord.selfFundingQuote`) and `action=email` attaches the PDF the portal
+filed (`quoteFilePath`, `extraAttachments` on `sendUsageEmail`) to every
+distributor's usage email but DTBV's; never fatal. Any staff member may open
+the quote (Brent, same day). `api/selfFundingFlag.test.js`.
 - **Quote prices come from Toni's price list** (Brent, 5 Nov 2026, "option 2"):
   the template decides the lines, `api/_priceList.js` the prices — the newest
   `…Distributor_Price_Lists….xlsx` in Dropbox `/Admin/Accounts`

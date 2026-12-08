@@ -24,7 +24,7 @@ import { loanStampFlags, stockConflicts, withStock } from '../../src/usageLoanCh
 import { quantityGaps, quantityGapMessage } from '../../src/usageItemCheck.js'
 import { splitBoostReadings, boostPagesFromWhole, cleanBoostPages, splitPages } from '../_boostPages.js'
 import { splitDtbvReadings, dtbvPagesFromWhole, splitFormPages, DTBV_FORM_FILE } from '../_dtbvPages.js'
-import { snapshotAsRead, portalCorrections, unsignedForms, unsignedMessage, mustSign, boostFormMissing, BOOST_FORM_MISSING } from '../../src/usageCorrections.js'
+import { snapshotAsRead, portalCorrections, unsignedForms, unsignedMessage, mustSign, boostFormMissing, BOOST_FORM_MISSING, dtbvFormMissing, DTBV_FORM_MISSING } from '../../src/usageCorrections.js'
 import {
   caseFolderPath, saveUsageFiles, dropboxConfigured,
   listFolder, temporaryLink, resourcesRoot, usageRoot, patientHistory, uploadFile, caseFoldersOnDay, downloadFile
@@ -325,6 +325,7 @@ async function handleScan(req, res, session) {
     const booking = await findBookingFacts({ date: caseRecord.date, patientSurname: caseRecord.patientSurname })
     if (booking) Object.assign(caseRecord, fillFromBooking(caseRecord, booking))
     caseRecord.bookingKit = booking?.supplyKit || ''
+    caseRecord.selfFundingQuote = booking?.selfFundingQuote || ''
   } catch {
     caseRecord.bookingKit = ''
   }
@@ -430,6 +431,9 @@ async function handleSave(req, res, session) {
   // A Boost graft with no tracking form scanned (Brent, 8 Dec 2026).
   if (boostFormMissing(incoming)) {
     return res.status(400).json({ error: BOOST_FORM_MISSING, boostFormMissing: true })
+  }
+  if (dtbvFormMissing(incoming)) {
+    return res.status(400).json({ error: DTBV_FORM_MISSING, dtbvFormMissing: true })
   }
   if (blocking.length) {
     return res.status(400).json({ error: `Complete these before saving: ${blocking.join(', ')}` })
@@ -681,6 +685,22 @@ async function handleEmail(req, res, session) {
     }
   }
 
+  // The self-funding quote goes with the usage (Brent, 9 Dec 2026: "an
+  // automatic attachment of the original quote when the usage is sent"): the
+  // PDF the portal filed when the quote was sent, found by its number on the
+  // booking. Never fatal — the usage goes without it if it cannot be read.
+  let quotePdf = null
+  const quoteNumber = String(record.selfFundingQuote || '').toUpperCase()
+  if (quoteNumber && dropboxConfigured()) {
+    try {
+      const { quoteFilePath } = await import('../_quoteAuto.js')
+      const path = await quoteFilePath(quoteNumber)
+      if (path) quotePdf = { filename: `Self funding quote ${quoteNumber}.pdf`, content: (await downloadFile(path, { portalFiled: true })).toString('base64') }
+    } catch (err) {
+      console.error('self-funding quote not attached:', err.message)
+    }
+  }
+
   // No pages with the request — sent later from Past scans, after the phone
   // lost signal between filing and sending (Aimee, 30 Nov 2026). The scan the
   // portal filed for this case is attached instead: it is the usage pages
@@ -809,6 +829,8 @@ async function handleEmail(req, res, session) {
         xlsxFilename: `${theirName}_Usage_Sheet.xlsx`,
         scanPdf: theirScan,
         scanPdfFilename: `${theirName}_Scan.pdf`,
+        // Not to the tissue bank — the quote is the implants' prices.
+        extraAttachments: quotePdf && key !== 'dtbv' ? [quotePdf] : [],
         test: test ? { wouldSendTo: distributor.to } : undefined,
         // Sent as the rep, and replies come back to them.
         sender: { name: session.name, email: session.email }

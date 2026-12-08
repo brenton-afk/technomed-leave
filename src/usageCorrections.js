@@ -113,10 +113,12 @@ export function unsignedForms({ readings = null, whole = null, boostPages = [], 
   return out
 }
 
-/** Only the forms that must be signed — the DTBV allograft form. A record
- *  scanned before 8 Dec 2026 may still carry a Boost entry; it is ignored. */
-export function mustSign(forms) {
-  return (Array.isArray(forms) ? forms : []).filter(f => f?.form === 'dtbv')
+/** No allograft form has to be signed any more: the Boost tracking form
+ *  from 8 Dec 2026, the DTBV form from 9 Dec 2026 (Brent: "No signing needed
+ *  for DTBV. It just needs to be scanned"). Kept so records carrying
+ *  `unsignedForms` from before are read as nothing to stop. */
+export function mustSign() {
+  return []
 }
 
 /** The sentence the rep is shown, and the server refuses with. */
@@ -140,5 +142,20 @@ export function boostFormMissing(record) {
   if (sent && (sent.ok || sent.sentAt)) return false
   return true
 }
+
+// The same for DTBV (Brent, 9 Dec 2026: "the usage should not go unless the
+// DTBV allograft form is scanned as part of the usage"). A DTBV usage already
+// sent (`emailsSent.dtbv`) carried the form, so it counts.
+export function dtbvFormMissing(record) {
+  const r = record || {}
+  const hasDtbv = (r.items || []).some(i => i?.distributorKey === 'dtbv' && !i.excluded)
+  if (!hasDtbv) return false
+  if (Array.isArray(r.dtbvPages) && r.dtbvPages.length) return false
+  const sent = r.emailsSent?.dtbv
+  if (sent && (sent.ok || sent.sentAt)) return false
+  return true
+}
+
+export const DTBV_FORM_MISSING = 'This usage has DTBV allograft on it but the DTBV allograft form was not in the scan. Scan the form with the usage before it can be sent.'
 
 export const BOOST_FORM_MISSING = 'This usage has Boost on it but the Boost allograft tracking form was not in the scan. Scan the tracking form with the usage before it can be sent.'

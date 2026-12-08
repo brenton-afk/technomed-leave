@@ -115,12 +115,21 @@ export function onCallHoursFor(entries, person, days) {
   const inPeriod = new Set(days || [])
   const hours = {}
   const seen = new Set()
+  const isMe = who => person?.email ? who.email === person.email : person?.firstName ? who.firstName === person.firstName : true
 
+  // A timed entry is someone covering part of a day of somebody else's
+  // weekend (Brent, 9 Dec 2026: covering Mat 10–4 on a Saturday, "Mat's
+  // hours should drop"). It is never a weekend of its own.
+  const covers = []
   for (const entry of entries || []) {
     const who = whoIsOnCall(entry?.title)
     if (!who) continue
-    if (person?.email && who.email !== person.email) continue
-    if (!person?.email && person?.firstName && who.firstName !== person.firstName) continue
+    if (entry.start && entry.end) {
+      const span = (Date.parse(entry.end) - Date.parse(entry.start)) / 3600000
+      if (span > 0 && span <= 24) covers.push({ who, date: entry.date, hours: span })
+      continue
+    }
+    if (!isMe(who)) continue
 
     const spread = weekendHours(entry.date)
     // One weekend, however many entries describe it — a Friday entry and a
@@ -131,6 +140,16 @@ export function onCallHoursFor(entries, person, days) {
 
     for (const [date, amount] of Object.entries(spread)) {
       if (inPeriod.has(date)) hours[date] = (hours[date] || 0) + amount
+    }
+  }
+  for (const c of covers) {
+    if (!inPeriod.has(c.date)) continue
+    if (isMe(c.who)) {
+      // Covering someone else: the hours are theirs to be paid.
+      if (!hours[c.date]) hours[c.date] = c.hours
+    } else if (hours[c.date]) {
+      hours[c.date] = Math.max(0, hours[c.date] - c.hours)
+      if (!hours[c.date]) delete hours[c.date]
     }
   }
   return hours

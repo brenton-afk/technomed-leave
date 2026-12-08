@@ -13,7 +13,7 @@ import {
 } from './parse.js'
 import { colourNameFor, colourHexFor, surgeonForColourName } from './colours.js'
 import {
-  formatWeekRange, formatDayHeading, weekdayName, formatTimeRange,
+  formatWeekRange, formatDayHeading, weekdayName, formatTimeRange, formatClock,
   zonedCivil, parseDateStr, TZ, addCivilDays, toDateStr
 } from './week.js'
 import { tmLoanDispatches, alreadyTasked, dispatchTask } from './dispatch.js'
@@ -159,17 +159,34 @@ function daysCovered(event, days, tz) {
  * Friday to Sunday as written (Brent, 5 Dec 2026: Sunday was missing).
  */
 export function onCallOn(dayEvents, dayDate) {
+  let main = null
+  const covers = []
   for (const event of dayEvents) {
     const person = whoIsOnCall(event.title)
     if (!person) continue
+    // A timed entry is someone covering part of the day (Brent, 9 Dec 2026:
+    // "a note on the portal showing that I am covering for Mat on Saturday
+    // from 10-4"): "Mat · Brent 10–4".
+    if (!event.allDay && event.start && event.end) {
+      const label = `${person.firstName} ${shortHours(event.start, event.end)}`
+      if (!covers.includes(label)) covers.push(label)
+      continue
+    }
     if (event.allDay && event.startDate && event.endDate) {
       const last = new Date(Date.parse(`${event.endDate}T00:00:00Z`) - 86400000).toISOString().slice(0, 10)
       const isMonday = new Date(`${last}T00:00:00Z`).getUTCDay() === 1
       if (dayDate === last && last !== event.startDate && isMonday) continue
     }
-    return person.firstName
+    if (!main) main = person.firstName
   }
-  return null
+  const parts = [main, ...covers].filter(Boolean)
+  return parts.length ? parts.join(' · ') : null
+}
+
+/** "10–4", "9:30–2:30" — Hobart time, no am/pm, for a chip. */
+function shortHours(startIso, endIso) {
+  const one = iso => formatClock(iso).replace(/:00(?=[ap]m)/, '').replace(/[ap]m$/, '')
+  return `${one(startIso)}–${one(endIso)}`
 }
 
 /** What the team calls each site. */

@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { PDFDocument } from 'pdf-lib'
-import { snapshotAsRead, portalCorrections, unsignedForms, unsignedMessage, mustSign } from './usageCorrections.js'
+import { snapshotAsRead, portalCorrections, unsignedForms, unsignedMessage, mustSign, dtbvFormMissing } from './usageCorrections.js'
 import { buildScanPdf } from '../api/_usagePdf.js'
 
 // Invented case. Aimee, 7 Dec 2026: "any changes made in the 'resolve' area of
@@ -64,7 +64,7 @@ describe('the allograft form must be signed', () => {
     const readings = [{ pageType: 'usage' }, { pageType: 'boost_tracking', formSigned: false }, { pageType: 'dtbv_allograft', formSigned: true }]
     expect(unsignedForms({ readings, boostPages: [1], dtbvPages: [2] })).toEqual([])
     expect(mustSign([{ form: 'boost', page: 3 }])).toEqual([])
-    expect(mustSign([{ form: 'boost', page: 3 }, { form: 'dtbv', page: 4 }])).toEqual([{ form: 'dtbv', page: 4 }])
+    expect(mustSign([{ form: 'boost', page: 3 }, { form: 'dtbv', page: 4 }])).toEqual([])
   })
   it('and from a whole read', () => {
     expect(unsignedForms({ whole: { dtbvFormSigned: 'false' }, dtbvPages: [1] })).toEqual([{ form: 'dtbv', page: 2 }])
@@ -100,5 +100,18 @@ describe('a Boost graft needs its tracking form scanned (Brent, 8 Dec 2026)', ()
     const { boostFormMissing } = await import('./usageCorrections.js')
     expect(boostFormMissing({ items: [{ distributorKey: 'signus' }] })).toBe(false)
     expect(boostFormMissing({ items: [{ ...boost, excluded: true }] })).toBe(false)
+  })
+})
+
+describe('dtbvFormMissing (Brent, 9 Dec 2026)', () => {
+  const item = { distributorKey: 'dtbv', description: 'CBM 5cc' }
+  it('stops a DTBV usage with no allograft form in the scan', () => {
+    expect(dtbvFormMissing({ items: [item] })).toBe(true)
+    expect(dtbvFormMissing({ items: [item], dtbvPages: [2] })).toBe(false)
+  })
+  it('lets through a form already sent, an excluded line, or no DTBV at all', () => {
+    expect(dtbvFormMissing({ items: [item], emailsSent: { dtbv: { ok: true } } })).toBe(false)
+    expect(dtbvFormMissing({ items: [{ ...item, excluded: true }] })).toBe(false)
+    expect(dtbvFormMissing({ items: [{ distributorKey: 'signus' }] })).toBe(false)
   })
 })

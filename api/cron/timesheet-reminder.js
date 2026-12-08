@@ -7,7 +7,10 @@ import { getAllTimesheets } from '../_redis.js'
 import { currentPeriod, todayAest, periodDue, periodDeadline } from '../_fortnight.js'
 import { sendSms, toE164, twilioConfigured } from '../_twilio.js'
 import { owingFor, caseLine, leaderEmailFor, casesOn } from '../_usageReminders.js'
-import { sendUsageReminderEmail, sendInSituAlert, PORTAL_URL } from '../_email.js'
+import { sendUsageReminderEmail, sendInSituAlert, sendSelfFundingAlert, PORTAL_URL } from '../_email.js'
+import { selfFundingAlerts } from '../_selfFundingAlert.js'
+import { quoteFilePath } from '../_quoteAuto.js'
+import { downloadFile, dropboxConfigured } from '../_dropbox.js'
 import { inSituAlerts } from '../_inSitu.js'
 import { leaderEmailOn } from '../_leaders.js'
 import { notify } from '../_push.js'
@@ -177,6 +180,7 @@ export default async function handler(req, res) {
 
   let usage = null
   let inSitu = null
+  let selfFunding = null
   if (job === 'morning') {
     try {
       usage = usageRemindersOn() ? await usageMorning() : 'paused'
@@ -195,12 +199,29 @@ export default async function handler(req, res) {
       console.error('in situ alerts failed:', err.message)
       inSitu = { error: err.message }
     }
+    // A self-funding case tomorrow, to today's team leader (Brent, 9 Dec 2026).
+    try {
+      selfFunding = await selfFundingAlerts({
+        today: hobartToday(),
+        addDays: (d, n) => toDateStr(addCivilDays(parseDateStr(d), n)),
+        casesOn, leaderEmailOn, send: sendSelfFundingAlert,
+        quoteFor: async number => {
+          if (!dropboxConfigured()) return null
+          const path = await quoteFilePath(number)
+          if (!path) return null
+          return { filename: `Self funding quote ${number}.pdf`, content: (await downloadFile(path, { portalFiled: true })).toString('base64') }
+        }
+      })
+    } catch (err) {
+      console.error('self-funding alerts failed:', err.message)
+      selfFunding = { error: err.message }
+    }
     // Timesheet reminders at the weekend, and on Monday morning for a
     // fortnight due by Monday noon (Erin, 19 Nov 2026).
     const due = periodDue()
     const mondayNoon = hobartWeekday() === 'Mon' && periodDeadline(due.start).noon && due.start !== currentPeriod().start
     if (!['Sat', 'Sun'].includes(hobartWeekday()) && !mondayNoon) {
-      return res.status(200).json({ ran: 'morning', usage, inSitu, invoices: await settled(), timesheets: 'not a weekend' })
+      return res.status(200).json({ ran: 'morning', usage, inSitu, selfFunding, invoices: await settled(), timesheets: 'not a weekend' })
     }
   }
 

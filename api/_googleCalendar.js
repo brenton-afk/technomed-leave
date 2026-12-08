@@ -687,7 +687,10 @@ function bookingFacts(event) {
       kit: String(read?.kit || read?.system || '').slice(0, 200),
       // Each system with its supply, "Mariner MIS (Distributor Loan) / …",
       // for the usage review's loan check (src/usageLoanCheck.js).
-      supplyKit: formatKitSupplies(read?.supplies || []).slice(0, 300)
+      supplyKit: formatKitSupplies(read?.supplies || []).slice(0, 300),
+      // The self-funding quote sent for it (Brent, 9 Dec 2026: the quote goes
+      // with the usage email), "QU-0492" or ''.
+      selfFundingQuote: String(read?.selfFundingQuote || '')
     }
   } catch {
     return null

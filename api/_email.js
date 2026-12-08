@@ -514,7 +514,7 @@ export async function sendTimesheetDecisionEmail(record, decision, reason = '') 
 export async function sendUsageEmail({
   to, cc, subject, distributorLabel, xlsx, xlsxFilename,
   scanPdf, scanPdfFilename, test, sender, caseId, correction,
-  greeting, record, items, note
+  greeting, record, items, note, extraAttachments = []
 }) {
   // A test send goes to the person testing and nowhere else, and has to be
   // impossible to mistake for the real thing — in the inbox list, in the subject,
@@ -562,7 +562,9 @@ export async function sendUsageEmail({
       ...(xlsx ? [{ filename: xlsxFilename, content: xlsx.toString('base64') }] : []),
       // The scanned form, where the pages were supplied. Most distributors need
       // the signed original for traceability, not only the transcription of it.
-      ...(scanPdf ? [{ filename: scanPdfFilename || 'Scan.pdf', content: scanPdf.toString('base64') }] : [])
+      ...(scanPdf ? [{ filename: scanPdfFilename || 'Scan.pdf', content: scanPdf.toString('base64') }] : []),
+      // The self-funding quote, where the case has one (api/usage/agent.js).
+      ...(Array.isArray(extraAttachments) ? extraAttachments : [])
     ],
     // From the rep who scanned it, so a distributor replying reaches the person
     // who was in the theatre rather than a shared inbox. Reply-To is kept as
@@ -852,6 +854,36 @@ export async function sendInSituAlert({ to, case: c, answer }) {
     label: `In situ check · ${caseLine}`,
     subject: `In situ check, one week out — ${caseLine}`,
     html, text
+  })
+}
+
+/** A self-funding case tomorrow, to the team leader (api/_selfFundingAlert.js).
+ *  No patient name in the body, as for the other reminders; the quote PDF,
+ *  where the portal filed one, is attached. */
+export async function sendSelfFundingAlert({ to, case: c, quoteNumber, quote }) {
+  const hospital = c.hospital === 'CLV' ? 'Calvary' : (c.hospital || '')
+  const day = new Date(`${c.date}T00:00:00Z`).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
+  const caseLine = [c.surgeon, c.operation, hospital, day].filter(Boolean).join(' · ')
+  const intro = 'A self-funding case is on tomorrow. The patient is paying for it, so make sure the rep on the case knows before the day.'
+  const quoteText = quoteNumber
+    ? `Quote ${quoteNumber} was sent to the patient${quote ? ' — attached' : ''}.`
+    : 'Marked self funding on the booking.'
+  const text = [intro, '', caseLine, quoteText, '', 'Open the booking in the portal to see it.', PORTAL_URL].join('\n')
+  const html = emailShell({
+    label: 'Self funding',
+    body: [
+      para(intro),
+      factsPanel([['Case', caseLine], ['Quote', quoteText]]),
+      button('Open the portal', PORTAL_URL),
+      signoff()
+    ].join('\n')
+  })
+  return send({
+    kind: 'notification', to: [to],
+    label: `Self funding · ${caseLine}`,
+    subject: `Self-funding case tomorrow — ${caseLine}`,
+    html, text,
+    attachments: quote ? [quote] : []
   })
 }
 

@@ -13,7 +13,7 @@ import { partitionItems } from '../usageReview.js'
 import { useIsDesktop } from '../design/viewport.js'
 import { Header as ShellHeader } from '../design/Shell.jsx'
 import { itemGaps, suggestedCode, quantityGaps, quantityGapMessage } from '../usageItemCheck.js'
-import { unsignedMessage, mustSign, boostFormMissing, BOOST_FORM_MISSING } from '../usageCorrections.js'
+import { unsignedMessage, mustSign, boostFormMissing, BOOST_FORM_MISSING, dtbvFormMissing, DTBV_FORM_MISSING } from '../usageCorrections.js'
 import { procedureLabel } from '../usageProcedure.js'
 import { loanStampFlags, stockConflicts, asConsignment } from '../usageLoanCheck.js'
 import KitAfterCase from './cases/KitAfterCase.jsx'
@@ -1096,8 +1096,9 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
     const unsignedForms = mustSign(caseRecord.unsignedForms)
     // Boost on the usage, no tracking form in the scan (Brent, 8 Dec 2026).
     const noBoostForm = boostFormMissing(caseRecord)
+    const noDtbvForm = dtbvFormMissing(caseRecord)
     const loanBlocked = (loanFlags.length > 0 && !caseRecord.loanConfirmed) || (conflicts.length > 0 && !caseRecord.stockConfirmed)
-      || noQuantity.length > 0 || unsignedForms.length > 0 || noBoostForm
+      || noQuantity.length > 0 || unsignedForms.length > 0 || noBoostForm || noDtbvForm
 
     return (
       <div style={{ minHeight: '100%', background: colour.canvas, fontFamily: '-apple-system,sans-serif' }}>
@@ -1112,6 +1113,16 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
               <button type="button" data-boost-form-rescan onClick={() => setStep('capture')} disabled={busy}
                 style={{ fontSize: 14, fontWeight: 700, padding: '10px 16px', minHeight: 44, borderRadius: 10, border: 'none', background: colour.danger, color: 'white', cursor: 'pointer' }}>
                 Add the tracking form
+              </button>
+            </div>
+          )}
+          {noDtbvForm && (
+            <div data-dtbv-form-missing role="alert" style={{ background: colour.dangerSoft, border: `1px solid ${colour.danger}`, borderRadius: 12, padding: 14, marginBottom: 14 }}>
+              <div style={{ fontSize: 15, fontWeight: 700, color: colour.danger, marginBottom: 6 }}>Scan the DTBV allograft form</div>
+              <div style={{ fontSize: 13, color: NAVY, lineHeight: 1.5, marginBottom: 10 }}>{DTBV_FORM_MISSING}</div>
+              <button type="button" data-dtbv-form-rescan onClick={() => setStep('capture')} disabled={busy}
+                style={{ fontSize: 14, fontWeight: 700, padding: '10px 16px', minHeight: 44, borderRadius: 10, border: 'none', background: colour.danger, color: 'white', cursor: 'pointer' }}>
+                Add the allograft form
               </button>
             </div>
           )}
