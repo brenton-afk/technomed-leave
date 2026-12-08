@@ -4960,6 +4960,18 @@ sides); the screens are `src/pages/treasury/`.
 - **Cron:** `/api/treasury?action=cron` at 19:40 and 07:40 UTC (needs Pro — the
   two Hobby slots are the timesheet jobs). It syncs on-chain, warms the price,
   and takes the month's snapshot if there is none.
+- **BAS** (Treasury → BAS). `src/treasury/bas.js` is the arithmetic; `api/_treasuryBas.js`
+  reads Xero's `Journals` (the general ledger; `accounting.journals.read`, so the
+  Treasury Xero app must be reconnected once after that scope was added) a page at
+  a time and keeps **only monthly totals** (`treasury:bas:acc:{month}`, plus
+  `bas:cash:{month}` when GST is on a cash basis) — never ledger lines. Journal
+  kinds are told apart by the accounts they touch, not `SourceType`: settlement
+  (GST/PAYGW/super against the bank — not trading), pay run (wages payable or
+  PAYGW plus a wages expense → W1/W2), trading. Account codes are settings
+  (defaults 820/825/826/804/477). The PAYG instalment can't come from Xero and is
+  entered per quarter. Nothing lodges: "Mark as lodged" records the figures (worked
+  out again server-side) and puts the payment on the ATO schedule; a later change in
+  Xero to a lodged period is reported as a difference.
 - **No financial data in the repo or tests**, ever. Fixtures are invented.
 
 ## Environment

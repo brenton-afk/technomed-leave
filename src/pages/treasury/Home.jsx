@@ -1,7 +1,7 @@
 import React from 'react'
 import { Page, Header, Body, NavCard, SectionLabel, Banner } from '../../design/Shell.jsx'
 import { colour, text } from '../../design/tokens.js'
-import { IconChart, IconBitcoin, IconWallet, IconCalendar, IconFile, IconLock, IconClock } from '../../design/icons.jsx'
+import { IconChart, IconBitcoin, IconWallet, IconCalendar, IconFile, IconLock, IconClock, IconPayslip } from '../../design/icons.jsx'
 import { aud, usd, btc } from '../../treasury/logic.js'
 import { useTreasury, Figure, Grid, Problem, SmallButton, when, PriceBar } from './ui.jsx'
 
@@ -94,6 +94,7 @@ export default function TreasuryHome({ user, onBack, go, onLocked }) {
         <NavCard icon={IconChart} label="Dynamic DCA" detail="This week's buy and the settings behind it" onClick={() => go('dca')} />
         <NavCard icon={IconCalendar} label="ATO and cash" detail="Payment schedule and 13 weeks ahead" onClick={() => go('cash')} />
         <NavCard icon={IconWallet} label="Trust investments" detail="SelfWealth holdings, distributions and tax withheld" onClick={() => go('investments')} />
+        <NavCard icon={IconPayslip} label="BAS" detail="Each label worked out from Xero, with what to fix first" onClick={() => go('bas')} />
         <NavCard icon={IconFile} label="Family trust ledger" detail="Distributions, loans, transfers · CSV" onClick={() => go('trust')} />
         <NavCard icon={IconClock} label="Snapshots" detail="Month-end headline numbers" onClick={() => go('snapshots')} />
         <NavCard icon={IconLock} label="Settings, import and audit" detail="Xero, Amber cash, the old tracker, access log" onClick={() => go('settings')} />

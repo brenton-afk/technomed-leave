@@ -18,6 +18,11 @@ const booking = ({ kit = 'Dakota (Distributor Loan)', hospital = 'CLV', date = '
 })
 
 describe('a new booking with an E4 distributor loan', () => {
+  // The bookings are in November 2026; "needed by" turns into "as soon as
+  // possible" inside 48 hours, so the clock is held a week before them.
+  beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-11-01T09:00:00+11:00')) })
+  afterAll(() => { vi.useRealTimers() })
+
   it('writes a request to E4, with when the set has to arrive', () => {
     const [req, ...rest] = loanRequestsFor({ kind: 'new', after: booking(), eventId: 'evt-loan01', settings })
     expect(rest).toEqual([])

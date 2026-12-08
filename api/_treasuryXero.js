@@ -23,7 +23,9 @@ export const DEFAULT_SCOPES = [
   'accounting.contacts.read',
   'accounting.settings.read',
   'accounting.reports.banksummary.read',
-  'accounting.reports.profitandloss.read'
+  'accounting.reports.profitandloss.read',
+  // The general ledger, line by line — what the BAS worksheet is built from.
+  'accounting.journals.read'
 ]
 
 export const CACHE_MS = 15 * 60 * 1000
@@ -125,16 +127,51 @@ async function accessToken(fetchImpl) {
 }
 
 /** The only call this module makes to the accounting API. GET, and nothing else. */
-export async function xeroGet(path, query = {}, fetchImpl = fetch) {
+export async function xeroGet(path, query = {}, fetchImpl = fetch, { ifModifiedSince } = {}) {
   const t = await accessToken(fetchImpl)
   const qs = new URLSearchParams(query).toString()
   const res = await fetchImpl(`${API}/${path}${qs ? `?${qs}` : ''}`, {
     method: 'GET',
-    headers: { Authorization: `Bearer ${t.access}`, 'xero-tenant-id': t.tenantId, Accept: 'application/json' }
+    headers: {
+      Authorization: `Bearer ${t.access}`, 'xero-tenant-id': t.tenantId, Accept: 'application/json',
+      ...(ifModifiedSince ? { 'If-Modified-Since': ifModifiedSince } : {})
+    }
   })
   const { ok, data } = await readXero(res, `Xero ${path}`)
-  if (!ok) throw new Error(`Xero ${path.split('?')[0]} answered ${res.status}`)
+  if (!ok) throw Object.assign(new Error(`Xero ${path.split('?')[0]} answered ${res.status}`), { status: res.status })
   return data
+}
+
+/**
+ * One page (up to 100) of general-ledger journals after `offset`, the last
+ * JournalNumber already read. `paymentsOnly` gives the cash-basis journals.
+ * `since` (YYYY-MM-DD) skips journals created before it.
+ */
+export async function xeroJournals({ offset = 0, paymentsOnly = false, since = null } = {}, fetchImpl = fetch) {
+  const body = await xeroGet('Journals', { offset: String(offset), ...(paymentsOnly ? { paymentsOnly: 'true' } : {}) },
+    fetchImpl, { ifModifiedSince: since ? `${since}T00:00:00` : undefined })
+  return Array.isArray(body?.Journals) ? body.Journals : []
+}
+
+/** 'cash' or 'accrual', as the organisation's GST settings say. */
+export async function xeroGstBasis(fetchImpl = fetch) {
+  const body = await xeroGet('Organisation', {}, fetchImpl)
+  const b = String(body?.Organisations?.[0]?.SalesTaxBasis || '').toUpperCase()
+  return b === 'CASH' || b === 'PAYMENTS' ? 'cash' : 'accrual'
+}
+
+/** Draft and awaiting-approval invoices and bills dated in a period. */
+export async function xeroDrafts(from, to, fetchImpl = fetch) {
+  const [fy, fm, fd] = from.split('-').map(Number)
+  const [ty, tm, td] = to.split('-').map(Number)
+  const where = `(Status=="DRAFT" OR Status=="SUBMITTED") AND Date>=DateTime(${fy},${fm},${fd}) AND Date<=DateTime(${ty},${tm},${td})`
+  const list = await allInvoices(where, fetchImpl)
+  return {
+    count: list.length,
+    total: list.reduce((s, i) => s + num(i.Total), 0),
+    sales: list.filter(i => i.Type === 'ACCREC').length,
+    bills: list.filter(i => i.Type === 'ACCPAY').length
+  }
 }
 
 // ─── Reading Xero's shapes ───────────────────────────────────────────────────

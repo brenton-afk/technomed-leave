@@ -185,6 +185,79 @@ describe('encryption', () => {
   })
 })
 
+describe('BAS from the ledger', () => {
+  const bas = () => import('./_treasuryBas.js')
+
+  async function connected() {
+    const store = await import('./_treasuryStore.js')
+    await store.tset('xero:tokens', { access: 'a', refresh: 'r', exp: Date.now() + 3600e3, tenantId: 't', tenantName: 'Invented Co' })
+  }
+
+  // An invented ledger: 150 journals, so the read takes two pages.
+  const ledger = Array.from({ length: 150 }, (_, i) => ({
+    JournalNumber: i + 1, JournalDate: `/Date(${Date.UTC(2026, 9 + (i % 3), 5)}+0000)/`, SourceType: 'ACCREC',
+    JournalLines: [
+      { AccountCode: '610', AccountType: 'CURRENT', NetAmount: 110, TaxAmount: 0, TaxType: 'BASEXCLUDED' },
+      { AccountCode: '200', AccountType: 'REVENUE', NetAmount: -100, TaxAmount: -10, GrossAmount: -110, TaxType: 'OUTPUT' },
+      { AccountCode: '820', AccountType: 'CURRLIAB', NetAmount: -10, TaxAmount: 0, TaxType: 'BASEXCLUDED' }
+    ]
+  }))
+
+  function fakeXero(calls) {
+    return async (url, opts = {}) => {
+      calls.push({ url: String(url), method: opts.method || 'GET', headers: opts.headers || {} })
+      const u = new URL(url)
+      let body = {}
+      if (u.pathname.endsWith('/Journals')) {
+        const offset = Number(u.searchParams.get('offset'))
+        body = { Journals: ledger.filter(x => x.JournalNumber > offset).slice(0, 100) }
+      } else if (u.pathname.endsWith('/Organisation')) body = { Organisations: [{ SalesTaxBasis: 'ACCRUALS' }] }
+      else if (u.pathname.endsWith('/Invoices')) body = { Invoices: [] }
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
+  }
+
+  it('reads the ledger with GETs only, a page at a time, and keeps only monthly totals', async () => {
+    await connected()
+    const { syncBas, readBas } = await bas()
+    const calls = []
+    const r = await syncBas({ today: '2027-01-10', fetchImpl: fakeXero(calls) })
+    expect(r).toMatchObject({ ok: true, more: false, read: 150, basis: 'accrual' })
+    expect(calls.every(c => c.method === 'GET')).toBe(true)
+    expect(calls.filter(c => c.url.includes('/Journals'))).toHaveLength(2)
+    expect(calls.find(c => c.url.includes('/Journals')).headers['If-Modified-Since']).toBe('2025-07-01T00:00:00')
+
+    // The ledger lines are not stored, only the month buckets.
+    const keys = [...store.keys()]
+    expect(keys.filter(k => k.startsWith('treasury:bas:acc:')).sort()).toEqual(['treasury:bas:acc:2026-10', 'treasury:bas:acc:2026-11', 'treasury:bas:acc:2026-12'])
+
+    const view = await readBas({ quarter: '2026-10', today: '2027-01-10', fetchImpl: fakeXero(calls) })
+    const b = view.statements.find(s => s.kind === 'BAS')
+    expect(b.fields.find(f => f.code === 'G1').value).toBe(150 * 110)
+    expect(b.fields.find(f => f.code === '1A').value).toBe(150 * 10)
+    expect(b.synced).toBe(true)
+
+    // A second read picks up from where it stopped.
+    const again = []
+    await syncBas({ today: '2027-01-10', fetchImpl: fakeXero(again) })
+    expect(again.find(c => c.url.includes('/Journals')).url).toMatch(/offset=150/)
+  })
+
+  it('says to reconnect when Xero refuses the ledger', async () => {
+    await connected()
+    const { syncBas } = await bas()
+    const refuse = async url => new Response('{}', { status: String(url).includes('/Journals') ? 403 : 200 })
+    const r = await syncBas({ today: '2027-01-10', fetchImpl: refuse })
+    expect(r.ok).toBe(false)
+    expect(r.problem).toMatch(/Reconnect Xero/)
+  })
+
+  it('never reaches Xero except through the GET-only module', () => {
+    const src = readFileSync(join(__dirname, '_treasuryBas.js'), 'utf8')
+    expect(src).not.toMatch(/api\.xero\.com|method:/)
+  })
+})
+
 describe('the 24-hour change and the daily closes', () => {
   it('takes the close of the hour 24 hours back', () => {
     const body = { result: { XBTAUD: [[1000, '0', '0', '0', '90'], [4600, '0', '0', '0', '95'], [8200, '0', '0', '0', '99']], last: 1 } }
