@@ -120,3 +120,16 @@ describe('the surgery date on the quote (Brent, 8 Dec 2026: a date next year)', 
     expect(surnameCandidates('', 'Quotation Please')).toEqual([])
   })
 })
+
+describe('the right booking and surgeon for a quote (Brent, 8 Dec 2026)', async () => {
+  const { bookingFits, knownSurgeonOrBlank } = await import('./_quoteAuto.js')
+  it('a booking on another day than the request names is not this case', () => {
+    expect(bookingFits({ date: '2027-03-24', surgeon: 'Thani' }, { surgeryDate: '2026-12-15' })).toBe(false)
+    expect(bookingFits({ date: '2026-12-15', surgeon: 'Thani' }, { surgeryDate: '2026-12-15' })).toBe(true)
+    expect(bookingFits({ date: '2027-03-24', surgeon: '', procedure: '' }, {})).toBe(false)
+  })
+  it('a booking clerk is not the surgeon', () => {
+    expect(knownSurgeonOrBlank('Imogen')).toBe('')
+    expect(knownSurgeonOrBlank('Dr Nova Thani')).toBe('Thani')
+  })
+})

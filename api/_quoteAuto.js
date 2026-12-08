@@ -8,6 +8,7 @@ import { sendBookingNotice, escapeHtml } from './_email.js'
 import { priceList, listPrice } from './_priceList.js'
 import { findUpcomingBooking, markSelfFunding } from './_googleCalendar.js'
 import { todayStr, addCivilDays, parseDateStr, toDateStr } from '../src/clinicalPlan/week.js'
+import { normaliseSurgeon } from '../src/clinicalPlan/parse.js'
 
 // ─── Self-funding quotes, drafted and followed up by themselves ──────────────
 // Brent, 5 Nov 2026: "Use the templates to inform. 20% is blanket for all
@@ -99,8 +100,8 @@ export function checkPlan(plan, templates, { prices = null } = {}) {
       const lp = listPrice(from.code, prices)
       if (lp.found) {
         unitPrice = lp.price
-        if (lp.near) flags.push({ code: from.code || '', description: from.description || '', price: unitPrice,
-          reason: `priced from the list, where the code is written ${lp.near.replace(/[0-9]{3,}$/, m => m.replace(/./g, 'x'))} — correct the template's code in Xero` })
+        // A template code written a character off the list (AB00955-xxxxx) is
+        // priced quietly - Brent, 8 Dec 2026: "just ignore that".
       } else flags.push({ code: from.code || '', description: from.description || '', price: unitPrice,
         reason: lp.ambiguous ? 'several prices on the price list for this code — template price used' : 'not on the price list — template price used' })
     }
@@ -118,7 +119,7 @@ Reply with JSON only:
 {"templateId":"", "surgeon":"", "patient":"", "surgeryDate":"", "procedure":"", "levels":"", "system":"", "lines":[{"code":"","description":"","quantity":0}], "why":"", "hold":"", "requesterName":"", "differences":[]}
 - patient: the patient's name exactly as written in the request ("" if none).
 - surgeryDate: the day of the operation as YYYY-MM-DD if the request names it, else "". The request is about an operation coming up: a day without a year ("next Tuesday 15 December") is the next such day after TODAY.
-- surgeon: as written in the request; if it does not say, the surgeon the chosen template is for (its title or summary names them, e.g. "Thani Diplomat" → Thani); "" only if neither says.
+- surgeon: the operating surgeon (a doctor), as written in the request - never someone at the practice who is making the booking ("Imogen is booking a case" names the booking clerk, not the surgeon); if it does not say, the surgeon the chosen template is for (its title or summary names them, e.g. "Thani Diplomat" → Thani); "" only if neither says.
 - If a BOOKING ON TECHNOMED'S CALENDAR is given, it is this patient's case: take the surgeon, procedure, levels and system from it wherever the request does not say. Do not hold for anything the booking answers.
 - hold: a short reason if no template fits well enough to quote safely; otherwise "".
 - Quantities follow the operation: a pedicle screw fixation needs two screws per vertebra instrumented (T9-T11 is three vertebrae, two levels → 6 screws), with a set screw per screw and two rods. If the request asks for a different number than the operation needs, quote what the operation needs and say so in differences.
@@ -309,13 +310,29 @@ export function surnameCandidates(patient = '', subject = '') {
   return [...new Set([...first, ...words(name), ...rest].map(w => w.toLowerCase()))].slice(0, 6)
 }
 
+/**
+ * Whether a booking found by name can be this request's case: it is a case
+ * (a surgeon or an operation on it), and on the day the request names, if it
+ * names one (Brent, 8 Dec 2026: a quote for next Tuesday took a booking in
+ * March from a first name).
+ */
+export function bookingFits(b, p = {}) {
+  if (!b || !(b.surgeon || b.procedure)) return false
+  const day = String(p.surgeryDate || '')
+  return !/^\d{4}-\d{2}-\d{2}$/.test(day) || b.date === day
+}
+
 async function bookingFor(p, r) {
   for (const surname of surnameCandidates(p.patient, r.subject)) {
     const b = await findUpcomingBooking({ patientSurname: surname, from: todayStr(), day: p.surgeryDate }).catch(() => null)
-    if (b) return b
+    if (bookingFits(b, p)) return b
   }
   return null
 }
+
+/** The surgeon only when the portal knows them; a booking clerk named in the
+ * request ("Imogen is booking a case") is not the surgeon. */
+export const knownSurgeonOrBlank = name => normaliseSurgeon(String(name || ''), { near: false }) || ''
 
 export async function autoQuotes({ max = 2, by = 'automatic', first = '' } = {}) {
   // Try again waits for a pass already running (opening Invoices starts one),
@@ -476,7 +493,9 @@ export async function planQuote(id, { instruction = '' } = {}) {
   const rec = records[id] || {}
   let booking = await within(8000, bookingFor({ patient: rec.patient || '' }, r).catch(() => null))
   const p = { ...(await plan(r, templates, booking, instruction)), fromBooking: Boolean(booking) }
+  if (booking && !bookingFits(booking, p)) { booking = null; p.fromBooking = false }
   if (!booking && p.patient) booking = await within(8000, bookingFor(p, r).catch(() => null))
+  p.surgeon = knownSurgeonOrBlank(p.surgeon) || (booking?.surgeon || '')
   p.date = p.date || surgeryDay(p, booking)
   const checked = checkPlan(p, templates, { prices: list?.rows || null })
   return {

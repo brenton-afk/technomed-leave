@@ -3374,6 +3374,17 @@ the quote (Brent, same day). `api/selfFundingFlag.test.js`.
   day the request names (today to a year ahead); the reader is given TODAY so a
   day with no year is the coming one; the screen has a **Surgery date** box.
   "Please", "thanks" and the like are never looked up as a surname.
+  **Redo works, and the booking must be this case** (Brent, same day: Redo
+  said "Please provide a valid Status Code" and "Booking found: 2027-03-24"
+  for a case next Tuesday, surgeon "Imogen"). `updateDraftQuote` sends no
+  `Status` (Xero refuses an update to a DRAFT that restates it);
+  `findUpcomingBooking` matches the name as a whole word of the title (it
+  had matched "adam" inside another name); `bookingFits` - a booking must
+  be a case (surgeon or operation) and on the day the request names; the
+  surgeon is kept only if the portal knows them (`knownSurgeonOrBlank`, the
+  reader told a booking clerk is not the surgeon), else the booking's. A
+  template code a character off the list (the rods' AB00955-xxxxx) is
+  priced quietly - no Check line (Brent: "just ignore that").
 - **Quote prices come from Toni's price list** (Brent, 5 Nov 2026, "option 2"):
   the template decides the lines, `api/_priceList.js` the prices — the newest
   `…Distributor_Price_Lists….xlsx` in Dropbox `/Admin/Accounts`

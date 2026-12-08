@@ -297,8 +297,9 @@ export async function updateDraftQuote({ quoteId, contactId, reference, title, s
       ...(reference ? { Reference: String(reference).slice(0, 255) } : {}),
       ...(title ? { Title: String(title).slice(0, 100) } : {}),
       ...(summary ? { Summary: String(summary).slice(0, 3000) } : {}),
+      // No Status: Xero refuses an update to a DRAFT quote that restates its
+      // status ("Please provide a valid Status Code", Brent 8 Dec 2026).
       LineAmountTypes: 'EXCLUSIVE',
-      Status: 'DRAFT',
       LineItems
     }]
   })

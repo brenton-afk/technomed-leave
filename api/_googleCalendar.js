@@ -621,7 +621,9 @@ export async function findUpcomingBooking({ patientSurname, from, days = 150, da
       { headers: { Authorization: `Bearer ${token}` } })
     if (!listed.ok) return []
     return ((await listed.json()).items || [])
-      .filter(e => String(e.summary || '').toLowerCase().includes(surname))
+      // A whole word of the title (Brent, 8 Dec 2026: "adam" found an
+      // "Adamson" booking months away for a quote).
+      .filter(e => new RegExp(`(^|[^a-z])${surname.replace(/[^a-z0-9]/g, m => `\\${m}`)}($|[^a-z])`).test(String(e.summary || '').toLowerCase()))
       .filter(e => !isCancelled(String(e.summary || ''), String(e.description || '')))
   }
   const end = new Date(`${from}T00:00:00Z`); end.setUTCDate(end.getUTCDate() + days)
