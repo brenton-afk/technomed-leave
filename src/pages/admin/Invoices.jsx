@@ -2,7 +2,7 @@ import { PrepareQuote, QuoteReply } from './PrepareQuote.jsx'
 import React, { useState, useEffect, useCallback } from 'react'
 import { connectXero } from './xeroConnect.js'
 import { todayStr } from '../../clinicalPlan/week.js'
-import { parsePastedLines, lineAmount } from '../../invoiceLines.js'
+import { parsePastedLines, lineAmount, sellPrice, instrumentLines, instrumentTotals, DEFAULT_MARKUP, DEFAULT_FREIGHT, FREIGHT_TEXT } from '../../invoiceLines.js'
 import { shownFlags } from './quoteFlags.js'
 
 // ─── Invoices and quotes (Brent, 5 Nov 2026) ─────────────────────────────────
@@ -174,6 +174,7 @@ export default function Invoices({ user }) {
           <button style={btn(false)} onClick={load}>Refresh</button>
           <button style={btn(true)} onClick={() => setDraft({ kind: 'invoice', blank: true })}>New invoice</button>
           <button style={btn(true)} onClick={() => setDraft({ kind: 'quote' })}>New quote</button>
+          <button style={btn(true)} data-instrument-quote onClick={() => setDraft({ kind: 'instruments' })}>Quote instruments</button>
       </div>
       <div style={{ ...muted, marginBottom: 12 }}>
         Calvary purchase orders in accounts@ are turned into <b>draft</b> invoices in Xero by themselves —
@@ -376,8 +377,15 @@ function AccountsAudit({ audit, onClose }) {
 
 const blankLine = () => ({ code: '', description: '', quantity: 1, unitPrice: '', discount: '' })
 
-function Editor({ api, draft, onClose }) {
+export function Editor({ api, draft, onClose }) {
   const isInvoice = draft.kind === 'invoice'
+  // Instruments: the maker's price is typed as the cost and the quote is
+  // cost + the margin, plus freight (Brent, 9 Dec 2026).
+  const isInstr = draft.kind === 'instruments'
+  const [markup, setMarkup] = useState(DEFAULT_MARKUP)
+  const [freight, setFreight] = useState(DEFAULT_FREIGHT)
+  const [freightText, setFreightText] = useState(FREIGHT_TEXT)
+  const [attention, setAttention] = useState('')
   const order = draft.order || {}
   // An invoice from a PO is for Calvary; a new one (commissions, fees) can be for anyone.
   const [search, setSearch] = useState(isInvoice && !draft.blank ? 'Calvary' : '')
@@ -388,7 +396,7 @@ function Editor({ api, draft, onClose }) {
   const [contactId, setContactId] = useState('')
   const [reference, setReference] = useState(order.poNumber || '')
   const [date, setDate] = useState(order.date || todayStr())
-  const [title, setTitle] = useState('')
+  const [title, setTitle] = useState(isInstr ? 'Instrument quote' : '')
   const [summary, setSummary] = useState('')
   const [paste, setPaste] = useState('')
   const [pasting, setPasting] = useState(false)
@@ -415,7 +423,9 @@ function Editor({ api, draft, onClose }) {
 
   const itemFor = code => items.find(i => String(i.code).toUpperCase() === String(code || '').toUpperCase())
   const setLine = (n, patch) => setLines(ls => ls.map((l, i) => i === n ? { ...l, ...patch } : l))
-  const total = lines.reduce((s, l) => s + lineAmount(l), 0)
+  const quoted = isInstr ? instrumentLines(lines, { markup, freight, freightText }) : lines
+  const total = quoted.reduce((s, l) => s + lineAmount(l), 0)
+  const instr = isInstr ? instrumentTotals(lines, markup) : null
   function addPasted() {
     const got = parsePastedLines(paste)
     if (!got.length) { setError('No lines found — copy the rows (code, description, quantity, price, discount) from the spreadsheet and paste them here.'); return }
@@ -427,12 +437,13 @@ function Editor({ api, draft, onClose }) {
   async function submit() {
     setBusy(true); setError('')
     try {
-      const body = { contactId, reference, date, ...(isInvoice ? { dueDate: dueDate || undefined, accountCode } : {}), lines: lines.map(l => ({ ...l, unitPrice: l.unitPrice === '' ? NaN : Number(l.unitPrice), discount: Number(l.discount) || 0 })) }
+      const body = { contactId, reference, date, ...(isInvoice ? { dueDate: dueDate || undefined, accountCode } : {}), lines: quoted.map(l => ({ ...l, unitPrice: l.unitPrice === '' ? NaN : Number(l.unitPrice), discount: Number(l.discount) || 0 })) }
       if (isInvoice) {
         const { invoice } = await api('invoice-create', { body })
         setMade({ ...invoice, what: 'invoice' })
       } else {
-        const { quote } = await api('quote-create', { body: { ...body, title, summary, expiryDate } })
+        const said = isInstr && attention.trim() ? [`Attention: ${attention.trim()}`, summary].filter(s => s.trim()).join('\n') : summary
+        const { quote } = await api('quote-create', { body: { ...body, title, summary: said, expiryDate } })
         setMade({ ...quote, what: 'quote' })
       }
     } catch (err) {
@@ -464,7 +475,7 @@ function Editor({ api, draft, onClose }) {
     <div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
         <button style={btn(false)} onClick={() => onClose(false)}>← Back</button>
-        <div style={{ fontSize: 16, fontWeight: 700, color: NAVY }}>{isInvoice ? (draft.blank ? 'New invoice' : `Invoice for ${order.poNumber || 'this order'}`) : 'New quote'}</div>
+        <div style={{ fontSize: 16, fontWeight: 700, color: NAVY }}>{isInvoice ? (draft.blank ? 'New invoice' : `Invoice for ${order.poNumber || 'this order'}`) : isInstr ? 'Quote instruments' : 'New quote'}</div>
       </div>
 
       {permission && <AllowInvoices user={user} />}
@@ -515,11 +526,32 @@ function Editor({ api, draft, onClose }) {
               <input style={input} value={title} onChange={e => setTitle(e.target.value)} /></div>
           </>}
         </div>
+        {isInstr && <div style={{ marginTop: 10 }}>
+          <label style={label}>Attention</label>
+          <input style={input} data-quote-attention value={attention} placeholder="Who the quote is for, e.g. the NUM" onChange={e => setAttention(e.target.value)} />
+        </div>}
         {!isInvoice && <div style={{ marginTop: 10 }}>
           <label style={label}>Summary (shown at the top of the quote)</label>
-          <textarea style={{ ...input, minHeight: 80 }} value={summary} placeholder={'Surgeon: …\nPatient: …\nProcedure: …\nKit/System: …'} onChange={e => setSummary(e.target.value)} />
+          <textarea style={{ ...input, minHeight: 80 }} value={summary} placeholder={isInstr ? 'Made in Australia by MAC Surgical.\nLead time: …' : 'Surgeon: …\nPatient: …\nProcedure: …\nKit/System: …'} onChange={e => setSummary(e.target.value)} />
         </div>}
       </div>
+
+      {isInstr && (
+        <div style={card} data-instrument-pricing>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
+            <div style={cell}><label style={label}>Margin on cost %</label>
+              <input style={input} data-quote-markup type="number" inputMode="decimal" min="0" step="1" value={markup} onChange={e => setMarkup(e.target.value)} /></div>
+            <div style={cell}><label style={label}>Freight ex GST</label>
+              <input style={input} data-quote-freight type="number" inputMode="decimal" min="0" step="0.01" value={freight} onChange={e => setFreight(e.target.value)} />
+              <div style={hint}>0 for none</div></div>
+          </div>
+          {Number(freight) > 0 && <div style={{ marginTop: 8 }}><label style={label}>Freight line</label>
+            <input style={input} value={freightText} onChange={e => setFreightText(e.target.value)} /></div>}
+          <div style={{ ...hint, fontSize: 12.5, marginTop: 10 }} data-instrument-made>
+            Cost {money(instr.cost)} · quoted {money(instr.sell)} · we make {money(instr.made)}. The cost stays here — only the quoted prices go to Xero.
+          </div>
+        </div>
+      )}
 
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, margin: '14px 2px 6px' }}>
         <div style={{ fontSize: 15, fontWeight: 700, color: NAVY, flex: 1 }}>Lines</div>
@@ -564,10 +596,17 @@ function Editor({ api, draft, onClose }) {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8, marginTop: 8 }}>
               <div style={cell}><label style={label}>Qty</label>
                 <input style={input} type="number" inputMode="decimal" min="0" step="1" value={l.quantity} onChange={e => setLine(n, { quantity: e.target.value })} /></div>
+              {isInstr ? <>
+                <div style={cell}><label style={label}>Cost ex GST</label>
+                  <input style={input} data-line-cost type="number" inputMode="decimal" min="0" step="0.01" value={l.cost ?? ''} placeholder="Maker's price" onChange={e => setLine(n, { cost: e.target.value })} /></div>
+                <div style={cell}><label style={label}>Quoted each</label>
+                  <div style={{ ...input, background: '#f4f6f9', display: 'flex', alignItems: 'center' }} data-line-sell>{sellPrice(l.cost, markup) === '' ? '—' : money(sellPrice(l.cost, markup))}</div></div>
+              </> : <>
               <div style={cell}><label style={label}>Unit ex GST</label>
                 <input style={input} type="number" inputMode="decimal" min="0" step="0.01" value={l.unitPrice} onChange={e => setLine(n, { unitPrice: e.target.value })} /></div>
               <div style={cell}><label style={label}>Discount %</label>
                 <input style={input} type="number" inputMode="decimal" min="0" max="100" step="1" value={l.discount ?? ''} placeholder="0" onChange={e => setLine(n, { discount: e.target.value })} /></div>
+              </>}
             </div>
             <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', marginTop: 8 }}>
               <div style={{ flex: 1, minWidth: 0, fontSize: 12, color: item ? ACCENT : '#b54708' }}>
@@ -579,7 +618,7 @@ function Editor({ api, draft, onClose }) {
                     onClick={() => setLine(n, { unitPrice: xeroPrice })}>use Xero's {money(xeroPrice)}</button></>
                 )}
               </div>
-              <div style={{ fontSize: 14, fontWeight: 700, color: NAVY, whiteSpace: 'nowrap' }} data-line-amount>{money(lineAmount(l))}</div>
+              <div style={{ fontSize: 14, fontWeight: 700, color: NAVY, whiteSpace: 'nowrap' }} data-line-amount>{money(lineAmount(isInstr ? { ...l, unitPrice: sellPrice(l.cost, markup), discount: 0 } : l))}</div>
             </div>
           </div>
         )
@@ -587,7 +626,7 @@ function Editor({ api, draft, onClose }) {
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
         <button style={btn(false)} onClick={() => setLines(ls => [...ls, blankLine()])}>+ Add a line</button>
-        <div style={{ marginLeft: 'auto', fontSize: 14, fontWeight: 700, color: NAVY }}>{money(total)} ex GST</div>
+        <div style={{ marginLeft: 'auto', fontSize: 14, fontWeight: 700, color: NAVY }} data-quote-total>{money(total)} ex GST{isInstr && Number(freight) > 0 ? ' incl. freight' : ''}</div>
       </div>
 
       {error && <div style={{ ...card, color: '#b42318', fontSize: 13 }}>{error}</div>}

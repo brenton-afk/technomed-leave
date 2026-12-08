@@ -3479,6 +3479,17 @@ the quote (Brent, same day). `api/selfFundingFlag.test.js`.
   Code + ✕, the description (grows to fit), then Qty | Unit ex GST |
   Discount % and the line's amount; "Paste from a spreadsheet" is a link
   that opens the paste box only when wanted.
+- **Quote instruments** (Brent, 9 Dec 2026: "add a 40% margin to the
+  instruments plus freight and do a quote … with the tap of a button"):
+  Admin → Invoices → **Quote instruments** (`data-instrument-quote`, the
+  quote Editor with `kind: 'instruments'`): each line takes the maker's price
+  as **Cost ex GST** and shows **Quoted each** = cost + **Margin on cost %**
+  (default 40, `sellPrice` / `instrumentLines` / `instrumentTotals` in
+  `src/invoiceLines.js`), one **Freight** line (default $80 "Freight – Sydney
+  to Hobart", as on the MAC K-wire invoice; 0 for none), an **Attention** box
+  written as the Summary's first line, and "Cost … · quoted … · we make …".
+  Only the quoted prices go to Xero (`quote-create`, a DRAFT) — never the cost.
+  `src/instrumentQuote.test.js`, `admin/instrumentQuote.test.jsx`.
 - **Discount per line** (`DiscountRate`, 0–100) — self-funding quotes carry
   the standard 20% off implants. A quote's **Summary** holds the Surgeon /
   Patient / Procedure lines. **Paste lines** reads rows copied from a
