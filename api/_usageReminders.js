@@ -46,6 +46,8 @@ export async function casesOn(day) {
         reps: read.reps || [],
         cancelled: isCancelled(e.summary || '', e.description || ''),
         notRequired: Boolean(read.notRequired),
+        // A self-funding patient (Brent, 8 Dec 2026): said in the reminder.
+        selfFunding: read.selfFunding ? (read.selfFundingQuote || true) : null,
         // Why what is in situ needs finding, as the week shows it (api/_inSitu.js).
         inSitu: inSituFor({ title: e.summary, operation: read.operation, notes: read.notes, kit: read.kit }).inSitu || null
       }
@@ -72,7 +74,9 @@ export function owingUsage(cases, records, noUsage = new Set()) {
 
 /** "Ibbett · L4/5 PLIF · RHH" — what a case is called in a reminder. */
 export function caseLine(c) {
-  return [c.surgeon, c.operation, c.hospital].filter(Boolean).join(' · ') || 'A case'
+  const line = [c.surgeon, c.operation, c.hospital].filter(Boolean).join(' · ') || 'A case'
+  if (!c.selfFunding) return line
+  return `${line} — self funding${typeof c.selfFunding === 'string' ? ` (quote ${c.selfFunding})` : ''}`
 }
 
 export async function noUsageMarks(ids) {

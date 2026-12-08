@@ -190,6 +190,8 @@ export default async function handler(req, res) {
   // Your own leave coming up, from the portal and the Staff Leave calendar (Toni, 26 Nov 2026).
   if (req.query.action === 'myleave') return handleMyLeave(req, res)
   if (req.query.action === 'oncall') return handleOnCall(req, res)
+  // The self-funding quote a booking is marked with, opened from Edit booking.
+  if (req.query.action === 'quote-file') return handleQuoteFile(req, res)
   if (req.query.action === 'delete') return handleDelete(req, res)
   // The booking review queue. Bookings read out of bookings@ wait here for a
   // person before they reach the calendar — see api/_redis.js for why.
@@ -3207,6 +3209,28 @@ async function handleNoUsage(req, res) {
  * naming them — what Toni entered before the portal took leave requests.
  * Read-only. Three Redis calls (two lists and one MGET) and one calendar read.
  */
+/**
+ * A link to the self-funding quote a booking names (Toni via Brent, 8 Dec
+ * 2026: "the quote could also be hyperlinked to the portal entry"). Only a
+ * quote this portal filed — the number is looked up in `quote:file:{n}`, the
+ * path never comes from the request.
+ */
+async function handleQuoteFile(req, res) {
+  const session = await requireSession(req, res)
+  if (!session) return
+  if (!STAFF_BY_EMAIL(session.email)) return res.status(403).json({ error: 'Not on the staff list' })
+  const { quoteFilePath } = await import('../_quoteAuto.js')
+  const path = await quoteFilePath(String(req.query.number || ''))
+  if (!path) return res.status(404).json({ error: 'That quote is not filed by the portal' })
+  try {
+    const { temporaryLink } = await import('../_dropbox.js')
+    const link = await temporaryLink(path, { portalFiled: true })
+    return res.status(200).json({ url: link.url, name: link.name })
+  } catch (err) {
+    return res.status(502).json({ error: 'The quote could not be opened from Dropbox just now' })
+  }
+}
+
 async function handleMyLeave(req, res) {
   const session = await requireSession(req, res)
   if (!session) return

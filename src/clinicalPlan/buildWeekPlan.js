@@ -604,6 +604,7 @@ export function buildWeekPlan(rawEvents, window, opts = {}) {
         cancelled: isCancelled(event.rawTitle, event.description) || undefined,
         // Carried through to the card. It was being read and then left behind.
         selfFunding: read.selfFunding,
+        selfFundingQuote: read.selfFundingQuote,
         patient: read.patient,
         // Booked, not yet named. The kit still has to be there.
         awaitingName: read.awaitingName,

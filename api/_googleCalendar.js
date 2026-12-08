@@ -635,7 +635,42 @@ export async function findUpcomingBooking({ patientSurname, from, days = 150, da
   }
   if (!live.length || new Set(live.map(dayOf)).size > 1) return null
   const facts = bookingFacts(live[0])
-  return facts ? { ...facts, date: dayOf(live[0]) } : null
+  return facts ? { ...facts, date: dayOf(live[0]), eventId: live[0].id } : null
+}
+
+/**
+ * The self-funding line on a booking (Toni via Brent, 8 Dec 2026: "if the quote
+ * has been done and sent via portal … Apply a SELF FUNDING button/flag on the
+ * portal booking … the quote could also be hyperlinked"). One line of the
+ * description, "Self funding: QU-0492", added once; the title is left alone.
+ */
+export const selfFundingLine = number => `Self funding: ${String(number || '').trim()}`
+export function descriptionWithSelfFunding(description, number) {
+  const text = String(description || '')
+  const num = String(number || '').trim()
+  if (!num) return null
+  if (text.toLowerCase().includes(num.toLowerCase())) return null
+  return (text.trim() ? `${text.trimEnd()}\n\n` : '') + selfFundingLine(num)
+}
+
+export async function markSelfFunding({ eventId, quoteNumber }) {
+  const calendarId = getCalendarId()
+  if (!calendarId || !eventId) return { updated: false, reason: 'no booking' }
+  const token = await getGoogleToken(CALENDAR_SCOPE_WRITE)
+  const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`
+  const got = await fetch(url, { headers: { Authorization: `Bearer ${token}` } })
+  if (!got.ok) return { updated: false, reason: `could not read the booking (${got.status})` }
+  const event = await got.json()
+  const description = descriptionWithSelfFunding(plainDescription(String(event.description || '')), quoteNumber)
+  if (description === null) return { updated: false, reason: 'already on the booking' }
+  const patched = await fetch(url, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(event.etag ? { 'If-Match': event.etag } : {}) },
+    body: JSON.stringify({ description })
+  })
+  if (!patched.ok) return { updated: false, reason: `could not update the booking (${patched.status})` }
+  calendarChanged()
+  return { updated: true }
 }
 
 /** The procedure and kit a booking names, read the way the week reads it. */

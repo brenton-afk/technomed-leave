@@ -4,6 +4,7 @@ import KitAfterCase from './KitAfterCase.jsx'
 import KitPicker from './KitPicker.jsx'
 import OutriggerOptOut from './OutriggerOptOut.jsx'
 import InSituPicker from './InSituPicker.jsx'
+import SelfFundingQuote from './SelfFundingQuote.jsx'
 import { notesWithOutriggerOptOut, kitWithoutOutrigger } from '../../clinicalPlan/outrigger.js'
 import { Overlay } from '../../design/Shell.jsx'
 import { useIsDesktop } from '../../design/viewport.js'
@@ -1252,6 +1253,9 @@ export default function EditBooking({
                       }}>{navOff ? 'Not used ✓' : 'Not used'}</button>
                   </div>
                 )}
+
+                {/* The self-funding quote, once sent (Brent, 8 Dec 2026). */}
+                <SelfFundingQuote notes={notes} auth={auth} />
 
                 {/* What is in situ, set by hand (Brent, 3 Dec 2026). */}
                 <InSituPicker words={`${loaded?.summary || ''}\n${fields.procedure || ''}`}

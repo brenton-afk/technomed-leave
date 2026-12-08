@@ -3248,6 +3248,25 @@ admin-only; no new function).
   our own quotes are not requests** (`aboutOurQuote`: a subject naming QU-#### or
   "from TechnoMed"), and the list shows only what is waiting — a sent quote or one
   already in Xero is folded under **Dealt with** (`data-quote-done`).
+- **A sent quote flags its booking** (Toni via Brent, 8 Dec 2026: "if the
+  quote has been done and sent via portal … Apply a SELF FUNDING button/flag on
+  the portal booking, and needs to alert staff at time of case … the quote could
+  also be hyperlinked"). On each `autoQuotes` pass, every request whose quote is
+  SENT looks for its booking (`bookingFor`, today onwards, one booking day only;
+  `findUpcomingBooking` now returns `eventId`) and `markSelfFunding` in
+  `_googleCalendar.js` adds one description line, **"Self funding: QU-0492"**
+  (`descriptionWithSelfFunding`, once, version-checked; the title is left
+  alone) — `booking` on the record; tried up to `MARK_TRIES` (40) passes, since
+  a quote is often sent before the case is booked. `readBooking` reads it
+  (`selfFundingQuote` in `parse.js`, in `planSignature`): the card's chip reads
+  "Self funding · QU-0492" (`data-self-funding`), Edit booking shows **Self
+  funding — quote QU-0492 sent** with **Open the quote**
+  (`cases/SelfFundingQuote.jsx`, `data-open-quote` → `action=quote-file` on
+  `api/calendar/today.js`: the number looked up in `quote:file:{n}`, written
+  when the portal filed the PDF — the path never comes from the request — and
+  opened with `temporaryLink(…, { portalFiled: true })`, any staff), and the 6pm
+  usage reminder says "— self funding (quote QU-0492)" (`caseLine`).
+  `api/selfFundingFlag.test.js`.
 - **Quote prices come from Toni's price list** (Brent, 5 Nov 2026, "option 2"):
   the template decides the lines, `api/_priceList.js` the prices — the newest
   `…Distributor_Price_Lists….xlsx` in Dropbox `/Admin/Accounts`

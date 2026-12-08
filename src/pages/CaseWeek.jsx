@@ -655,7 +655,7 @@ const CaseCard = React.memo(function CaseCard({ surgicalCase, date, onOpen, busy
                 background: ink.line, color: ink.ink,
                 border: `1px solid ${ink.line}`,
                 ...text('micro'), textTransform: 'uppercase'
-              }}>Self funding</span>
+              }} data-self-funding>{surgicalCase.selfFundingQuote ? `Self funding · ${surgicalCase.selfFundingQuote}` : 'Self funding'}</span>
             )}
             {/* Navigation has its own marker rather than the bar's colour. It
                 used to take the bar, which meant an Ibbett case using the AIRO

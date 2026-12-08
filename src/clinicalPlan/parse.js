@@ -865,6 +865,15 @@ export function isCancelled(title, description) {
 // shown rather than swallowed or dropped.
 const SELF_FUNDING = /\bself[\s-]*fund(?:ing|ed)?\b/i
 
+/**
+ * The quote a self-funding booking was marked with — "Self funding: QU-0492",
+ * written by the portal once the quote is sent (api/_quoteAuto.js).
+ */
+export function selfFundingQuote(description) {
+  const m = /^\s*self[\s-]*funding\s*:\s*(QU-?\d{2,8})\b/im.exec(String(description || ''))
+  return m ? m[1].toUpperCase() : ''
+}
+
 /** Whether the patient is paying for their own implants. */
 export function isSelfFunding(title, description) {
   return SELF_FUNDING.test(`${title || ''}\n${description || ''}`)
@@ -1698,6 +1707,7 @@ export function readBooking(title, description, { colourSurgeon, knownPatient } 
     // The patient is paying for their own implants. Shown on the card, because
     // it changes what happens on the day and it was being lost in the parse.
     selfFunding: selfFunding || undefined,
+    selfFundingQuote: selfFundingQuote(description) || undefined,
     // What the team wrote in the notes that no field has a name for: why a case
     // moved, who called it in, what still has to be ordered. Every line goes
     // through stripIdentifiers, because free prose is exactly where a date of

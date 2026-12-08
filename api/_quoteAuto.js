@@ -6,7 +6,7 @@ import { DISTRIBUTORS, detectDistributor, distributorsForKit } from './_distribu
 import { ensureFolder, uploadFile, dropboxConfigured } from './_dropbox.js'
 import { sendBookingNotice, escapeHtml } from './_email.js'
 import { priceList, listPrice } from './_priceList.js'
-import { findUpcomingBooking } from './_googleCalendar.js'
+import { findUpcomingBooking, markSelfFunding } from './_googleCalendar.js'
 import { todayStr, addCivilDays, parseDateStr, toDateStr } from '../src/clinicalPlan/week.js'
 
 // ─── Self-funding quotes, drafted and followed up by themselves ──────────────
@@ -207,8 +207,11 @@ async function followUp(id, rec, persist = async () => {}) {
   if (!next.filed && dropboxConfigured()) {
     const folder = quoteFolder(next.surgeon)
     await ensureFolder(folder)
-    await uploadFile(`${folder}/${quoteFileName(next.patient, q.number)}`, Buffer.from(pdf, 'base64'))
+    const path = `${folder}/${quoteFileName(next.patient, q.number)}`
+    await uploadFile(path, Buffer.from(pdf, 'base64'))
     next.filed = true
+    next.filedPath = path
+    await rememberQuoteFile(q.number, path)
     await persist(next)
   }
   const keys = distributorsOnQuote(q.lines)
@@ -233,6 +236,39 @@ async function followUp(id, rec, persist = async () => {}) {
   }
   next.notified = [...done]
   next.status = 'sent'
+  return next
+}
+
+// Where each sent quote was filed, by its number, so the booking's Self
+// funding chip can open it (Brent, 8 Dec 2026).
+const FILE_KEY = number => `quote:file:${String(number || '').toUpperCase()}`
+export const QUOTE_NUMBER = /^QU-?\d{2,8}$/i
+async function rememberQuoteFile(number, path) {
+  if (QUOTE_NUMBER.test(String(number || '')) && path) await redis('SET', FILE_KEY(number), path)
+}
+export async function quoteFilePath(number) {
+  if (!QUOTE_NUMBER.test(String(number || ''))) return null
+  const path = await redis('GET', FILE_KEY(number))
+  // Only a quote this portal filed, in a self-funding quotes folder.
+  return typeof path === 'string' && /self[\s-]*funding quotes?/i.test(path) && /\.pdf$/i.test(path) ? path : null
+}
+
+// A sent quote marks its booking "Self funding: QU-0492" (Toni via Brent,
+// 8 Dec 2026). Looked for on each pass until found, for about three weeks —
+// the quote is often sent before the case is booked.
+export const MARK_TRIES = 40
+async function markBooking(r, rec) {
+  if (rec.status !== 'sent' || rec.booking || (rec.markTries || 0) >= MARK_TRIES || !rec.quoteNumber) return null
+  const next = { ...rec, markTries: (rec.markTries || 0) + 1 }
+  if (rec.filed && !rec.filedPath) {
+    next.filedPath = `${quoteFolder(rec.surgeon)}/${quoteFileName(rec.patient, rec.quoteNumber)}`
+    await rememberQuoteFile(rec.quoteNumber, next.filedPath)
+  }
+  const booking = await bookingFor({ patient: rec.patient }, r)
+  if (booking?.eventId) {
+    const marked = await markSelfFunding({ eventId: booking.eventId, quoteNumber: rec.quoteNumber })
+    if (marked.updated || marked.reason === 'already on the booking') next.booking = { date: booking.date, at: new Date().toISOString() }
+  }
   return next
 }
 
@@ -289,6 +325,18 @@ export async function autoQuotes({ max = 2, by = 'automatic', first = '' } = {})
       } catch (err) { failed.push({ request: r.id, error: err.message }) }
     }
 
+    // 2b — put the quote on its booking.
+    const marked = []
+    const now = first ? {} : await quoteRecords(requests.map(r => r.id))
+    for (const r of first ? [] : requests) {
+      const rec = now[r.id]
+      if (!rec) continue
+      try {
+        const next = await markBooking(r, rec)
+        if (next) { await save(r.id, next); if (next.booking) marked.push({ quote: next.quoteNumber, date: next.booking.date }) }
+      } catch (err) { failed.push({ request: r.id, error: err.message }) }
+    }
+
     // 1 — draft new requests.
     const todo = requests.filter(r => !records[r.id])
       .sort((a, b) => (b.id === first) - (a.id === first)).slice(0, max)
@@ -335,7 +383,7 @@ export async function autoQuotes({ max = 2, by = 'automatic', first = '' } = {})
       }
     }
     console.log('quote auto', JSON.stringify({ drafted: drafted.length, held: held.length, followed: followed.length, failed: failed.length }))
-    return { drafted, held, followed, failed }
+    return { drafted, held, followed, marked, failed }
   } finally {
     await redis('DEL', LOCK).catch(() => {})
   }
