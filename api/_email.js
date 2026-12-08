@@ -858,8 +858,8 @@ export async function sendInSituAlert({ to, case: c, answer }) {
 }
 
 /** A self-funding case tomorrow, to the team leader (api/_selfFundingAlert.js).
- *  No patient name in the body, as for the other reminders; the quote PDF,
- *  where the portal filed one, is attached. */
+ *  The patient's surname in the body (not the label or subject); the quote
+ *  PDF, where the portal filed one, is attached. */
 export async function sendSelfFundingAlert({ to, case: c, quoteNumber, quote }) {
   const hospital = c.hospital === 'CLV' ? 'Calvary' : (c.hospital || '')
   const day = new Date(`${c.date}T00:00:00Z`).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
@@ -868,12 +868,16 @@ export async function sendSelfFundingAlert({ to, case: c, quoteNumber, quote }) 
   const quoteText = quoteNumber
     ? `Quote ${quoteNumber} was sent to the patient${quote ? ' — attached' : ''}.`
     : 'Marked self funding on the booking.'
-  const text = [intro, '', caseLine, quoteText, '', 'Open the booking in the portal to see it.', PORTAL_URL].join('\n')
+  // The patient's surname, as the usage email carries it (Brent, 9 Dec 2026:
+  // "why doesn't the email … name the patient?") — internal, to the leader.
+  // Never in the label, which the sent-email log keeps.
+  const patient = String(c.patient || '').trim()
+  const text = [intro, '', ...(patient ? [`Patient: ${patient}`] : []), caseLine, quoteText, '', 'Open the booking in the portal to see it.', PORTAL_URL].join('\n')
   const html = emailShell({
     label: 'Self funding',
     body: [
       para(intro),
-      factsPanel([['Case', caseLine], ['Quote', quoteText]]),
+      factsPanel([...(patient ? [['Patient', patient]] : []), ['Case', caseLine], ['Quote', quoteText]]),
       button('Open the portal', PORTAL_URL),
       signoff()
     ].join('\n')

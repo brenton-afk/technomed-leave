@@ -3284,7 +3284,8 @@ to the team leader before the case important"): `selfFundingAlerts` in
 `api/_selfFundingAlert.js`, from the morning cron — tomorrow's live bookings
 marked self funding, to the leader on shift today (`leaderEmailOn`), once per
 booking (`selffunding:alerted:{id}`, let go if the send fails), label "Self
-funding", no patient name, the filed quote PDF attached
+funding", the patient's surname in the body only (Brent, same day — never the
+label or subject), the filed quote PDF attached
 (`sendSelfFundingAlert`). **The quote goes with the usage** (same day): the
 usage scan reads the booking's quote number (`bookingFacts` →
 `caseRecord.selfFundingQuote`) and `action=email` attaches the PDF the portal
