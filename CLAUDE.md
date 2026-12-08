@@ -3030,7 +3030,7 @@ systems** (`inventory.js`, `distributor: 'globus'`, `consigned: {}`,
 `systems.js` reads "XCore 2" / "X-Core" but never "XCore Mini"; both offered
 for a corpectomy, and "corpectomy" written out now reads as one;
 `_distributors.js` routes their usage lines to Globus; Resources rebate codes
-by range). `clinicalPlan/xcoreCitadel.test.js`. A TechnoMed guide is a folder
+by range). `clinicalPlan/xcoreCitadel.test.js`. **No general Nuvasive or Globus button** (Brent, 8 Dec 2026: "General Nuvasive tab should be removed. The systems we use are Reline (Pedicle Screws) X-Core and X-Core Mini and Fortify"): the two inventory rows are `retired` — off `SYSTEM_BUTTONS` and the Resources tab, still read on an old "Nuvasive loan" booking as a Globus loan; **X-Core Mini** (cervical) and **Fortify** are systems of their own (loan only, offered for a corpectomy, read from a kit line — Mini never as X-Core 2), Resources files ACP / Fortify under Fortify and each X-Core under its own card (`SYSTEM_ALIASES` may be a pair of words), and Fortify and REline usage routes to Globus. `clinicalPlan/nuvasiveSystems.test.js`. A TechnoMed guide is a folder
 there plus a `GUIDES` row with `group: 'TechnoMed'` and no `distributor`.
 
 ### Surgeon preference cards (Task 18)

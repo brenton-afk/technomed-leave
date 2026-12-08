@@ -169,16 +169,23 @@ export const INVENTORY = [
   // fixed on the morning. Listed as a distributor rather than a product
   // because the booking rarely names which system, and the answer is the same
   // either way.
+  // Brent, 8 Dec 2026: "General Nuvasive tab should be removed. The systems
+  // we use are Reline (Pedicle Screws) X-Core and X-Core Mini and Fortify."
+  // Nuvasive and Globus stay here only so a booking that already says
+  // "Nuvasive loan" still reads as a Globus loan; `retired` keeps them off the
+  // booking buttons and the Resources tab.
   {
     system: 'Nuvasive', distributor: 'globus',
     consigned: {},
     mainlandOnly: true,
+    retired: true,
     note: 'No local sets. Every case needs a loan kit from the mainland.'
   },
   {
     system: 'Globus', distributor: 'globus',
     consigned: {},
     mainlandOnly: true,
+    retired: true,
     note: 'No local sets. Every case needs a loan kit from the mainland.'
   },
 
@@ -195,6 +202,22 @@ export const INVENTORY = [
     consigned: {},
     mainlandOnly: true,
     note: 'NuVasive thoracolumbar expandable corpectomy (VBR). Always a distributor loan set.'
+  },
+  // X-Core Mini (NuVasive's cervical expandable corpectomy) and Fortify
+  // (Globus's expandable corpectomy) — Brent, 8 Dec 2026. Loan sets only.
+  {
+    system: 'X-Core Mini', distributor: 'globus',
+    aka: ['XCore Mini', 'XCoreMini', 'X Core Mini'],
+    consigned: {},
+    mainlandOnly: true,
+    note: 'NuVasive cervical expandable corpectomy. Always a distributor loan set.'
+  },
+  {
+    system: 'Fortify', distributor: 'globus',
+    aka: ['FORTIFY', 'Fortify I', 'Fortify-I'],
+    consigned: {},
+    mainlandOnly: true,
+    note: 'Globus expandable corpectomy (VBR). Always a distributor loan set.'
   },
   {
     system: 'Citadel', distributor: 'globus',
@@ -654,7 +677,7 @@ export function suggestSupplyOnDay(system, hospital, nth = 1) {
  * Both are still the one Mariner here: same distributor, same consignment.
  */
 const BUTTON_VARIANTS = BUTTON_VARIANTS_RAW
-export const SYSTEM_BUTTONS = INVENTORY.filter(i => !i.competitor).flatMap(i => BUTTON_VARIANTS[i.system] || [i.system])
+export const SYSTEM_BUTTONS = INVENTORY.filter(i => !i.competitor && !i.retired).flatMap(i => BUTTON_VARIANTS[i.system] || [i.system])
 
 /** The plain name a button stands in for: "Mariner MIS" → "Mariner". */
 export function variantOf(button) {

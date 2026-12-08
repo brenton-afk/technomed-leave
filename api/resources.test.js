@@ -112,11 +112,13 @@ describe('names the gap hunt found', () => {
     expect(slotOf('Device Tech Shoreline Interbody return.xlsx')).toBe('')
     expect(slotOf('2022-01-06 device tech consignment shoreline rt sea-85-6507.pdf')).toBe('')
   })
-  it('files the plates and Fortify under Globus, X-Core under Nuvasive', () => {
+  it('files the plates and Fortify under Fortify, each X-Core under its own card (8 Dec 2026)', () => {
     const globus = carriedSystems().filter(s => s.distributor === 'globus')
-    expect(systemsForFile('/Distributors/NuVasive/Plates/ACP technique guide.PDF', globus)).toEqual(['Globus'])
-    expect(systemsForFile('/Distributors/Nuvasive/Fortify/FORTIFY_TechGuide_RevC.pdf', globus)).toEqual(['Globus'])
-    expect(systemsForFile('/Distributors/NuVasive/XCore/XCore 2 Technique Guide.PDF', globus)).toEqual(['Nuvasive'])
+    expect(globus.map(s => s.system)).toEqual(['X-Core 2', 'X-Core Mini', 'Fortify', 'Citadel', 'REline'])
+    expect(systemsForFile('/Distributors/NuVasive/Plates/ACP technique guide.PDF', globus)).toEqual(['Fortify'])
+    expect(systemsForFile('/Distributors/Nuvasive/Fortify/FORTIFY_TechGuide_RevC.pdf', globus)).toEqual(['Fortify'])
+    expect(systemsForFile('/Distributors/NuVasive/XCore/XCore 2 Technique Guide.PDF', globus)).toEqual(['X-Core 2'])
+    expect(systemsForFile('/Distributors/NuVasive/XCore Mini/XCore Mini Surgical Technique.pdf', globus)).toEqual(['X-Core Mini'])
   })
   it('keeps a lumbar technique off a cervical system', () => {
     const e4 = carriedSystems().filter(s => s.distributor === 'e4')

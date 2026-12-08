@@ -38,7 +38,9 @@ export const SYSTEM_GROUPS = {
     // with Thani.
     // X-Core 2 with the Citadel anterior lumbar plate for a thoracolumbar
     // corpectomy (Brent, 30 Nov 2026) — both distributor loan sets.
-    systems: ['Athlet', 'Ascot', 'X-Core 2', 'Citadel', 'Nuvasive', 'Globus'],
+    // Brent, 8 Dec 2026: no general Nuvasive / Globus button — X-Core Mini
+    // (cervical) and Fortify by name.
+    systems: ['Athlet', 'Ascot', 'X-Core 2', 'X-Core Mini', 'Fortify', 'Citadel'],
     extras: ['TM Locking Distractor']
   },
   posteriorCervical: {

@@ -97,6 +97,8 @@ export const SYSTEMS = [
   { name: 'Northstar', test: /\bnorth\s?star\b/i },
   { name: 'REline', test: /\bre-?line\b/i },
   // Brent, 30 Nov 2026. XCore Mini (cervical) is not X-Core 2.
+  { name: 'X-Core Mini', test: /\bx[\s-]?core\s*mini\b/i },
+  { name: 'Fortify', test: /\bfortify\b/i },
   { name: 'X-Core 2', test: /\bx[\s-]?core(?:\s*2)?\b(?!\s*mini)/i },
   { name: 'Citadel', test: /\bcitadel\b/i },
   { name: 'Nuvasive', test: /\bnuvasive\b/i },

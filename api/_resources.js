@@ -56,7 +56,7 @@ export const RESOURCE_ONLY_SYSTEMS = [{ system: 'Poseidon ST', distributor: 'sig
 
 /** The systems on the tab: what the portal carries, competitors left out. */
 export function carriedSystems(inventory = INVENTORY, extra = RESOURCE_ONLY_SYSTEMS) {
-  const out = inventory.filter(i => !i.competitor && i.distributor && DISTRIBUTOR_FOLDERS[i.distributor])
+  const out = inventory.filter(i => !i.competitor && !i.retired && i.distributor && DISTRIBUTOR_FOLDERS[i.distributor])
     .map(i => ({ system: i.system, distributor: i.distributor }))
   for (const e of extra) if (!out.some(s => s.system.toLowerCase() === e.system.toLowerCase())) out.push({ ...e })
   return out
@@ -78,8 +78,10 @@ const wordAt = (text, w) => {
  */
 // Products a system's own name does not say (Brent, 30 Nov 2026): the ACP,
 // Archon and Helix plates and Fortify are Globus's, though their files sit in
-// the NuVasive folders — as the price list's ranges already say.
-export const SYSTEM_ALIASES = { Globus: ['acp', 'archon', 'helix', 'fortify'] }
+// the NuVasive folders — as the price list's ranges already say. An alias may
+// be a pair of words ("XCore Mini"). Since 8 Dec 2026 the general Nuvasive /
+// Globus cards are gone, so these go to Fortify and the two X-Cores.
+export const SYSTEM_ALIASES = { Fortify: ['acp', 'archon', 'helix'], 'X-Core 2': ['xcore'], 'X-Core Mini': [['xcore', 'mini']] }
 const SPINE_REGION = /(^|[^a-z])(lumbar|cervical)([^a-z]|$)/
 
 export function systemsForFile(path, systems) {
@@ -91,7 +93,7 @@ export function systemsForFile(path, systems) {
     const region = s.system.toLowerCase().match(SPINE_REGION)?.[2]
     if (fileRegion && region && fileRegion !== region) continue
     let score = -1
-    for (const ws of [wordsOf(s.system), ...(SYSTEM_ALIASES[s.system] || []).map(w => [w])]) {
+    for (const ws of [wordsOf(s.system), ...(SYSTEM_ALIASES[s.system] || []).map(w => (Array.isArray(w) ? w : [w]))]) {
       const spots = ws.map(w => wordAt(text, w)).filter(i => i >= 0)
       if (!spots.length) continue
       // Every word of a system named beats some of a longer one's (a Mariner
