@@ -63,6 +63,12 @@ const SURGEON_ALIASES = {
   'ankush gupta': 'Gupta',
   'ankush': 'Gupta',
 
+  // "Imogen is the surgeon. Imogen Ibbett" (Brent, 8 Dec 2026): CNS's quote
+  // request said "Imogen is booking a case", and the portal took her for the
+  // booking clerk.
+  'imogen ibbett': 'Ibbett',
+  'imogen': 'Ibbett',
+
   // The orthopaedic list, written out in full the way a hospital list gives
   // them and the way Brent sent them through. The app files everybody under a
   // surname; these are the other strings that reach the same person.

@@ -3381,8 +3381,9 @@ the quote (Brent, same day). `api/selfFundingFlag.test.js`.
   `findUpcomingBooking` matches the name as a whole word of the title (it
   had matched "adam" inside another name); `bookingFits` - a booking must
   be a case (surgeon or operation) and on the day the request names; the
-  surgeon is kept only if the portal knows them (`knownSurgeonOrBlank`, the
-  reader told a booking clerk is not the surgeon), else the booking's. A
+  surgeon is kept only if the portal knows them (`knownSurgeonOrBlank`, "Imogen"
+  is Ibbett - an alias in `parse.js`, Brent: "Imogen is the surgeon. Imogen
+  Ibbett"; Kathy is CNS's booking officer), else the booking's. A
   template code a character off the list (the rods' AB00955-xxxxx) is
   priced quietly - no Check line (Brent: "just ignore that").
 - **Quote prices come from Toni's price list** (Brent, 5 Nov 2026, "option 2"):

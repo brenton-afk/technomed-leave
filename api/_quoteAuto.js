@@ -119,7 +119,7 @@ Reply with JSON only:
 {"templateId":"", "surgeon":"", "patient":"", "surgeryDate":"", "procedure":"", "levels":"", "system":"", "lines":[{"code":"","description":"","quantity":0}], "why":"", "hold":"", "requesterName":"", "differences":[]}
 - patient: the patient's name exactly as written in the request ("" if none).
 - surgeryDate: the day of the operation as YYYY-MM-DD if the request names it, else "". The request is about an operation coming up: a day without a year ("next Tuesday 15 December") is the next such day after TODAY.
-- surgeon: the operating surgeon (a doctor), as written in the request - never someone at the practice who is making the booking ("Imogen is booking a case" names the booking clerk, not the surgeon); if it does not say, the surgeon the chosen template is for (its title or summary names them, e.g. "Thani Diplomat" → Thani); "" only if neither says.
+- surgeon: the operating surgeon, as written in the request. Surgeons are often named by first name: Imogen is Ibbett, Nova is Thani, Ankush is Gupta, Jens is JPW ("Imogen is booking a case" means Ibbett is operating). The person who signs the request (e.g. Kathy) is the practice's booking officer, never the surgeon; if it does not say, the surgeon the chosen template is for (its title or summary names them, e.g. "Thani Diplomat" → Thani); "" only if neither says.
 - If a BOOKING ON TECHNOMED'S CALENDAR is given, it is this patient's case: take the surgeon, procedure, levels and system from it wherever the request does not say. Do not hold for anything the booking answers.
 - hold: a short reason if no template fits well enough to quote safely; otherwise "".
 - Quantities follow the operation: a pedicle screw fixation needs two screws per vertebra instrumented (T9-T11 is three vertebrae, two levels → 6 screws), with a set screw per screw and two rods. If the request asks for a different number than the operation needs, quote what the operation needs and say so in differences.
@@ -330,8 +330,8 @@ async function bookingFor(p, r) {
   return null
 }
 
-/** The surgeon only when the portal knows them; a booking clerk named in the
- * request ("Imogen is booking a case") is not the surgeon. */
+/** The surgeon only when the portal knows them ("Imogen" is Ibbett); a name
+ * it does not know is left for a person to fill in. */
 export const knownSurgeonOrBlank = name => normaliseSurgeon(String(name || ''), { near: false }) || ''
 
 export async function autoQuotes({ max = 2, by = 'automatic', first = '' } = {}) {

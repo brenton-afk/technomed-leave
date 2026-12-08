@@ -128,8 +128,9 @@ describe('the right booking and surgeon for a quote (Brent, 8 Dec 2026)', async 
     expect(bookingFits({ date: '2026-12-15', surgeon: 'Thani' }, { surgeryDate: '2026-12-15' })).toBe(true)
     expect(bookingFits({ date: '2027-03-24', surgeon: '', procedure: '' }, {})).toBe(false)
   })
-  it('a booking clerk is not the surgeon', () => {
-    expect(knownSurgeonOrBlank('Imogen')).toBe('')
+  it('a first name is the surgeon it belongs to; an unknown name is left blank', () => {
+    expect(knownSurgeonOrBlank('Imogen')).toBe('Ibbett')
+    expect(knownSurgeonOrBlank('Kathy')).toBe('')
     expect(knownSurgeonOrBlank('Dr Nova Thani')).toBe('Thani')
   })
 })
