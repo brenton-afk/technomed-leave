@@ -652,6 +652,9 @@ export function descriptionWithSelfFunding(description, number) {
   const num = String(number || '').trim()
   if (!num) return null
   if (text.toLowerCase().includes(num.toLowerCase())) return null
+  // A quote renumbered or replaced: its line is changed, never a second one.
+  const old = /^Self funding:\s*QU-?\d+\s*$/im
+  if (old.test(text)) return text.replace(old, selfFundingLine(num))
   return (text.trim() ? `${text.trimEnd()}\n\n` : '') + selfFundingLine(num)
 }
 

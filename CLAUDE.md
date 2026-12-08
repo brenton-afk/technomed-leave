@@ -3421,6 +3421,13 @@ the quote (Brent, same day). `api/selfFundingFlag.test.js`.
   one in the case folder, and tells the distributors it is an **amended** quote
   (subject "Amended self-funding quote — …"). The send claim is per amendment
   (`quote:reply:{id}:{n}`). Without `amend` a sent quote is never touched.
+  **Xero renumbers a quote updated without its number** (QU-0509 → QU-0510,
+  then QU-0510 → QU-0512, same QuoteID): `updateDraftQuote` now sends
+  `QuoteNumber` back, and a renumbered quote with the same QuoteID is accepted
+  under its new number (a different QuoteID is still refused). The record then
+  clears `booking` (`replaces` the old number) so the booking's line is
+  rewritten — `descriptionWithSelfFunding` replaces an existing "Self funding:
+  QU-…" line rather than adding a second.
 - **Quote prices come from Toni's price list** (Brent, 5 Nov 2026, "option 2"):
   the template decides the lines, `api/_priceList.js` the prices — the newest
   `…Distributor_Price_Lists….xlsx` in Dropbox `/Admin/Accounts`

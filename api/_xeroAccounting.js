@@ -294,7 +294,10 @@ export async function updateDraftQuote({ quoteId, contactId, reference, title, s
   if (!LineItems.length) throw new Error('Add at least one line')
   const post = extra => call('POST', '/Quotes', {
     Quotes: [{
-      QuoteID: quoteId, ...extra,
+      // Its own number said back: an update without one is given the next
+      // number (QU-0509 became QU-0510, QU-0510 became QU-0512 — Brent,
+      // 9 Dec 2026).
+      QuoteID: quoteId, QuoteNumber: now.number, ...extra,
       Contact: { ContactID: contactId },
       Date: date || new Date().toISOString().slice(0, 10),
       ...(expiryDate ? { ExpiryDate: expiryDate } : {}),
@@ -311,7 +314,9 @@ export async function updateDraftQuote({ quoteId, contactId, reference, title, s
   // status said, say SENT — never anything that would change it.
   const data = sentOk ? await post({}).catch(() => post({ Status: 'SENT' })) : await post({})
   const made = data.Quotes?.[0] || {}
-  if (made.QuoteNumber && made.QuoteNumber !== now.number) throw new Error(`Xero made ${made.QuoteNumber} instead of changing ${now.number} — check Xero`)
+  // A different quote would be a second one; the same quote renumbered is
+  // still the one quote, under its new number.
+  if (made.QuoteID && made.QuoteID !== quoteId) throw new Error(`Xero made ${made.QuoteNumber || 'a new quote'} instead of changing ${now.number} — check Xero`)
   return { id: made.QuoteID || quoteId, number: made.QuoteNumber || now.number, total: made.Total, status: made.Status }
 }
 

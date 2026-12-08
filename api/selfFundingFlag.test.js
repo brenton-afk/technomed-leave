@@ -63,3 +63,10 @@ describe('opening the quote', () => {
     expect(QUOTE_NUMBER.test('../../etc')).toBe(false)
   })
 })
+
+describe('a renumbered quote (Brent, 9 Dec 2026)', () => {
+  it('changes the Self funding line instead of adding a second', async () => {
+    const { descriptionWithSelfFunding } = await import('./_googleCalendar.js')
+    expect(descriptionWithSelfFunding('Patient: Testa\n\nSelf funding: QU-0510', 'QU-0512')).toBe('Patient: Testa\n\nSelf funding: QU-0512')
+  })
+})

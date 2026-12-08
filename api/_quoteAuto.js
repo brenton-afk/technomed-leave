@@ -604,6 +604,8 @@ export async function draftQuoteFromPlan(id, { templateId, lines = [], reading =
       priceList: list?.file || '', flags: list ? checked.flags : [{ reason: 'Price list could not be read — every price is from the template' }],
       by, prepared: true, ...(redo ? { redoneAt: new Date().toISOString() } : {}),
       ...(amending ? { amended: (redo.amended || 0) + 1, amendedAt: new Date().toISOString(), filed: false, complete: false } : {}),
+      // Renumbered by Xero: the booking's Self funding line is written again.
+      ...(redo && redo.quoteNumber && made.number && made.number !== redo.quoteNumber ? { booking: null, markTries: 0, replaces: redo.quoteNumber } : {}),
       reply: { text: String(reply || '').slice(0, 4000), status: 'waiting' } }
     await save(id, rec)
     return { quote: made, record: rec }

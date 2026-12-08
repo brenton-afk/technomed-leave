@@ -177,6 +177,14 @@ describe('sending the quote from the portal (Brent, 8 Dec 2026)', () => {
     expect(uploads).toHaveLength(2)
     expect(uploads[1]).toBe(uploads[0]) // over the old PDF, same name
   })
+  it('a quote Xero renumbers keeps going under its new number, and the booking is marked again', async () => {
+    await q.draftQuoteFromPlan(request.id, settled)
+    xero.getQuote.mockResolvedValue({ id: 'q1', number: 'QU-0600', status: 'SENT', lines: [] })
+    await q.sendQuoteToRequester(request.id, 'Hi Kathy')
+    xero.updateDraftQuote.mockResolvedValueOnce({ id: 'q1', number: 'QU-0602', total: 1 })
+    const out = await q.draftQuoteFromPlan(request.id, { ...settled, amend: true })
+    expect(out.record).toMatchObject({ quoteNumber: 'QU-0602', booking: null, replaces: 'QU-0600' })
+  })
   it('never amends a sent quote unless asked', async () => {
     await q.draftQuoteFromPlan(request.id, settled)
     xero.getQuote.mockResolvedValue({ id: 'q1', number: 'QU-0600', status: 'SENT', lines: [] })
