@@ -483,6 +483,17 @@ async function handleSave(req, res, session) {
   if (dropboxConfigured()) {
     try { folders = await caseFoldersOnDay(caseRecord) } catch { /* the records still answer */ }
   }
+  // A case folder a self-funding quote made before the case (Brent, 8 Dec
+  // 2026: "everything for that patient lives in one place") is this case's
+  // folder, not an earlier case: the usage is filed into it.
+  if (folders.length) {
+    const { quoteMadeFolders } = await import('../_quoteAuto.js')
+    const quoteOnly = await quoteMadeFolders(folders).catch(() => [])
+    if (quoteOnly.length) {
+      folders = folders.filter(f => !quoteOnly.includes(f))
+      if (!realSends.length) caseRecord.folderName = quoteOnly[0]
+    }
+  }
   const duplicate = findDuplicate({ ...caseRecord, id: incoming.id }, records, folders)
   if (duplicate && !req.body?.confirmSeparate) {
     return res.status(409).json({ error: 'duplicate', duplicate })

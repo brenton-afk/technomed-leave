@@ -29,7 +29,8 @@ const xero = {
   createDraftQuote: vi.fn(async () => ({ id: 'q1', number: 'QU-0600', total: 1 })),
   updateDraftQuote: vi.fn(async () => ({ id: 'q1', number: 'QU-0600', total: 1 })),
   getQuote: vi.fn(async () => ({ id: 'q1', number: 'QU-0600', status: 'DRAFT', lines: [] })),
-  quotePdf: vi.fn(async () => 'UERG')
+  quotePdf: vi.fn(async () => 'UERG'),
+  markQuoteSent: vi.fn(async quote => ({ ...quote, status: 'SENT' }))
 }
 vi.mock('./_xeroAccounting.js', () => xero)
 const sent = []
@@ -37,11 +38,17 @@ vi.mock('./_email.js', () => ({ sendBookingNotice: vi.fn(async m => { sent.push(
 vi.mock('./_priceList.js', () => ({ priceList: vi.fn(async () => null), listPrice: () => ({ found: false }) }))
 vi.mock('./_googleCalendar.js', () => ({ findUpcomingBooking: vi.fn(async () => null), markSelfFunding: vi.fn() }))
 vi.mock('./_anthropic.js', () => ({ askClaude: vi.fn() }))
-vi.mock('./_dropbox.js', () => ({ ensureFolder: vi.fn(), uploadFile: vi.fn(), dropboxConfigured: () => false }))
+const dbx = { on: false, folders: [] }
+const uploads = []
+vi.mock('./_dropbox.js', () => ({
+  ensureFolder: vi.fn(), uploadFile: vi.fn(async path => { uploads.push(path) }), dropboxConfigured: () => dbx.on,
+  caseFoldersOnDay: vi.fn(async () => dbx.folders),
+  caseFolderPath: ({ surgeonSurname, monthFolder, folderName }) => `/ALL SURGEON USAGE/SPINE/${surgeonSurname}/${monthFolder}/${folderName}`
+}))
 
 const q = await import('./_quoteAuto.js')
 
-beforeEach(() => { store.clear(); sent.length = 0; vi.clearAllMocks() })
+beforeEach(() => { store.clear(); sent.length = 0; uploads.length = 0; dbx.on = false; dbx.folders = []; vi.clearAllMocks() })
 
 describe('the reply', () => {
   it('drafts a greeting and what differs', () => {
@@ -132,5 +139,38 @@ describe('the right booking and surgeon for a quote (Brent, 8 Dec 2026)', async 
     expect(knownSurgeonOrBlank('Imogen')).toBe('Ibbett')
     expect(knownSurgeonOrBlank('Kathy')).toBe('')
     expect(knownSurgeonOrBlank('Dr Nova Thani')).toBe('Thani')
+  })
+})
+
+describe('sending the quote from the portal (Brent, 8 Dec 2026)', () => {
+  const settled = { templateId: 'tpl1', reading: { patient: 'Anna Testa', surgeon: 'Imogen', procedure: 'Pedicle screw fixation', levels: 'T9-T11', date: '15/12/2026' },
+    lines: [{ code: 'SCREW', description: 'Diplomat pedicle screw', quantity: 6 }], reply: 'Hi Kathy' }
+
+  it('marks it Sent in Xero, emails who asked, and files it in the case folder', async () => {
+    dbx.on = true
+    await q.draftQuoteFromPlan(request.id, settled)
+    xero.getQuote.mockResolvedValue({ id: 'q1', number: 'QU-0600', status: 'DRAFT', summary: 'Date: 15/12/2026', lines: [] })
+    xero.markQuoteSent.mockImplementation(async quote => { xero.getQuote.mockResolvedValue({ ...quote, status: 'SENT' }); return { ...quote, status: 'SENT' } })
+    const rec = await q.sendQuoteToRequester(request.id, 'Hi Kathy, 6 screws.')
+    expect(xero.markQuoteSent).toHaveBeenCalledTimes(1)
+    expect(sent[0].to).toEqual(['bookings2@example-practice.com.au'])
+    expect(rec.reply.status).toBe('sent')
+    expect(uploads[0]).toBe('/ALL SURGEON USAGE/SPINE/Ibbett/December 2026/Testa_15122026_Ibbett_Fixation_CLV/Anna Testa Self Funding Quote QU0600.pdf')
+    expect(store.get('quote:casefolder:testa_15122026_ibbett_fixation_clv')).toBe('QU-0600')
+    expect(await q.quoteFilePath('QU-0600')).toBe(uploads[0])
+    await expect(q.sendQuoteToRequester(request.id, 'again')).rejects.toMatchObject({ code: 'duplicate' })
+  })
+  it('files beside a usage already in that case folder', async () => {
+    dbx.on = true
+    dbx.folders = ['Testa_15122026_Ibbett_ACDF_CLV']
+    await q.draftQuoteFromPlan(request.id, settled)
+    xero.getQuote.mockResolvedValue({ id: 'q1', number: 'QU-0600', status: 'SENT', lines: [] })
+    await q.sendQuoteToRequester(request.id, 'Hi Kathy')
+    expect(uploads[0]).toMatch(/Testa_15122026_Ibbett_ACDF_CLV\//)
+    expect(store.has('quote:casefolder:testa_15122026_ibbett_acdf_clv')).toBe(false)
+  })
+  it('without a surgery day, the old self-funding folder', () => {
+    expect(q.quoteCaseFolder({ patient: 'Testa', surgeon: 'Ibbett', date: '' })).toBeNull()
+    expect(q.isoDay('5/1/2027')).toBe('2027-01-05')
   })
 })

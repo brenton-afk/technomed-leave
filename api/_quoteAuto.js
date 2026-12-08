@@ -1,9 +1,10 @@
 import { redis, redisSetBody } from './_redis.js'
 import { askClaude } from './_anthropic.js'
 import { listQuoteRequests } from './_quoteRequests.js'
-import { quoteTemplates, quotesFor, findContacts, createDraftQuote, updateDraftQuote, getQuote, quotePdf } from './_xeroAccounting.js'
+import { quoteTemplates, quotesFor, findContacts, createDraftQuote, updateDraftQuote, getQuote, quotePdf, markQuoteSent } from './_xeroAccounting.js'
 import { DISTRIBUTORS, detectDistributor, distributorsForKit } from './_distributors.js'
-import { ensureFolder, uploadFile, dropboxConfigured } from './_dropbox.js'
+import { ensureFolder, uploadFile, dropboxConfigured, caseFolderPath, caseFoldersOnDay } from './_dropbox.js'
+import { buildFolderName, monthFolder, knownSurgeon } from './_usageCase.js'
 import { sendBookingNotice, escapeHtml } from './_email.js'
 import { priceList, listPrice } from './_priceList.js'
 import { findUpcomingBooking, markSelfFunding } from './_googleCalendar.js'
@@ -53,6 +54,42 @@ export function quoteFolder(surgeon) {
   if (known) return known
   const title = surname[0].toUpperCase() + surname.slice(1).toLowerCase()
   return `/ALL SURGEON USAGE/SPINE Usage/${surname.toUpperCase()} - SPINE/${title} Self Funding Quotes`
+}
+
+/**
+ * The patient's case folder, where the usage will be filed too (Brent, 8 Dec
+ * 2026: "The quote should go to a folder the same as a case usage folder … then
+ * everything for that patient lives in one place"). CNS operate only at
+ * Calvary. An existing case folder for that patient and day is used; else the
+ * name the usage would get. Needs the surgeon (one the portal knows) and the
+ * surgery day; without them, null - the old self-funding folder is used.
+ */
+export function quoteCaseFolder({ patient, surgeon, procedure, date }, existing = []) {
+  const iso = isoDay(date)
+  const surgeonSurname = knownSurgeon(surgeon, { near: false })
+  const patientSurname = String(patient || '').trim().split(/\s+/).pop()
+  if (!iso || !surgeonSurname || !patientSurname) return null
+  const built = buildFolderName({ patientSurname, date: iso, surgeonSurname, procedure, hospital: 'CLV', items: [] })
+  const folderName = existing[0] || built
+  const month = monthFolder(iso)
+  return { folderName, path: caseFolderPath({ surgeonSurname, monthFolder: month, folderName }), surgeonSurname, monthFolder: month, built }
+}
+
+/** "15/12/2026" or "2026-12-15" → "2026-12-15", else ''. */
+export function isoDay(d) {
+  const t = String(d || '').trim()
+  if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return t
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t)
+  return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : ''
+}
+
+// A case folder the quote made, before any usage: the usage save files into
+// it instead of calling it someone else's case (api/usage/agent.js).
+const QUOTE_FOLDER_KEY = name => `quote:casefolder:${String(name || '').toLowerCase()}`
+export async function quoteMadeFolders(names = []) {
+  if (!names.length) return []
+  const got = await redis('MGET', ...names.map(QUOTE_FOLDER_KEY)).catch(() => [])
+  return names.filter((_, i) => got?.[i])
 }
 
 export function quoteFileName(patient, number) {
@@ -189,9 +226,9 @@ export function alreadyQuoted(patient, quotes = []) {
  * the request email is only its first guess (Lewis, 5 Nov 2026: the email did
  * not name the surgeon, the quote did, and Signus were told "TBC").
  */
-export function fromSummary(summary = '') {
+export function fromSummary(summary = '', { date = false } = {}) {
   const out = {}
-  for (const [key, label] of [['surgeon', 'surgeon'], ['patient', 'patient'], ['procedure', 'procedure']]) {
+  for (const [key, label] of [['surgeon', 'surgeon'], ['patient', 'patient'], ['procedure', 'procedure'], ...(date ? [['date', 'date']] : [])]) {
     const m = new RegExp(`^\\s*${label}\\s*:\\s*(.+)$`, 'im').exec(String(summary))
     const v = m?.[1].trim()
     if (v && !/^(tbc|tba|to be confirmed|unknown)$/i.test(v)) out[key] = v
@@ -210,7 +247,16 @@ async function followUp(id, rec, persist = async () => {}) {
   let next = { ...rec, ...fromSummary(q.summary), quoteNumber: q.number, sentSeen: rec.sentSeen || new Date().toISOString() }
   const pdf = await quotePdf(q.id)
   if (!next.filed && dropboxConfigured()) {
-    const folder = quoteFolder(next.surgeon)
+    const date = next.surgeryDate || fromSummary(q.summary, { date: true }).date
+    let folder = quoteFolder(next.surgeon)
+    const plan = quoteCaseFolder({ ...next, date })
+    if (plan) {
+      const existing = await caseFoldersOnDay({ surgeonSurname: plan.surgeonSurname, monthFolder: plan.monthFolder, folderName: plan.built }).catch(() => [])
+      const caseFolder = quoteCaseFolder({ ...next, date }, existing)
+      folder = caseFolder.path
+      if (!existing.length) await redis('SET', QUOTE_FOLDER_KEY(caseFolder.folderName), q.number).catch(() => {})
+      next.caseFolder = caseFolder.folderName
+    }
     await ensureFolder(folder)
     const path = `${folder}/${quoteFileName(next.patient, q.number)}`
     await uploadFile(path, Buffer.from(pdf, 'base64'))
@@ -227,7 +273,7 @@ async function followUp(id, rec, persist = async () => {}) {
     const surname = String(next.patient || '').trim().split(/\s+/).pop() || 'patient'
     const lines = [`Hi ${d.name} team,`, '',
       'Just a heads up — we have sent CNS the attached quote for a self-funding patient.', '',
-      `Surgeon: ${next.surgeon || 'TBC'}`, `Patient: ${surname}`, `Procedure: ${next.procedure || 'TBC'}`, 'Date: to be confirmed', '',
+      `Surgeon: ${next.surgeon || 'TBC'}`, `Patient: ${surname}`, `Procedure: ${next.procedure || 'TBC'}`, `Date: ${next.surgeryDate || fromSummary(q.summary, { date: true }).date || 'to be confirmed'}`, '',
       'Our standing 20% self-funding discount has been applied to your products. We will mark the usage SELF FUNDING and attach the quote when the case goes ahead.']
     await sendBookingNotice({
       to: d.to, subject: `Self-funding quote sent — ${surname}${next.surgeon ? ` · ${next.surgeon}` : ''}`,
@@ -254,8 +300,9 @@ async function rememberQuoteFile(number, path) {
 export async function quoteFilePath(number) {
   if (!QUOTE_NUMBER.test(String(number || ''))) return null
   const path = await redis('GET', FILE_KEY(number))
-  // Only a quote this portal filed, in a self-funding quotes folder.
-  return typeof path === 'string' && /self[\s-]*funding quotes?/i.test(path) && /\.pdf$/i.test(path) ? path : null
+  // Only a quote this portal filed: in a self-funding quotes folder, or in a
+  // case folder under its own name ("… Self Funding Quote QU0509.pdf").
+  return typeof path === 'string' && (/self[\s-]*funding quotes?\//i.test(path) || /self funding quote qu-?\d+\.pdf$/i.test(path)) && /\.pdf$/i.test(path) ? path : null
 }
 
 // A sent quote marks its booking "Self funding: QU-0492" (Toni via Brent,
@@ -322,12 +369,13 @@ export function bookingFits(b, p = {}) {
   return !/^\d{4}-\d{2}-\d{2}$/.test(day) || b.date === day
 }
 
+// Every name looked up at once, the first that fits taken in order (Brent,
+// 8 Dec 2026: "Why is it taking so long" - one after another took seconds each).
 async function bookingFor(p, r) {
-  for (const surname of surnameCandidates(p.patient, r.subject)) {
-    const b = await findUpcomingBooking({ patientSurname: surname, from: todayStr(), day: p.surgeryDate }).catch(() => null)
-    if (bookingFits(b, p)) return b
-  }
-  return null
+  const names = surnameCandidates(p.patient, r.subject)
+  const found = await Promise.all(names.map(surname =>
+    findUpcomingBooking({ patientSurname: surname, from: todayStr(), day: p.surgeryDate }).catch(() => null)))
+  return found.find(b => bookingFits(b, p)) || null
 }
 
 /** The surgeon only when the portal knows them ("Imogen" is Ibbett); a name
@@ -545,13 +593,45 @@ export async function draftQuoteFromPlan(id, { templateId, lines = [], reading =
     }
     const made = redo ? await updateDraftQuote({ quoteId: redo.quoteId, ...fields }) : await createDraftQuote(fields)
     const rec = { ...(redo || {}), status: 'drafted', quoteId: made.id, quoteNumber: made.number, template: checked.template.title,
-      patient: p.patient, surgeon: p.surgeon, procedure: [p.procedure, p.levels].filter(Boolean).join(' '), notified: [],
+      patient: p.patient, surgeon: p.surgeon, procedure: [p.procedure, p.levels].filter(Boolean).join(' '), surgeryDate: p.date, notified: [],
       priceList: list?.file || '', flags: list ? checked.flags : [{ reason: 'Price list could not be read — every price is from the template' }],
       by, prepared: true, ...(redo ? { redoneAt: new Date().toISOString() } : {}),
       reply: { text: String(reply || '').slice(0, 4000), status: 'waiting' } }
     await save(id, rec)
     return { quote: made, record: rec }
   })
+}
+
+/**
+ * Send the quote from the portal (Brent, 8 Dec 2026: "I rather the idea of the
+ * portal sending the email to Kathy as long as a copy goes to bookings@ … the
+ * quote being saved to Dropbox and the calendar updated"). Marks the quote
+ * Sent in Xero (Xero emails nobody), sends the reply with the PDF to whoever
+ * asked, bookings@ copied, then at once: files it in the case folder, tells the
+ * distributors, flags the booking. A failure after the email is left for the
+ * next pass, which does the same steps.
+ */
+export async function sendQuoteToRequester(id, text, by = 'portal') {
+  const rec = (await quoteRecords([id]))[id]
+  if (!rec?.quoteId) throw new Error('Draft the quote first')
+  if (rec.reply?.status === 'sent') throw Object.assign(new Error('The quote has already been sent'), { code: 'duplicate' })
+  const q = await getQuote(rec.quoteId)
+  if (!q) throw new Error('The quote is no longer in Xero')
+  if (q.status === 'DRAFT') await markQuoteSent(q)
+  else if (!SENT.has(q.status)) throw new Error(`${q.number} is ${String(q.status).toLowerCase()} in Xero`)
+  let next = await sendQuoteReply(id, text, by)
+  try {
+    next = await withLock(by, async () => {
+      let n = await followUp(id, next, async step => save(id, step))
+      await save(id, n)
+      const marked = await markBooking(await requestById(id), n).catch(() => null)
+      if (marked) { n = marked; await save(id, n) }
+      return n
+    })
+  } catch (err) {
+    next = { ...next, followUpError: err.message }
+  }
+  return next
 }
 
 /** Keep an edited reply on the record, before it is sent. */

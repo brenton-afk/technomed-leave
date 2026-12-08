@@ -3386,6 +3386,28 @@ the quote (Brent, same day). `api/selfFundingFlag.test.js`.
   Ibbett"; Kathy is CNS's booking officer), else the booking's. A
   template code a character off the list (the rods' AB00955-xxxxx) is
   priced quietly - no Check line (Brent: "just ignore that").
+  **Sent from the portal, filed in the case folder** (Brent, same day: "I
+  rather the idea of the portal sending the email to Kathy as long as a copy
+  goes to bookings@ … The quote should go to a folder the same as a case
+  usage folder … everything for that patient lives in one place"; "CNS
+  bookings will only be done at Calvary"). On a drafted quote the reply box's
+  button is **Send the quote to {name}** (`data-quote-send`, the name from the
+  reply's greeting) → `quote-send` → `sendQuoteToRequester`: `markQuoteSent`
+  (Xero status SENT, Xero emails nobody), `sendQuoteReply` (bookings@ copied
+  by `sendBookingNotice`), then at once `followUp` and `markBooking` under the
+  quote lock. A quote already sent from Xero keeps **Send the reply**.
+  `followUp` files the PDF in the **case folder** - `quoteCaseFolder`: the
+  usage tree's `{Patient}_{DDMMYYYY}_{Surgeon}_{Procedure}_CLV` under the
+  surgeon and month (`buildFolderName`, `caseFolderPath`, the surgeon via
+  `knownSurgeon`, the day from `surgeryDate` on the record or the Summary's
+  Date line), an existing case folder for that patient and day if there is one
+  (`caseFoldersOnDay`); with no surgeon or day, the old self-funding folder. A
+  folder the quote made is remembered (`quote:casefolder:{name}`) and the
+  usage save files into it instead of calling it an earlier case
+  (`quoteMadeFolders` in `action=save`, `api/usageQuoteFolder.test.js`).
+  `quoteFilePath` accepts a case-folder path named "… Self Funding Quote
+  QU####.pdf". The heads-up to distributors gives the surgery date. Booking
+  lookups for a quote run side by side.
 - **Quote prices come from Toni's price list** (Brent, 5 Nov 2026, "option 2"):
   the template decides the lines, `api/_priceList.js` the prices — the newest
   `…Distributor_Price_Lists….xlsx` in Dropbox `/Admin/Accounts`

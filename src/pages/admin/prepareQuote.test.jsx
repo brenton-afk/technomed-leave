@@ -44,11 +44,21 @@ describe('prepare a quote', () => {
 })
 
 describe('the reply', () => {
-  it('says why it has not gone while the quote is still a draft', async () => {
-    const api = vi.fn(async () => { throw Object.assign(new Error('Send QU-0600 from Xero first — it is still draft'), { code: 'not-sent' }) })
-    const { container } = render(<QuoteReply api={api} request={REQUEST} record={{ quoteId: 'q1', quoteNumber: 'QU-0600', reply: { text: 'Hi Kathy', status: 'waiting' } }} onDone={() => {}} />)
+  it('sends the quote from the portal while it is still a draft (Brent, 8 Dec 2026)', async () => {
+    const api = vi.fn(async () => ({ record: { reply: { status: 'sent' } } }))
+    const onDone = vi.fn()
+    const { container } = render(<QuoteReply api={api} request={REQUEST} record={{ quoteId: 'q1', quoteNumber: 'QU-0600', status: 'drafted', reply: { text: 'Hi Kathy,\n\nThe quote is attached.', status: 'waiting' } }} onDone={onDone} />)
+    expect(container.querySelector('[data-quote-send]').textContent).toBe('Send the quote to Kathy')
+    expect(container.querySelector('[data-quote-reply-send]')).toBeNull()
+    fireEvent.click(container.querySelector('[data-quote-send]'))
+    await waitFor(() => expect(onDone).toHaveBeenCalled())
+    expect(api.mock.calls[0][0]).toBe('quote-send')
+  })
+  it('after a send from Xero, only the reply goes', async () => {
+    const api = vi.fn(async () => { throw new Error('The reply has already been sent') })
+    const { container } = render(<QuoteReply api={api} request={REQUEST} record={{ quoteId: 'q1', quoteNumber: 'QU-0600', status: 'sent', reply: { text: 'Hi Kathy', status: 'waiting' } }} onDone={() => {}} />)
     fireEvent.click(container.querySelector('[data-quote-reply-send]'))
-    await screen.findByText(/Send QU-0600 from Xero first/)
+    await screen.findByText(/already been sent/)
   })
   it('shows when it went', () => {
     const { container } = render(<QuoteReply api={vi.fn()} request={REQUEST} record={{ quoteId: 'q1', reply: { status: 'sent', to: 'bookings2@example-practice.com.au', sentAt: '2026-12-08T05:00:00Z' } }} onDone={() => {}} />)

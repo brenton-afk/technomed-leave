@@ -263,6 +263,7 @@ export async function getQuote(id) {
   return {
     id: q.QuoteID, number: q.QuoteNumber, status: q.Status, title: q.Title || '', summary: q.Summary || '',
     reference: q.Reference || '', total: q.Total,
+    contactId: q.Contact?.ContactID || '', date: String(q.DateString || '').slice(0, 10),
     lines: (q.LineItems || []).map(l => ({ code: l.ItemCode || '', description: l.Description || '', quantity: l.Quantity, unitPrice: l.UnitAmount, discount: l.DiscountRate || 0 }))
   }
 }
@@ -305,6 +306,21 @@ export async function updateDraftQuote({ quoteId, contactId, reference, title, s
   })
   const made = data.Quotes?.[0] || {}
   return { id: made.QuoteID || quoteId, number: made.QuoteNumber || now.number, total: made.Total, status: made.Status }
+}
+
+/**
+ * Mark a quote Sent without Xero emailing anybody (Brent, 8 Dec 2026: the
+ * portal sends it to the person who asked, copied to bookings@). Only from
+ * DRAFT; the lines are not touched.
+ */
+export async function markQuoteSent(q) {
+  if (!q?.id) throw new Error('No quote')
+  if (q.status !== 'DRAFT') return q
+  const data = await call('POST', '/Quotes', {
+    Quotes: [{ QuoteID: q.id, ...(q.contactId ? { Contact: { ContactID: q.contactId } } : {}), ...(q.date ? { Date: q.date } : {}), Status: 'SENT' }]
+  })
+  const made = data.Quotes?.[0] || {}
+  return { ...q, status: made.Status || 'SENT' }
 }
 
 /** A draft quote. */

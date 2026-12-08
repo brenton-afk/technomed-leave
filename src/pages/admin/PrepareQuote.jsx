@@ -109,7 +109,7 @@ export function PrepareQuote({ api, request, record, onDone, onCancel }) {
           </label>
           <button type="button" data-quote-reread disabled={!instruction.trim() || Boolean(busy)} onClick={() => read(instruction)} style={{ ...button(false), marginTop: 4 }}>Read it again with this</button>
 
-          <label style={{ ...muted, display: 'block', marginTop: 12 }}>Reply to {request.from} — sent once the quote is sent from Xero
+          <label style={{ ...muted, display: 'block', marginTop: 12 }}>Reply to {request.from} — goes with the quote when you send it
             <textarea data-quote-reply rows={7} value={reply} onChange={e => setReply(e.target.value)} style={box} />
           </label>
 
@@ -140,7 +140,9 @@ export function PrepareQuote({ api, request, record, onDone, onCancel }) {
 /** The reply to the requester, editable until it goes; sent once the quote is SENT. */
 export function QuoteReply({ api, request, record, onDone }) {
   const sent = record?.reply?.status === 'sent'
+  const sentInXero = record?.status === 'sent'
   const [text, setText] = useState(record?.reply?.text || defaultReply(record))
+  const who = (/^\s*(?:[Hh]i|[Hh]ello|[Dd]ear)\s+([A-Z][a-z]+)/m.exec(text) || [])[1] || 'CNS'
   const [busy, setBusy] = useState('')
   const [note, setNote] = useState('')
 
@@ -151,7 +153,7 @@ export function QuoteReply({ api, request, record, onDone }) {
     setBusy(action); setNote('')
     try {
       const done = await api(action, { body: { id: request.id, text } })
-      if (action === 'quote-reply') onDone(done)
+      if (action === 'quote-send' || action === 'quote-reply') onDone(done)
       else setNote('Saved')
     } catch (err) { setNote(err.message) }
     setBusy('')
@@ -162,13 +164,21 @@ export function QuoteReply({ api, request, record, onDone }) {
         <textarea data-quote-reply rows={6} value={text} onChange={e => setText(e.target.value)} style={box} />
       </label>
       <div style={{ display: 'flex', gap: 8, marginTop: 4, flexWrap: 'wrap', alignItems: 'center' }}>
-        <button type="button" data-quote-reply-send disabled={!text.trim() || Boolean(busy)} onClick={() => go('quote-reply')} style={button(true)}>
-          {busy === 'quote-reply' ? 'Sending…' : 'Send the reply'}
-        </button>
+        {sentInXero ? (
+          <button type="button" data-quote-reply-send disabled={!text.trim() || Boolean(busy)} onClick={() => go('quote-reply')} style={button(true)}>
+            {busy === 'quote-reply' ? 'Sending…' : 'Send the reply'}
+          </button>
+        ) : (
+          <button type="button" data-quote-send disabled={!text.trim() || Boolean(busy)} onClick={() => go('quote-send')} style={button(true)}>
+            {busy === 'quote-send' ? 'Sending…' : `Send the quote to ${who}`}
+          </button>
+        )}
         <button type="button" data-quote-reply-save disabled={Boolean(busy)} onClick={() => go('quote-reply-save')} style={button(false)}>Save for later</button>
         {note && <span style={{ fontSize: 12, color: note === 'Saved' ? ACCENT : '#b42318' }}>{note}</span>}
       </div>
-      <div style={muted}>Goes only once {record?.quoteNumber || 'the quote'} has been sent from Xero — in the same email thread, from Brent, with the quote attached.</div>
+      <div style={muted}>{sentInXero
+        ? `${record?.quoteNumber || 'The quote'} was sent from Xero — this reply goes in the same email thread, from Brent, with the quote attached, bookings@ copied.`
+        : `Sends ${record?.quoteNumber || 'the quote'} from the portal: this reply with the quote attached, in the same email thread, from Brent, bookings@ copied. Xero marks it Sent and emails nobody. Then it is filed in the patient's case folder in Dropbox, the distributors are told, and the booking is flagged Self funding.`}</div>
     </div>
   )
 }
