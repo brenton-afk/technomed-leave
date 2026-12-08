@@ -3408,6 +3408,19 @@ the quote (Brent, same day). `api/selfFundingFlag.test.js`.
   `quoteFilePath` accepts a case-folder path named "… Self Funding Quote
   QU####.pdf". The heads-up to distributors gives the surgery date. Booking
   lookups for a quote run side by side. **Off the waiting list once sent** (Brent, 9 Dec 2026): `isComplete` (sent and filed) is set by `sendQuoteToRequester` and by the next pass for a record sent earlier, and the list also counts sent + filed as dealt with; the list's Close keeps its size beside a wrapping title (`data-quote-requests-head`).
+- **Amend and resend a sent quote** (Brent, 9 Dec 2026: "needs to be
+  changed back to 4 screws. How would I amend from the portal and resend to
+  Kathy"). Each sent quote under **Dealt with** has **Amend and resend**
+  (`data-quote-amend`) → `PrepareQuote amend` (the reply drafted by
+  `amendedReply`: "Please find attached the amended quote QU-… It replaces the
+  quote we sent earlier.") → **Amend QU-… in Xero** (`quote-draft` with
+  `amend: true`): `updateDraftQuote({ allowSent })` changes the SENT quote in
+  place — same number, refused if Xero makes another — and the record goes back
+  to `drafted` with `amended` counted, `filed: false`, reply waiting. **Send the
+  quote to Kathy** then sends it in the same thread, files the PDF over the old
+  one in the case folder, and tells the distributors it is an **amended** quote
+  (subject "Amended self-funding quote — …"). The send claim is per amendment
+  (`quote:reply:{id}:{n}`). Without `amend` a sent quote is never touched.
 - **Quote prices come from Toni's price list** (Brent, 5 Nov 2026, "option 2"):
   the template decides the lines, `api/_priceList.js` the prices — the newest
   `…Distributor_Price_Lists….xlsx` in Dropbox `/Admin/Accounts`

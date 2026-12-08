@@ -283,15 +283,18 @@ export async function quotePdf(id) {
  * A draft quote's lines and words replaced (Brent, 8 Dec 2026: the portal
  * drafted 4 screws, the case needs 6). Only while it is still a DRAFT.
  */
-export async function updateDraftQuote({ quoteId, contactId, reference, title, summary, date, expiryDate, lines }) {
+export async function updateDraftQuote({ quoteId, contactId, reference, title, summary, date, expiryDate, lines, allowSent = false }) {
   const now = await getQuote(quoteId)
   if (!now) throw new Error('The quote is no longer in Xero')
-  if (now.status !== 'DRAFT') throw Object.assign(new Error(`${now.number} is ${String(now.status).toLowerCase()} — change it in Xero`), { code: 'duplicate' })
+  // A sent quote is amended in place, keeping its number (Brent, 9 Dec 2026:
+  // "change it back to 4 screws … amend from the portal and resend").
+  const sentOk = allowSent && now.status === 'SENT'
+  if (now.status !== 'DRAFT' && !sentOk) throw Object.assign(new Error(`${now.number} is ${String(now.status).toLowerCase()} — change it in Xero`), { code: 'duplicate' })
   const LineItems = lineItems(lines, await listItems().catch(() => []))
   if (!LineItems.length) throw new Error('Add at least one line')
-  const data = await call('POST', '/Quotes', {
+  const post = extra => call('POST', '/Quotes', {
     Quotes: [{
-      QuoteID: quoteId,
+      QuoteID: quoteId, ...extra,
       Contact: { ContactID: contactId },
       Date: date || new Date().toISOString().slice(0, 10),
       ...(expiryDate ? { ExpiryDate: expiryDate } : {}),
@@ -304,7 +307,11 @@ export async function updateDraftQuote({ quoteId, contactId, reference, title, s
       LineItems
     }]
   })
+  // Without a Status first, as for a draft; if Xero wants a sent quote's
+  // status said, say SENT — never anything that would change it.
+  const data = sentOk ? await post({}).catch(() => post({ Status: 'SENT' })) : await post({})
   const made = data.Quotes?.[0] || {}
+  if (made.QuoteNumber && made.QuoteNumber !== now.number) throw new Error(`Xero made ${made.QuoteNumber} instead of changing ${now.number} — check Xero`)
   return { id: made.QuoteID || quoteId, number: made.QuoteNumber || now.number, total: made.Total, status: made.Status }
 }
 

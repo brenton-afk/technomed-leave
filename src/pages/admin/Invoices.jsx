@@ -273,7 +273,14 @@ function QuoteRequests({ data, onClose, onRetry, api, onChanged }) {
           <summary style={{ ...row, cursor: 'pointer' }}>Dealt with in the last 60 days ({done.length})</summary>
           {done.map(d => (
             <div key={d.id} style={{ ...row, marginTop: 4 }}>
-              {when(d.receivedAt)} · {d.subject || '(no subject)'} — {d.auto.status === 'already' ? d.auto.reason : `${d.auto.quoteNumber || 'Quote'} sent${d.auto.filed ? ', filed in Dropbox' : ''}`}
+              {when(d.receivedAt)} · {d.subject || '(no subject)'} — {d.auto.status === 'already' ? d.auto.reason : `${d.auto.quoteNumber || 'Quote'} sent${d.auto.amended ? ' (amended)' : ''}${d.auto.filed ? ', filed in Dropbox' : ''}`}
+              {/* Amend a sent quote and send it again (Brent, 9 Dec 2026). */}
+              {api && d.auto.status === 'sent' && d.auto.quoteId && preparing !== d.id && (
+                <button type="button" data-quote-amend style={{ ...btn(false), marginLeft: 6, padding: '2px 10px' }} onClick={() => setPreparing(d.id)}>Amend and resend</button>
+              )}
+              {api && preparing === d.id && (
+                <PrepareQuote api={api} request={d} record={d.auto} amend onCancel={() => setPreparing('')} onDone={async () => { setPreparing(''); await onChanged() }} />
+              )}
             </div>
           ))}
         </details>

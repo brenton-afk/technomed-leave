@@ -24,7 +24,7 @@ const money = n => `$${(Number(n) || 0).toLocaleString('en-AU', { minimumFractio
 const plain = err => (/load failed|failed to fetch|networkerror/i.test(err?.message || '')
   ? 'The portal took too long to answer — tap Try again.' : (err?.message || 'Something went wrong'))
 
-export function PrepareQuote({ api, request, record, onDone, onCancel }) {
+export function PrepareQuote({ api, request, record, onDone, onCancel, amend = false }) {
   const [plan, setPlan] = useState(null)
   const [lines, setLines] = useState([])
   const [reading, setReading] = useState({})
@@ -38,7 +38,7 @@ export function PrepareQuote({ api, request, record, onDone, onCancel }) {
     setBusy('read'); setError('')
     try {
       const p = await api('quote-plan', { body: { id: request.id, instruction: withInstruction } })
-      setPlan(p); setLines(p.lines || []); setReading(p.reading || {}); setReply(p.reply || '')
+      setPlan(p); setLines(p.lines || []); setReading(p.reading || {}); setReply(amend ? amendedReply(record, p) : (p.reply || ''))
     } catch (err) { setError(plain(err)) }
     setBusy('')
   }
@@ -51,7 +51,7 @@ export function PrepareQuote({ api, request, record, onDone, onCancel }) {
   async function draft(confirmDuplicate = false) {
     setBusy('draft'); setError(''); setDuplicate('')
     try {
-      const done = await api('quote-draft', { body: { id: request.id, templateId: plan.templateId, lines: kept, reading, reply, confirmDuplicate } })
+      const done = await api('quote-draft', { body: { id: request.id, templateId: plan.templateId, lines: kept, reading, reply, confirmDuplicate, amend } })
       onDone(done)
     } catch (err) {
       if (err.code === 'duplicate' && !record?.quoteId) setDuplicate(err.message)
@@ -122,7 +122,7 @@ export function PrepareQuote({ api, request, record, onDone, onCancel }) {
           )}
           <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
             <button type="button" data-quote-draft disabled={!kept.length || !plan.templateId || Boolean(busy)} onClick={() => draft(false)} style={button(true)}>
-              {busy === 'draft' ? 'Drafting in Xero…' : record?.quoteId ? `Update ${record.quoteNumber} in Xero` : 'Draft the quote in Xero'}
+              {busy === 'draft' ? 'Drafting in Xero…' : amend ? `Amend ${record.quoteNumber} in Xero` : record?.quoteId ? `Update ${record.quoteNumber} in Xero` : 'Draft the quote in Xero'}
             </button>
             <button type="button" onClick={onCancel} style={button(false)}>Cancel</button>
           </div>
@@ -182,6 +182,13 @@ export function QuoteReply({ api, request, record, onDone }) {
         : `Sends ${record?.quoteNumber || 'the quote'} from the portal: this reply with the quote attached, in the same email thread, from Brent, bookings@ copied. Xero marks it Sent and emails nobody. Then it is filed in the patient's case folder in Dropbox, the distributors are told, and the booking is flagged Self funding.`}</div>
     </div>
   )
+}
+
+/** The reply that goes with an amended quote: who asked, and that it replaces the last. */
+export function amendedReply(record, plan = {}) {
+  const hi = String(plan.reply || '').match(/^Hi ([^,\n]+),/)
+  const surname = String(record?.patient || plan.reading?.patient || '').trim().split(/\s+/).pop()
+  return `${hi ? `Hi ${hi[1]},` : 'Hi,'}\n\nPlease find attached the amended quote ${record?.quoteNumber || ''}${surname ? ` for ${surname}` : ''}. It replaces the quote we sent earlier.`
 }
 
 function defaultReply(record) {

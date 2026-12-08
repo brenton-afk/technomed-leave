@@ -161,6 +161,29 @@ describe('sending the quote from the portal (Brent, 8 Dec 2026)', () => {
     expect(await q.quoteFilePath('QU-0600')).toBe(uploads[0])
     await expect(q.sendQuoteToRequester(request.id, 'again')).rejects.toMatchObject({ code: 'duplicate' })
   })
+  it('amends a sent quote in place and sends it again (Brent, 9 Dec 2026)', async () => {
+    dbx.on = true
+    await q.draftQuoteFromPlan(request.id, settled)
+    xero.getQuote.mockResolvedValue({ id: 'q1', number: 'QU-0600', status: 'SENT', summary: 'Date: 15/12/2026', lines: [] })
+    await q.sendQuoteToRequester(request.id, 'Hi Kathy, 6 screws.')
+    const out = await q.draftQuoteFromPlan(request.id, { ...settled, lines: [{ ...settled.lines[0], quantity: 4 }], reply: 'Hi Kathy, amended.', amend: true })
+    expect(xero.updateDraftQuote.mock.calls.at(-1)[0]).toMatchObject({ quoteId: 'q1', allowSent: true })
+    expect(xero.createDraftQuote).toHaveBeenCalledTimes(1)
+    expect(out.record).toMatchObject({ status: 'drafted', amended: 1, filed: false, complete: false, reply: { status: 'waiting' } })
+    const rec = await q.sendQuoteToRequester(request.id, 'Hi Kathy, amended.')
+    expect(xero.markQuoteSent).not.toHaveBeenCalled()
+    expect(sent.at(-1).text).toBe('Hi Kathy, amended.')
+    expect(rec).toMatchObject({ status: 'sent', complete: true })
+    expect(uploads).toHaveLength(2)
+    expect(uploads[1]).toBe(uploads[0]) // over the old PDF, same name
+  })
+  it('never amends a sent quote unless asked', async () => {
+    await q.draftQuoteFromPlan(request.id, settled)
+    xero.getQuote.mockResolvedValue({ id: 'q1', number: 'QU-0600', status: 'SENT', lines: [] })
+    await q.sendQuoteToRequester(request.id, 'Hi Kathy')
+    await q.draftQuoteFromPlan(request.id, settled)
+    expect(xero.updateDraftQuote.mock.calls.at(-1)[0].allowSent).toBe(false)
+  })
   it('files beside a usage already in that case folder', async () => {
     dbx.on = true
     dbx.folders = ['Testa_15122026_Ibbett_ACDF_CLV']

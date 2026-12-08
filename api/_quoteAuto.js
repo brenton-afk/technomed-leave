@@ -272,11 +272,13 @@ async function followUp(id, rec, persist = async () => {}) {
     const d = DISTRIBUTORS[key]
     const surname = String(next.patient || '').trim().split(/\s+/).pop() || 'patient'
     const lines = [`Hi ${d.name} team,`, '',
-      'Just a heads up — we have sent CNS the attached quote for a self-funding patient.', '',
+      next.amended
+        ? `Just a heads up — we have sent CNS the attached amended quote (${q.number}) for a self-funding patient. It replaces the one we sent earlier.`
+        : 'Just a heads up — we have sent CNS the attached quote for a self-funding patient.', '',
       `Surgeon: ${next.surgeon || 'TBC'}`, `Patient: ${surname}`, `Procedure: ${next.procedure || 'TBC'}`, `Date: ${next.surgeryDate || fromSummary(q.summary, { date: true }).date || 'to be confirmed'}`, '',
       'Our standing 20% self-funding discount has been applied to your products. We will mark the usage SELF FUNDING and attach the quote when the case goes ahead.']
     await sendBookingNotice({
-      to: d.to, subject: `Self-funding quote sent — ${surname}${next.surgeon ? ` · ${next.surgeon}` : ''}`,
+      to: d.to, subject: `${next.amended ? 'Amended self-funding quote' : 'Self-funding quote sent'} — ${surname}${next.surgeon ? ` · ${next.surgeon}` : ''}`,
       text: lines.join('\n'), html: lines.map(l => (l ? `<p style="margin:0 0 6px">${escapeHtml(l)}</p>` : '')).join(''),
       sender: SENDER, caseId: `quote:${q.number}`, label: `Self-funding quote ${q.number} → ${d.name}`, badge: 'Self-funding quote',
       attachments: [{ filename: quoteFileName(next.patient, q.number), content: pdf, content_type: 'application/pdf' }]
@@ -562,7 +564,7 @@ export async function planQuote(id, { instruction = '' } = {}) {
   }
 }
 
-export async function draftQuoteFromPlan(id, { templateId, lines = [], reading = {}, reply = '', confirmDuplicate = false }, by = 'portal') {
+export async function draftQuoteFromPlan(id, { templateId, lines = [], reading = {}, reply = '', confirmDuplicate = false, amend = false }, by = 'portal') {
   const r = await requestById(id)
   return withLock(by, async () => {
     // A draft the portal already made for this request is redone in place
@@ -592,11 +594,16 @@ export async function draftQuoteFromPlan(id, { templateId, lines = [], reading =
       summary: quoteSummary(p), date: today, expiryDate: toDateStr(addCivilDays(parseDateStr(today), 30)),
       lines: checked.lines
     }
-    const made = redo ? await updateDraftQuote({ quoteId: redo.quoteId, ...fields }) : await createDraftQuote(fields)
+    // Amending a quote already sent (Brent, 9 Dec 2026): the same quote,
+    // changed in Xero, then sent again with the reply, filed over the old PDF
+    // and the distributors told it was amended.
+    const amending = Boolean(amend && redo && redo.status === 'sent')
+    const made = redo ? await updateDraftQuote({ quoteId: redo.quoteId, ...fields, allowSent: amending }) : await createDraftQuote(fields)
     const rec = { ...(redo || {}), status: 'drafted', quoteId: made.id, quoteNumber: made.number, template: checked.template.title,
       patient: p.patient, surgeon: p.surgeon, procedure: [p.procedure, p.levels].filter(Boolean).join(' '), surgeryDate: p.date, notified: [],
       priceList: list?.file || '', flags: list ? checked.flags : [{ reason: 'Price list could not be read — every price is from the template' }],
       by, prepared: true, ...(redo ? { redoneAt: new Date().toISOString() } : {}),
+      ...(amending ? { amended: (redo.amended || 0) + 1, amendedAt: new Date().toISOString(), filed: false, complete: false } : {}),
       reply: { text: String(reply || '').slice(0, 4000), status: 'waiting' } }
     await save(id, rec)
     return { quote: made, record: rec }
@@ -670,7 +677,7 @@ export async function sendQuoteReply(id, text, by = 'portal') {
   if (!to) throw new Error('Could not read who sent the request')
   const body = String(text ?? rec.reply?.text ?? '').trim()
   if (!body) throw new Error('Write the reply first')
-  const claim = await redis('SET', `quote:reply:${id}`, by, 'NX', 'EX', '120')
+  const claim = await redis('SET', `quote:reply:${id}${rec.amended ? `:${rec.amended}` : ''}`, by, 'NX', 'EX', '120')
   if (claim !== 'OK') throw Object.assign(new Error('The reply is being sent'), { code: 'duplicate' })
   try {
     const pdf = await quotePdf(q.id)
@@ -685,7 +692,7 @@ export async function sendQuoteReply(id, text, by = 'portal') {
     await save(id, next)
     return next
   } catch (err) {
-    await redis('DEL', `quote:reply:${id}`).catch(() => {})
+    await redis('DEL', `quote:reply:${id}${rec.amended ? `:${rec.amended}` : ''}`).catch(() => {})
     throw err
   }
 }
