@@ -47,7 +47,9 @@ export const PART_WORDS = {
 
 // Systems whose screws are held on a rod by a set screw, cap or closure.
 // Plate screws (ACDF and ALIF plates) are not on it — they need nothing more.
-export const SCREW_ROD_SYSTEMS = ['Diplomat', 'Mariner', 'Mariner Outrigger', 'Reform Lumbar', 'Reform Cervical', 'Orthofix Firebird', 'Northstar', 'REline']
+// A KT line may say only "Orthofix" (Brent, 8 Dec 2026: the case was KT's);
+// Orthofix's other systems we carry are cages, so its screws are Firebird's.
+export const SCREW_ROD_SYSTEMS = ['Diplomat', 'Mariner', 'Mariner Outrigger', 'Reform Lumbar', 'Reform Cervical', 'Orthofix Firebird', 'Orthofix', 'Northstar', 'REline']
 
 // Parts the learned check looks at. Grafts depend on the surgeon, not the system.
 const LEARNED_PARTS = ['screw', 'setscrew', 'tulip', 'rod', 'crosslink', 'cage', 'plate']

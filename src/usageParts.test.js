@@ -50,6 +50,10 @@ describe('the set-screw rule', () => {
   it('says nothing for a complete usage', () => {
     expect(partFlags(diplomatFull())).toEqual([])
   })
+  it('catches a KT usage that names Firebird, or only Orthofix', () => {
+    expect(partFlags([line('Firebird', 'Pedicle screw 6.5x45', 4), line('Orthofix Firebird', 'Rod 80mm', 2)])[0]).toMatchObject({ kind: 'rule', stop: true })
+    expect(partFlags([line('Orthofix', 'Polyaxial screw 6.5x45', 4), line('Orthofix', 'Rod 80mm', 2)])[0]).toMatchObject({ kind: 'rule', stop: true })
+  })
   it('never asks for set screws on plate screws', () => {
     expect(partFlags([line('Dakota', 'Cage 14x12'), line('Dakota', 'Plate 2 level'), line('Dakota', 'Screw 4.0 x 14', 4)])).toEqual([])
   })

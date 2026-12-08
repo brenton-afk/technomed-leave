@@ -1523,7 +1523,7 @@ Diplomat usage"). `src/usageParts.js` (pure, `usageParts.test.js`) looks at the
 usage as a whole: `partOf` (screw, set screw, tulip, rod, cross link, cage,
 plate, graft), `partsBySystem` (a line naming no system goes to the usage's
 only system). **Rule**: screws on a screw-and-rod system (`SCREW_ROD_SYSTEMS`:
-Diplomat, Mariner, Reform, Firebird, Northstar, REline — never plate screws)
+Diplomat, Mariner, Reform, Firebird — or a KT line saying only Orthofix — Northstar, REline; never plate screws)
 and no set screw, cap or closure anywhere → stopped; fewer set screws than
 screws → said only (`data-parts-count`). **Learned**: `learnPatterns` counts,
 per system, how many earlier usages had each part — from the portal's own
