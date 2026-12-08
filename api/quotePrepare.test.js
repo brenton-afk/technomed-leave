@@ -185,6 +185,22 @@ describe('sending the quote from the portal (Brent, 8 Dec 2026)', () => {
     const out = await q.draftQuoteFromPlan(request.id, { ...settled, amend: true })
     expect(out.record).toMatchObject({ quoteNumber: 'QU-0602', booking: null, replaces: 'QU-0600' })
   })
+  it('a second heads-up for the same request says amended, however it is sent (Brent, 9 Dec 2026)', async () => {
+    const lines = [{ description: 'DIPLOMAT Pedicle Screw', code: 'AB0321-xxxxx' }]
+    await q.draftQuoteFromPlan(request.id, settled)
+    xero.getQuote.mockResolvedValue({ id: 'q1', number: 'QU-0600', status: 'SENT', lines })
+    await q.sendQuoteToRequester(request.id, 'Hi Kathy')
+    const first = sent.filter(m => /self-funding quote/i.test(m.subject))
+    expect(first.at(-1).subject).toMatch(/^Self-funding quote sent/)
+    // Redone without the amend mark: the record forgets, the portal does not.
+    store.delete('quote:reply:msg123456')
+    const rec = JSON.parse(store.get('quote:req:msg123456'))
+    store.set('quote:req:msg123456', JSON.stringify({ ...rec, status: 'drafted', notified: [], amended: undefined, reply: { text: 'x', status: 'waiting' } }))
+    await q.sendQuoteToRequester(request.id, 'Hi Kathy, amended')
+    const heads = sent.filter(m => /self-funding quote/i.test(m.subject))
+    expect(heads.at(-1).subject).toMatch(/^Amended self-funding quote/)
+    expect(heads.at(-1).text).toMatch(/amended quote \(QU-0600\).*replaces/)
+  })
   it('never amends a sent quote unless asked', async () => {
     await q.draftQuoteFromPlan(request.id, settled)
     xero.getQuote.mockResolvedValue({ id: 'q1', number: 'QU-0600', status: 'SENT', lines: [] })

@@ -3,9 +3,10 @@
 // calendar. Service-account JWTs are signed inline with node:crypto so the
 // googleapis dependency is not needed.
 
-import { readBooking, plainDescription, isCancelled } from '../src/clinicalPlan/parse.js'
+import { readBooking, plainDescription, isCancelled, extractRep } from '../src/clinicalPlan/parse.js'
 import { formatKitSupplies } from '../src/clinicalPlan/kitSupply.js'
 import { redis } from './_redis.js'
+import { STAFF } from '../src/staffConfig.js'
 
 const GOOGLE_CALENDAR_ID = process.env.GOOGLE_CALENDAR_ID || 'bookings@technomed.com.au'
 
@@ -500,7 +501,28 @@ function attendanceTag(firstName) {
  *
  * @returns {{updated: boolean, reason?: string, title?: string}}
  */
-export async function markAttendance({ date, patientSurname, firstName }) {
+/**
+ * The title with every one of these people recorded as attending (Brent,
+ * 9 Dec 2026: "Aimee had written Aimee and Ben … it dropped Ben's name").
+ * Names already in a bracket stay; the missing ones join the rep bracket at
+ * the end — "(Aimee)" → "(Aimee/Ben)" — or a new one is added. Null when
+ * everyone is already there.
+ */
+const STAFF_FIRST_NAMES = () => STAFF.map(p => p.firstName).filter(Boolean)
+
+export function attendanceTitle(summary, names = []) {
+  const text = String(summary || '')
+  const want = [...new Set(names.map(n => String(n || '').trim()).filter(Boolean))]
+  const missing = want.filter(n => !namedInBrackets(text, n))
+  if (!missing.length) return null
+  const { reps, rest } = extractRep(text)
+  // Only a bracket of our people is added to; anything else ("(RHH)", a supply) is left alone.
+  const ours = new Set(STAFF_FIRST_NAMES().map(n => n.toLowerCase()))
+  if (reps.length && reps.every(r => ours.has(String(r).toLowerCase()))) return `${rest} (${[...reps, ...missing].join('/')})`.replace(/\s+/g, ' ').trim()
+  return `${text} (${missing.join('/')})`.replace(/\s+/g, ' ').trim()
+}
+
+export async function markAttendance({ date, patientSurname, firstName, firstNames = [] }) {
   const tag = attendanceTag(firstName)
   const surname = String(patientSurname || '').trim()
   if (!tag) return { updated: false, reason: 'no first name for this staff member' }
@@ -542,11 +564,8 @@ export async function markAttendance({ date, patientSurname, firstName }) {
   const booking = bookingFacts(event)
   // Idempotent: scanning a second page, or re-saving, must not produce
   // "(Brent) (Brent)".
-  if (summary.includes(tag) || namedInBrackets(summary, firstName)) {
-    return { updated: false, reason: 'already recorded', title: summary, booking }
-  }
-
-  const title = `${summary} ${tag}`.replace(/\s+/g, ' ').trim()
+  const title = attendanceTitle(summary, [firstName, ...firstNames])
+  if (!title) return { updated: false, reason: 'already recorded', title: summary, booking }
   const patched = await fetch(`${base}/${encodeURIComponent(event.id)}`, {
     method: 'PATCH',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },

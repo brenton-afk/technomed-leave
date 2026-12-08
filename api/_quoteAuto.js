@@ -267,22 +267,27 @@ async function followUp(id, rec, persist = async () => {}) {
   }
   const keys = distributorsOnQuote(q.lines)
   const done = new Set(next.notified || [])
+  // A second heads-up for the same request is an amended quote, whichever
+  // path sends it (Brent, 9 Dec 2026: Signus were not told it was amended).
+  const toldBefore = key => redis('GET', `quote:headsup:${id}:${key}`).then(v => Boolean(v)).catch(() => false)
   for (const key of keys) {
     if (done.has(key)) continue
+    const amendedForThem = Boolean(next.amended) || await toldBefore(key)
     const d = DISTRIBUTORS[key]
     const surname = String(next.patient || '').trim().split(/\s+/).pop() || 'patient'
     const lines = [`Hi ${d.name} team,`, '',
-      next.amended
+      amendedForThem
         ? `Just a heads up — we have sent CNS the attached amended quote (${q.number}) for a self-funding patient. It replaces the one we sent earlier.`
         : 'Just a heads up — we have sent CNS the attached quote for a self-funding patient.', '',
       `Surgeon: ${next.surgeon || 'TBC'}`, `Patient: ${surname}`, `Procedure: ${next.procedure || 'TBC'}`, `Date: ${next.surgeryDate || fromSummary(q.summary, { date: true }).date || 'to be confirmed'}`, '',
       'Our standing 20% self-funding discount has been applied to your products. We will mark the usage SELF FUNDING and attach the quote when the case goes ahead.']
     await sendBookingNotice({
-      to: d.to, subject: `${next.amended ? 'Amended self-funding quote' : 'Self-funding quote sent'} — ${surname}${next.surgeon ? ` · ${next.surgeon}` : ''}`,
+      to: d.to, subject: `${amendedForThem ? 'Amended self-funding quote' : 'Self-funding quote sent'} — ${surname}${next.surgeon ? ` · ${next.surgeon}` : ''}`,
       text: lines.join('\n'), html: lines.map(l => (l ? `<p style="margin:0 0 6px">${escapeHtml(l)}</p>` : '')).join(''),
       sender: SENDER, caseId: `quote:${q.number}`, label: `Self-funding quote ${q.number} → ${d.name}`, badge: 'Self-funding quote',
       attachments: [{ filename: quoteFileName(next.patient, q.number), content: pdf, content_type: 'application/pdf' }]
     })
+    await redis('SET', `quote:headsup:${id}:${key}`, q.number, 'EX', String(400 * 86400)).catch(() => {})
     done.add(key)
     next = { ...next, notified: [...done] }
     await persist(next)

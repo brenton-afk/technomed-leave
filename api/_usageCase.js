@@ -1,4 +1,5 @@
 // ─── Usage case normalisation ─────────────────────────────────────────────────
+import { STAFF } from '../src/staffConfig.js'
 import { itemGaps } from '../src/usageItemCheck.js'
 import { surnameFromField, normaliseSurgeon } from '../src/clinicalPlan/parse.js'
 import { findSystems } from '../src/clinicalPlan/systems.js'
@@ -575,4 +576,25 @@ export function usageSubject(name, { distributor = '', items = [] } = {}) {
     if (add.length) parts.splice(parts.length - 1, 0, ...add)
   }
   return [...parts, suffix].filter(Boolean).join(' ')
+}
+
+
+// ─── Who attended, as written on the form (Brent, 9 Dec 2026) ───────────────
+// "Aimee had written Aimee and Ben on the bottom of the usage … it needs to
+// recognise accurately who attended and include all names." Every staff first
+// name (or the name it is written as) found in the rep line, in roster spelling.
+export function staffOnForm(written) {
+  const text = str(written)
+  if (!text) return []
+  const found = []
+  for (const person of STAFF) {
+    if (!person.firstName) continue
+    const forms = [person.firstName, String(person.name || '').trim().split(/\s+/)[0], ...(person.aka || [])].filter(Boolean)
+    const at = Math.min(...forms.map(f => {
+      const m = new RegExp(`\\b${f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').exec(text)
+      return m ? m.index : Infinity
+    }))
+    if (at !== Infinity && !found.some(f => f.name === person.firstName)) found.push({ name: person.firstName, at })
+  }
+  return found.sort((a, b) => a.at - b.at).map(f => f.name)
 }

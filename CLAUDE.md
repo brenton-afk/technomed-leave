@@ -3421,6 +3421,10 @@ the quote (Brent, same day). `api/selfFundingFlag.test.js`.
   one in the case folder, and tells the distributors it is an **amended** quote
   (subject "Amended self-funding quote — …"). The send claim is per amendment
   (`quote:reply:{id}:{n}`). Without `amend` a sent quote is never touched.
+  A distributor's second heads-up for the same request always says
+  **amended** (`quote:headsup:{request}:{distributor}`, set on each heads-up),
+  even when the automatic pass sends it — Signus were once told of QU-0512 as
+  if new.
   **Xero renumbers a quote updated without its number** (QU-0509 → QU-0510,
   then QU-0510 → QU-0512, same QuoteID): `updateDraftQuote` now sends
   `QuoteNumber` back, and a renumbered quote with the same QuoteID is accepted
@@ -3901,6 +3905,15 @@ Invariants worth preserving:
   a day with two bookings for the same surname is **left alone** rather than
   guessed at. It runs in its own try/catch and is reported, never thrown — a
   calendar that will not take a title change must not cost the filing.
+- **Everyone written on the form attended** (Brent, 9 Dec 2026: "Aimee
+  had written Aimee and Ben … The portal overrode the planned rep attendees
+  with just Aimee's name"). The reader's `repName` is every rep written on the
+  form ("Aimee and Ben"); `staffOnForm` (`api/_usageCase.js`) turns it into
+  roster first names, and `markAttendance({ firstName, firstNames })` records
+  the scanner plus all of them through `attendanceTitle` in
+  `_googleCalendar.js` — missing names join the rep bracket at the end
+  ("(Aimee)" → "(Aimee/Ben)"), a bracket that is not our people is left alone,
+  nobody is written twice. `api/usageAttendees.test.js`.
 - **A test send goes to the signed-in user and nowhere else.** `testOnly: true` on
   the email action replaces every distributor recipient with `session.email`, drops
   the CC, marks the subject `[TEST]`, and says in the body who it would have gone

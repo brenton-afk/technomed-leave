@@ -16,7 +16,7 @@ import {
 } from '../_resupply.js'
 import { loadPriceBook } from '../_priceStore.js'
 import { priceCheckCase, priceCheckResupply, withListedCodes } from '../../src/usagePriceCheck.js'
-import { normaliseCase, recomputeCase, normaliseItem, nameForDistributor, usageSubject, looksSwapped, knownSurgeon, fillFromBooking } from '../_usageCase.js'
+import { normaliseCase, recomputeCase, normaliseItem, nameForDistributor, usageSubject, staffOnForm, looksSwapped, knownSurgeon, fillFromBooking } from '../_usageCase.js'
 import { DISTRIBUTORS, BOOST_TRACKING, groupByDistributor, ccFor, distributorName } from '../_distributors.js'
 import { buildUsageWorkbook } from '../_usageExcel.js'
 import { buildScanPdf, stampLines } from '../_usagePdf.js'
@@ -51,7 +51,7 @@ const VISION_MODEL = process.env.USAGE_VISION_MODEL || 'claude-opus-5'
 const MAX_PAGES = 8
 const ACCEPTED_MEDIA = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
 
-const EXTRACTION_PROMPT = `You are a surgical implant usage extraction specialist. Analyse this hospital usage document carefully. Extract every implant sticker and handwritten entry. For each item identify: distributor/manufacturer, product name, reference/catalogue code, lot number, size/dimensions, quantity used, rebate code only where the sticker or form gives a separate rebate (prostheses list) code — short, letters and digits like \"EY011\"; never copy the reference/catalogue code or lot number into it, and leave it empty if unsure. Also extract: patient surname, surgeon name, date, hospital (CLV or RHH), procedure description, rep name. Do NOT extract the patient's first name, UR number, date of birth or any other identifier, even where they are legible on the label — the surname is the only patient identifier this system holds. A surname can be more than one word (\"Van der Berg\", \"Lloyd Jones\"): return all of it. EXCLUDE entirely — do not list them at all: Floseal, TachoSil, Gelfoam (gel foam), Surgicel, Spongistan, Horizon (Weck) ligating clips, Dermabond and other haemostatic/peripheral products that are not implants. Flag any handwritten items that cannot be clearly identified as MANUAL REVIEW REQUIRED. Return structured JSON. Also return \`boostTrackingPages\`: the page numbers (1 = the first image you were given) that are Device Technologies' Boost allograft / donor tissue patient tracking form — not the hospital's record of implantable or chargeable items — or [] if none is. Do not list a graft from the tracking form as an item when the same graft's sticker is on another page you were given. Also return \`dtbvAllograftPages\`: the page numbers that are the Donor Tissue Bank of Victoria (DTBV / VIFM) allograft usage record — the tissue recipient form for CBM or DBM bone allograft supplied through KT Medical — not the hospital's record of implantable or chargeable items and not Device's Boost form; or [] if none is. Do not list a graft from the DTBV form as an item when the same graft's sticker is on another page you were given. For each item also return \`stockMarking\`, read ONLY from TechnoMed's own rubber stamps: \"loan\" if the red LOAN stamp is on that item (or stamped across the whole form), \"consignment\" if the blue CONSIGNMENT stamp is on it (or across the whole form), otherwise \"\". Ignore every other indicator — ticked boxes (such as the hospital's \"Loan instruments/implants\" box), printed headings or labels, and handwritten words — they are not the stamp. If neither stamp is there, return \"\".
+const EXTRACTION_PROMPT = `You are a surgical implant usage extraction specialist. Analyse this hospital usage document carefully. Extract every implant sticker and handwritten entry. For each item identify: distributor/manufacturer, product name, reference/catalogue code, lot number, size/dimensions, quantity used, rebate code only where the sticker or form gives a separate rebate (prostheses list) code — short, letters and digits like \"EY011\"; never copy the reference/catalogue code or lot number into it, and leave it empty if unsure. Also extract: patient surname, surgeon name, date, hospital (CLV or RHH), procedure description, rep name — every TechnoMed rep written on the form (usually at the bottom), all of them as written, joined with " and " (e.g. "Aimee and Ben"); never only the first. Do NOT extract the patient's first name, UR number, date of birth or any other identifier, even where they are legible on the label — the surname is the only patient identifier this system holds. A surname can be more than one word (\"Van der Berg\", \"Lloyd Jones\"): return all of it. EXCLUDE entirely — do not list them at all: Floseal, TachoSil, Gelfoam (gel foam), Surgicel, Spongistan, Horizon (Weck) ligating clips, Dermabond and other haemostatic/peripheral products that are not implants. Flag any handwritten items that cannot be clearly identified as MANUAL REVIEW REQUIRED. Return structured JSON. Also return \`boostTrackingPages\`: the page numbers (1 = the first image you were given) that are Device Technologies' Boost allograft / donor tissue patient tracking form — not the hospital's record of implantable or chargeable items — or [] if none is. Do not list a graft from the tracking form as an item when the same graft's sticker is on another page you were given. Also return \`dtbvAllograftPages\`: the page numbers that are the Donor Tissue Bank of Victoria (DTBV / VIFM) allograft usage record — the tissue recipient form for CBM or DBM bone allograft supplied through KT Medical — not the hospital's record of implantable or chargeable items and not Device's Boost form; or [] if none is. Do not list a graft from the DTBV form as an item when the same graft's sticker is on another page you were given. For each item also return \`stockMarking\`, read ONLY from TechnoMed's own rubber stamps: \"loan\" if the red LOAN stamp is on that item (or stamped across the whole form), \"consignment\" if the blue CONSIGNMENT stamp is on it (or across the whole form), otherwise \"\". Ignore every other indicator — ticked boxes (such as the hospital's \"Loan instruments/implants\" box), printed headings or labels, and handwritten words — they are not the stamp. If neither stamp is there, return \"\".
 
 The document is a "Record of Implantable/Rebatable Items Used" form from Calvary Health Care Tasmania (CLV) or Royal Hobart Hospital (RHH). It mixes printed implant stickers with handwritten quantities ("x1", "x3", "×4"), handwritten product names, a printed patient ID label, and a handwritten date, procedure and rep name.
 
@@ -73,7 +73,7 @@ Return ONLY a JSON object (no markdown fences, no preamble, no trailing commenta
   "date": "YYYY-MM-DD, or the raw text if you cannot resolve it",
   "hospital": "CLV or RHH or empty string",
   "procedure": "",
-  "repName": "",
+  "repName": "every rep name written on the form, all of them, e.g. \"Aimee and Ben\"",
   "items": [
     {
       "distributor": "manufacturer or distributor as printed, else empty",
@@ -594,7 +594,9 @@ async function handleSave(req, res, session) {
     attendance = await markAttendance({
       date: record.date,
       patientSurname: record.patientSurname,
-      firstName: firstNameFor(session.email)
+      firstName: firstNameFor(session.email),
+      // Everyone written on the form, not only whoever scanned it (Brent, 9 Dec 2026).
+      firstNames: staffOnForm(record.repNameOnForm)
     })
   } catch (err) {
     attendance = { updated: false, reason: err.message }
