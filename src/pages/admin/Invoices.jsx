@@ -254,15 +254,16 @@ function QuoteRequests({ data, onClose, onRetry, api, onChanged }) {
   // "The portal shouldn't show old requests").
   const all = data.requests || []
   // A reply still to send keeps it on the list (Brent, 8 Dec 2026).
-  const dealtWith = r => ((r.auto?.status === 'sent' && r.auto.complete) || r.auto?.status === 'already') && !(r.auto.reply && r.auto.reply.status !== 'sent')
+  const dealtWith = r => ((r.auto?.status === 'sent' && (r.auto.complete || r.auto.filed)) || r.auto?.status === 'already') && !(r.auto.reply && r.auto.reply.status !== 'sent')
   const list = all.filter(r => !dealtWith(r))
   const done = all.filter(dealtWith)
   const row = { fontSize: 12, color: '#5a6478' }
   return (
     <div style={{ ...card, border: '1px solid rgba(24,154,133,0.35)' }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-        <div style={{ fontSize: 15, fontWeight: 700, color: NAVY }}>Quote requests from CNS — waiting ({list.length})</div>
-        <button style={{ ...btn(false), marginLeft: 'auto', padding: '4px 10px' }} onClick={onClose}>Close</button>
+      {/* The title wraps; Close keeps its size (Brent, 9 Dec 2026: "squashed the close button"). */}
+      <div data-quote-requests-head style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
+        <div style={{ flex: 1, minWidth: 0, fontSize: 15, fontWeight: 700, color: NAVY, lineHeight: 1.3 }}>Quote requests from CNS — waiting ({list.length})</div>
+        <button style={{ ...btn(false), flexShrink: 0, whiteSpace: 'nowrap', padding: '6px 14px' }} onClick={onClose}>Close</button>
       </div>
       {(data.errors || []).map(e => <div key={e.mailbox} style={{ fontSize: 12, color: '#b42318' }}>{e.mailbox}: {e.error}</div>)}
       {!list.length && <div style={row}>Nothing waiting in bookings@ or brenton@.</div>}

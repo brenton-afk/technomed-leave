@@ -155,6 +155,7 @@ describe('sending the quote from the portal (Brent, 8 Dec 2026)', () => {
     expect(xero.markQuoteSent).toHaveBeenCalledTimes(1)
     expect(sent[0].to).toEqual(['bookings2@example-practice.com.au'])
     expect(rec.reply.status).toBe('sent')
+    expect(rec.complete).toBe(true) // off the waiting list (Brent, 9 Dec 2026)
     expect(uploads[0]).toBe('/ALL SURGEON USAGE/SPINE/Ibbett/December 2026/Testa_15122026_Ibbett_Fixation_CLV/Anna Testa Self Funding Quote QU0600.pdf')
     expect(store.get('quote:casefolder:testa_15122026_ibbett_fixation_clv')).toBe('QU-0600')
     expect(await q.quoteFilePath('QU-0600')).toBe(uploads[0])

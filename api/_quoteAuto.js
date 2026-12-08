@@ -402,8 +402,9 @@ export async function autoQuotes({ max = 2, by = 'automatic', first = '' } = {})
       if (!rec || !['drafted', 'sent'].includes(rec.status) || rec.complete) continue
       try {
         const next = await followUp(r.id, rec, progress => save(r.id, progress))
-        if (next !== rec) {
-          next.complete = next.status === 'sent' && (next.filed || !dropboxConfigured())
+        // A record followed up before (sent from the portal) is finished too.
+        if (next !== rec || isComplete(next)) {
+          next.complete = isComplete(next)
           await save(r.id, next)
           if (next.status === 'sent' && rec.status !== 'sent') followed.push({ quote: next.quoteNumber, notified: next.notified })
         }
@@ -611,6 +612,11 @@ export async function draftQuoteFromPlan(id, { templateId, lines = [], reading =
  * distributors, flags the booking. A failure after the email is left for the
  * next pass, which does the same steps.
  */
+/** A quote is finished once it is sent and filed (or there is no Dropbox). */
+export function isComplete(rec) {
+  return rec?.status === 'sent' && Boolean(rec.filed || !dropboxConfigured())
+}
+
 export async function sendQuoteToRequester(id, text, by = 'portal') {
   const rec = (await quoteRecords([id]))[id]
   if (!rec?.quoteId) throw new Error('Draft the quote first')
@@ -623,6 +629,8 @@ export async function sendQuoteToRequester(id, text, by = 'portal') {
   try {
     next = await withLock(by, async () => {
       let n = await followUp(id, next, async step => save(id, step))
+      // Done once sent and filed, so it leaves the waiting list (Brent, 9 Dec 2026).
+      n = { ...n, complete: isComplete(n) }
       await save(id, n)
       const marked = await markBooking(await requestById(id), n).catch(() => null)
       if (marked) { n = marked; await save(id, n) }

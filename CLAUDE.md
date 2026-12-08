@@ -3407,7 +3407,7 @@ the quote (Brent, same day). `api/selfFundingFlag.test.js`.
   (`quoteMadeFolders` in `action=save`, `api/usageQuoteFolder.test.js`).
   `quoteFilePath` accepts a case-folder path named "… Self Funding Quote
   QU####.pdf". The heads-up to distributors gives the surgery date. Booking
-  lookups for a quote run side by side.
+  lookups for a quote run side by side. **Off the waiting list once sent** (Brent, 9 Dec 2026): `isComplete` (sent and filed) is set by `sendQuoteToRequester` and by the next pass for a record sent earlier, and the list also counts sent + filed as dealt with; the list's Close keeps its size beside a wrapping title (`data-quote-requests-head`).
 - **Quote prices come from Toni's price list** (Brent, 5 Nov 2026, "option 2"):
   the template decides the lines, `api/_priceList.js` the prices — the newest
   `…Distributor_Price_Lists….xlsx` in Dropbox `/Admin/Accounts`
