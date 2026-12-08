@@ -1376,7 +1376,9 @@ cases). `turnOf(date)` is the Friday a turn starts; turns are stored under it
 from Fri 13 Nov** (`ROTATION = [mat, ben]`, `ROTATION_ANCHOR` 2026-11-13), then
 Ben, alternating. Over the Christmas shutdown the on-call person leads
 (`HOLIDAY_LEADS`: Aimee 23–26 Dec, Ben 27–30 Dec, Mat 31 Dec – 3 Jan), applied
-per day in `leadersOn`. Turns or days saved in the portal **before**
+per day in `leadersOn`. **One-day covers** (Brent, 8 Dec 2026: "Brent covering Team
+leader this Friday"): `DAY_COVERS` in `teamLeader.js`, read by `holidayLeader`
+the same way — Brent on Fri 11 Dec 2026 only; a day changed in the portal still wins. Turns or days saved in the portal **before**
 `ROSTER_SET_AT` (from 6 Nov on) no longer override this (`savedStillStands`);
 anything saved after does, so swaps still work.
 **The band's "leading" tile is tappable** (Brent, 7 Nov 2026): it opens the

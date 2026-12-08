@@ -77,11 +77,23 @@ export const HOLIDAY_LEADS = {
   '2026-12-31': MAT, '2027-01-01': MAT, '2027-01-02': MAT, '2027-01-03': MAT
 }
 
-/** The holiday on-call leader on `date`, as a stored entry would read, or null. */
+/**
+ * One-day covers set by Brent (only that day; the rest of the turn is the
+ * rota's). A day changed in the portal afterwards still wins.
+ */
+export const DAY_COVERS = {
+  '2026-12-11': 'brenton@technomed.com.au'   // Brent, 8 Dec 2026: "Brent covering Team leader this Friday"
+}
+
+/** The holiday on-call leader, or a one-day cover, on `date`, as a stored entry would read, or null. */
 export function holidayLeader(date) {
-  const email = HOLIDAY_LEADS[String(date || '').slice(0, 10)]
+  const day = String(date || '').slice(0, 10)
+  const cover = DAY_COVERS[day]
+  const email = cover || HOLIDAY_LEADS[day]
   const person = email && STAFF.find(p => p.email === email)
-  return person ? { email: person.email, name: person.name, firstName: person.firstName, setBy: 'holiday on-call roster, 8 Nov 2026' } : null
+  if (!person) return null
+  return { email: person.email, name: person.name, firstName: person.firstName,
+    setBy: cover ? 'day cover, 8 Dec 2026' : 'holiday on-call roster, 8 Nov 2026' }
 }
 
 /**
