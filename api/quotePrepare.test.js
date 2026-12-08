@@ -96,3 +96,11 @@ describe('sending the reply', () => {
     expect(sent).toHaveLength(1)
   })
 })
+
+describe('the template picker', () => {
+  it('prices every template the way the quote would', () => {
+    const out = q.pricedTemplates([template], null)
+    expect(out[0]).toMatchObject({ id: 'tpl1', title: 'Diplomat fixation' })
+    expect(out[0].lines[0]).toMatchObject({ code: 'SCREW', quantity: 4, unitPrice: 100 })
+  })
+})

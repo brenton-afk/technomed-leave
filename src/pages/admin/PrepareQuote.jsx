@@ -19,6 +19,9 @@ const box = { width: '100%', boxSizing: 'border-box', fontSize: 16, padding: '8p
 const button = primary => ({ fontSize: 14, fontWeight: 700, padding: '9px 14px', minHeight: 40, borderRadius: 9, cursor: 'pointer',
   border: primary ? 'none' : '1px solid #d0d5dd', background: primary ? ACCENT : 'white', color: primary ? 'white' : NAVY })
 const money = n => `$${(Number(n) || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+// Safari says "Load failed", Chrome "Failed to fetch", when the answer never came.
+const plain = err => (/load failed|failed to fetch|networkerror/i.test(err?.message || '')
+  ? 'The portal took too long to answer — tap Try again.' : (err?.message || 'Something went wrong'))
 
 export function PrepareQuote({ api, request, record, onDone, onCancel }) {
   const [plan, setPlan] = useState(null)
@@ -35,7 +38,7 @@ export function PrepareQuote({ api, request, record, onDone, onCancel }) {
     try {
       const p = await api('quote-plan', { body: { id: request.id, instruction: withInstruction } })
       setPlan(p); setLines(p.lines || []); setReading(p.reading || {}); setReply(p.reply || '')
-    } catch (err) { setError(err.message) }
+    } catch (err) { setError(plain(err)) }
     setBusy('')
   }
   useEffect(() => { read('') }, []) // eslint-disable-line react-hooks/exhaustive-deps
@@ -51,7 +54,7 @@ export function PrepareQuote({ api, request, record, onDone, onCancel }) {
       onDone(done)
     } catch (err) {
       if (err.code === 'duplicate' && !record?.quoteId) setDuplicate(err.message)
-      else setError(err.message)
+      else setError(plain(err))
     }
     setBusy('')
   }
@@ -74,7 +77,18 @@ export function PrepareQuote({ api, request, record, onDone, onCancel }) {
               </label>
             ))}
           </div>
-          <div style={muted}>Template: <b style={{ color: NAVY }}>{plan.template || '—'}</b>{plan.priceList ? ` · prices from ${plan.priceList}` : ''}</div>
+          <label style={{ ...muted, display: 'block' }}>Template{plan.priceList ? ` · prices from ${plan.priceList}` : ''}
+            <select data-quote-template value={plan.templateId || ''} style={box}
+              onChange={e => {
+                const t = (plan.templates || []).find(x => x.id === e.target.value)
+                if (!t) return
+                setPlan(p => ({ ...p, templateId: t.id, template: t.title, hold: '', flags: [] }))
+                setLines(t.lines || [])
+              }}>
+              {!plan.templateId && <option value="">Choose a template</option>}
+              {(plan.templates || []).map(t => <option key={t.id} value={t.id}>{t.title}</option>)}
+            </select>
+          </label>
           {lines.map((l, i) => (
             <div key={`${l.code}-${i}`} data-quote-line style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', borderBottom: '1px solid rgba(26,43,74,0.06)', opacity: l.quantity > 0 ? 1 : 0.45 }}>
               <div style={{ flex: 1, minWidth: 0 }}>
@@ -113,7 +127,12 @@ export function PrepareQuote({ api, request, record, onDone, onCancel }) {
           </div>
         </>
       )}
-      {!plan && busy !== 'read' && <button type="button" onClick={onCancel} style={{ ...button(false), marginTop: 6 }}>Close</button>}
+      {!plan && busy !== 'read' && (
+        <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+          <button type="button" data-quote-plan-retry onClick={() => read(instruction)} style={button(true)}>Try again</button>
+          <button type="button" onClick={onCancel} style={button(false)}>Close</button>
+        </div>
+      )}
     </div>
   )
 }

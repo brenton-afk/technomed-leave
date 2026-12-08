@@ -438,25 +438,40 @@ const withLock = async (by, fn) => {
   try { return await fn() } finally { await redis('DEL', LOCK).catch(() => {}) }
 }
 
+// One reading, never two (Brent, 8 Dec 2026: the screen said "Load failed" -
+// reading the request, then again with the booking, ran past the function's
+// time). The booking is looked for first, by the name already read or the
+// subject, each look capped, so the reader is asked once.
+const within = (ms, promise) => Promise.race([promise, new Promise(r => setTimeout(() => r(null), ms))])
+
+/** Each template's lines as the quote would price them, for the picker. */
+export function pricedTemplates(templates, prices) {
+  return templates.map(t => {
+    const checked = checkPlan({ templateId: t.id, lines: t.lines }, templates, { prices })
+    return { id: t.id, title: t.title || t.number, lines: checked.ok ? checked.lines : [] }
+  })
+}
+
 export async function planQuote(id, { instruction = '' } = {}) {
-  const r = await requestById(id)
-  const templates = await quoteTemplates()
+  const [r, templates, list, records] = await Promise.all([
+    requestById(id), quoteTemplates(), priceList().catch(() => null), quoteRecords([id]).catch(() => ({}))
+  ])
   if (!templates.length) throw new Error('No quote templates found in Xero')
-  const list = await priceList().catch(() => null)
-  let p = await plan(r, templates, null, instruction)
-  const booking = await bookingFor(p, r)
-  if (booking) p = { ...(await plan(r, templates, booking, instruction)), fromBooking: true }
+  const rec = records[id] || {}
+  let booking = await within(8000, bookingFor({ patient: rec.patient || '' }, r).catch(() => null))
+  const p = { ...(await plan(r, templates, booking, instruction)), fromBooking: Boolean(booking) }
+  if (!booking && p.patient) booking = await within(8000, bookingFor(p, r).catch(() => null))
   if (booking) p.date = p.date || ddmmyyyy(booking.date)
   const checked = checkPlan(p, templates, { prices: list?.rows || null })
   return {
     request: { id: r.id, subject: r.subject, from: r.from, receivedAt: r.receivedAt, text: r.text },
-    reading: { patient: p.patient || '', surgeon: p.surgeon || '', procedure: p.procedure || '', levels: p.levels || '', system: p.system || '', date: p.date || '', why: p.why || '' },
+    reading: { patient: p.patient || rec.patient || '', surgeon: p.surgeon || '', procedure: p.procedure || '', levels: p.levels || '', system: p.system || '', date: p.date || '', why: p.why || '' },
     templateId: checked.ok ? checked.template.id : (p.templateId || ''),
     template: checked.ok ? checked.template.title : '',
     lines: checked.ok ? checked.lines : [],
     flags: checked.ok ? checked.flags : [],
     hold: checked.ok ? '' : checked.reason,
-    templates: templates.map(t => ({ id: t.id, title: t.title || t.number, lines: t.lines.map(l => ({ code: l.code, description: l.description, quantity: l.quantity })) })),
+    templates: pricedTemplates(templates, list?.rows || null),
     booking: booking ? { date: booking.date, surgeon: booking.surgeon, procedure: booking.procedure } : null,
     reply: replyDraft({ requesterName: p.requesterName, patient: p.patient, differences: p.differences }),
     priceList: list?.file || ''

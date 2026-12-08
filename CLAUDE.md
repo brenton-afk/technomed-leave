@@ -3358,6 +3358,14 @@ the quote (Brent, same day). `api/selfFundingFlag.test.js`.
   `sendBookingNotice`; `messageId` now on each request), from Brent with
   bookings@ copied, the quote PDF attached, once (`quote:reply:{id}`). A
   request with a reply still to send stays in the waiting list.
+  **One reading, and a template picker** (Brent, same day: Redo said "Load
+  failed" — two Claude reads ran past the function's time — and the first
+  draft was a single-level template for a two-level case): `planQuote` looks
+  for the booking first (the record's patient or the subject, 8s each,
+  `within`) and asks the reader once; the screen has a **Template** select
+  (`data-quote-template`, every template priced by `pricedTemplates`), says
+  "took too long — tap Try again" for Safari's "Load failed" (`plain`) and
+  offers **Try again** (`data-quote-plan-retry`).
   `api/quotePrepare.test.js`, `admin/prepareQuote.test.jsx`.
 - **Quote prices come from Toni's price list** (Brent, 5 Nov 2026, "option 2"):
   the template decides the lines, `api/_priceList.js` the prices — the newest
