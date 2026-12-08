@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { shownFlags } from './quoteFlags.js'
 
 // ─── Prepare a self-funding quote by hand, and reply to the requester ────────
 // Brent, 8 Dec 2026: "I want a quote generated from Kathy's email request. She
@@ -100,7 +101,7 @@ export function PrepareQuote({ api, request, record, onDone, onCancel }) {
               <button type="button" aria-label="One more" onClick={() => setQty(i, l.quantity + 1)} style={{ ...button(false), padding: '4px 10px', minHeight: 34 }}>+</button>
             </div>
           ))}
-          {(plan.flags || []).map((f, i) => <div key={i} style={{ fontSize: 12, color: '#b54708' }}>Check: {f.code} {f.description} — {f.reason}</div>)}
+          {shownFlags(plan.flags).map((f, i) => <div key={i} style={{ fontSize: 12, color: '#b54708' }}>Check: {f.code} {f.description} — {f.reason}</div>)}
           {kept.length > 0 && <div style={{ fontSize: 13, fontWeight: 700, color: NAVY, marginTop: 6 }}>Total {money(total)} ex GST</div>}
 
           <label style={{ ...muted, display: 'block', marginTop: 10 }}>Tell the portal what to change and it reads the request again

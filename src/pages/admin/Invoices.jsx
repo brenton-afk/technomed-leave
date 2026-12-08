@@ -3,6 +3,7 @@ import React, { useState, useEffect, useCallback } from 'react'
 import { connectXero } from './xeroConnect.js'
 import { todayStr } from '../../clinicalPlan/week.js'
 import { parsePastedLines, lineAmount } from '../../invoiceLines.js'
+import { shownFlags } from './quoteFlags.js'
 
 // ─── Invoices and quotes (Brent, 5 Nov 2026) ─────────────────────────────────
 // Calvary's purchase orders from accounts@, read by Claude into lines that a
@@ -282,13 +283,13 @@ function QuoteRequests({ data, onClose, onRetry, api, onChanged }) {
           <div style={{ fontSize: 12, fontWeight: 600, color: r.auto?.status === 'held' ? '#b54708' : ACCENT, marginTop: 2 }}>
             {!r.auto ? 'Not drafted yet'
               : r.auto.status === 'held' ? `Held: ${r.auto.reason}`
-                : r.auto.status === 'drafted' ? `Draft ${r.auto.quoteNumber} in Xero (${r.auto.template}) — send it from Xero; the distributors are told after`
+                : r.auto.status === 'drafted' ? `Draft ${r.auto.quoteNumber} in Xero (${r.auto.template}) — check it, then send it to the requester below`
                   : r.auto.status === 'already' ? `${r.auto.reason} — nothing new drafted`
                   : r.auto.status === 'sent' ? `Sent · ${r.auto.filed ? 'filed in Dropbox' : 'not filed'} · told: ${(r.auto.notified || []).join(', ') || 'no distributor found on the quote'}`
                     : r.auto.reason || r.auto.status}
           </div>
           {r.auto?.status === 'drafted' && r.auto.priceList && <div style={row}>Prices from {r.auto.priceList}</div>}
-          {r.auto?.status === 'drafted' && (r.auto.flags || []).map((f, i) => (
+          {r.auto?.status === 'drafted' && shownFlags(r.auto.flags).map((f, i) => (
             <div key={i} style={{ fontSize: 12, color: '#b54708' }}>Check: {[f.code, f.description].filter(Boolean).join(' ')}{f.price != null ? ` at $${Number(f.price).toFixed(2)}` : ''} — {f.reason}</div>
           ))}
           {r.auto?.status === 'held' && r.auto.at && <div style={row} data-quote-checked>Checked {new Date(r.auto.at).toLocaleString('en-AU', { timeZone: 'Australia/Hobart', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}{r.auto.booking ? (r.auto.booking === 'none' ? ' · no booking found on the calendar' : ' · read with the booking') : ''}</div>}

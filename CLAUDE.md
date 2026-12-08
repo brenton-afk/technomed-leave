@@ -3385,7 +3385,7 @@ the quote (Brent, same day). `api/selfFundingFlag.test.js`.
   is Ibbett - an alias in `parse.js`, Brent: "Imogen is the surgeon. Imogen
   Ibbett"; Kathy is CNS's booking officer), else the booking's. A
   template code a character off the list (the rods' AB00955-xxxxx) is
-  priced quietly - no Check line (Brent: "just ignore that").
+  priced quietly - no Check line (Brent: "just ignore that"). Quotes drafted before that still carry the old note on their record; `shownFlags` (`admin/quoteFlags.js`) never shows it (Brent, 8 Dec 2026: "It looks like an error"), and a drafted request now reads "check it, then send it to the requester below".
   **Sent from the portal, filed in the case folder** (Brent, same day: "I
   rather the idea of the portal sending the email to Kathy as long as a copy
   goes to bookings@ … The quote should go to a folder the same as a case
