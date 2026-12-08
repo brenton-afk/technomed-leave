@@ -117,7 +117,7 @@ You may change a quantity only where the levels differ from the template (e.g. t
 Reply with JSON only:
 {"templateId":"", "surgeon":"", "patient":"", "surgeryDate":"", "procedure":"", "levels":"", "system":"", "lines":[{"code":"","description":"","quantity":0}], "why":"", "hold":"", "requesterName":"", "differences":[]}
 - patient: the patient's name exactly as written in the request ("" if none).
-- surgeryDate: the day of the operation as YYYY-MM-DD if the request names it, else "".
+- surgeryDate: the day of the operation as YYYY-MM-DD if the request names it, else "". The request is about an operation coming up: a day without a year ("next Tuesday 15 December") is the next such day after TODAY.
 - surgeon: as written in the request; if it does not say, the surgeon the chosen template is for (its title or summary names them, e.g. "Thani Diplomat" → Thani); "" only if neither says.
 - If a BOOKING ON TECHNOMED'S CALENDAR is given, it is this patient's case: take the surgeon, procedure, levels and system from it wherever the request does not say. Do not hold for anything the booking answers.
 - hold: a short reason if no template fits well enough to quote safely; otherwise "".
@@ -142,7 +142,7 @@ async function plan(request, templates, booking = null, instruction = '') {
     timeoutMs: 40000,
     request: {
       model: MODEL, max_tokens: 3000, thinking: { type: 'adaptive' },
-      messages: [{ role: 'user', content: `REQUEST\nFrom: ${request.from}\nSubject: ${request.subject}\n\n${request.text}\n\n${bookingNote(booking)}\n\n${instruction ? `INSTRUCTION FROM TECHNOMED (overrides the request)\n${String(instruction).slice(0, 1000)}\n\n` : ''}TEMPLATES\n${JSON.stringify(list).slice(0, 60000)}\n\n${PROMPT}` }]
+      messages: [{ role: 'user', content: `TODAY: ${todayStr()}\n\nREQUEST\nFrom: ${request.from}\nSubject: ${request.subject}\n\n${request.text}\n\n${bookingNote(booking)}\n\n${instruction ? `INSTRUCTION FROM TECHNOMED (overrides the request)\n${String(instruction).slice(0, 1000)}\n\n` : ''}TEMPLATES\n${JSON.stringify(list).slice(0, 60000)}\n\n${PROMPT}` }]
     }
   })
   const text = reply.content.filter(b => b.type === 'text').map(b => b.text).join('')
@@ -280,12 +280,28 @@ async function markBooking(r, rec) {
 const ddmmyyyy = d => /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) ? d.split('-').reverse().join('/') : ''
 
 /**
+ * The surgery day for the quote's Date line (Brent, 8 Dec 2026: "Why is the
+ * date for the quote next year when the patient is having surgery next week" -
+ * the case was not booked yet, so the line said TBC and the only date on the
+ * quote was its 30-day expiry). The booking's day, else the day the request
+ * names, if it is today or within the next year; else ''.
+ */
+export function surgeryDay(p = {}, booking = null, today = todayStr()) {
+  const ok = d => /^\d{4}-\d{2}-\d{2}$/.test(String(d || ''))
+  if (booking && ok(booking.date)) return ddmmyyyy(booking.date)
+  const d = String(p.surgeryDate || '')
+  if (!ok(d) || d < today) return ''
+  const limit = toDateStr(addCivilDays(parseDateStr(today), 366))
+  return d <= limit ? ddmmyyyy(d) : ''
+}
+
+/**
  * The words a booking might be under, best first: the surname of the name the
  * reader gave ("Testa, Anna" and "Anna Testa" both), then its other words,
  * then capitalised words of the subject. Titles and short words left out.
  */
 export function surnameCandidates(patient = '', subject = '') {
-  const NOT = /^(mr|mrs|ms|miss|dr|pt|patient|uninsured|self|funding|funded|quote|quotation|request|urgent|for|re|fw|fwd|the|and|cns|surgery|surgical|implant|implants)$/i
+  const NOT = /^(mr|mrs|ms|miss|dr|pt|patient|uninsured|self|funding|funded|quote|quotation|request|urgent|for|re|fw|fwd|the|and|cns|surgery|surgical|implant|implants|please|thanks|thank|quotes|booking|bookings|case|patients)$/i
   const words = t => String(t || '').split(/[^A-Za-z'-]+/).filter(w => w.length >= 3 && !NOT.test(w))
   const name = String(patient || '').trim()
   const first = name.includes(',') ? words(name.split(',')[0]) : words(name).reverse()
@@ -361,7 +377,7 @@ export async function autoQuotes({ max = 2, by = 'automatic', first = '' } = {})
           if (booking && (p.hold || !p.surgeon || !p.procedure || !checkPlan(p, templates).ok)) {
             p = { ...(await plan(r, templates, booking)), fromBooking: true }
           }
-          if (booking) p.date = p.date || ddmmyyyy(booking.date)
+          p.date = p.date || surgeryDay(p, booking)
           const before = alreadyQuoted(p.patient, existing)
           if (before) { await save(r.id, { status: 'already', reason: `Already quoted in Xero: ${before.number}`, quoteNumber: before.number }); continue }
           const checked = checkPlan(p, templates, { prices: list?.rows || null })
@@ -461,7 +477,7 @@ export async function planQuote(id, { instruction = '' } = {}) {
   let booking = await within(8000, bookingFor({ patient: rec.patient || '' }, r).catch(() => null))
   const p = { ...(await plan(r, templates, booking, instruction)), fromBooking: Boolean(booking) }
   if (!booking && p.patient) booking = await within(8000, bookingFor(p, r).catch(() => null))
-  if (booking) p.date = p.date || ddmmyyyy(booking.date)
+  p.date = p.date || surgeryDay(p, booking)
   const checked = checkPlan(p, templates, { prices: list?.rows || null })
   return {
     request: { id: r.id, subject: r.subject, from: r.from, receivedAt: r.receivedAt, text: r.text },

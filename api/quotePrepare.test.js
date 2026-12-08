@@ -104,3 +104,19 @@ describe('the template picker', () => {
     expect(out[0].lines[0]).toMatchObject({ code: 'SCREW', quantity: 4, unitPrice: 100 })
   })
 })
+
+describe('the surgery date on the quote (Brent, 8 Dec 2026: a date next year)', async () => {
+  const { surgeryDay, surnameCandidates } = await import('./_quoteAuto.js')
+  it('takes the booking first, else the day the request names', () => {
+    expect(surgeryDay({ surgeryDate: '2026-12-15' }, { date: '2026-12-16' }, '2026-12-08')).toBe('16/12/2026')
+    expect(surgeryDay({ surgeryDate: '2026-12-15' }, null, '2026-12-08')).toBe('15/12/2026')
+  })
+  it('never a day gone by or more than a year off', () => {
+    expect(surgeryDay({ surgeryDate: '2025-12-15' }, null, '2026-12-08')).toBe('')
+    expect(surgeryDay({ surgeryDate: '2028-12-15' }, null, '2026-12-08')).toBe('')
+    expect(surgeryDay({}, null, '2026-12-08')).toBe('')
+  })
+  it('does not look for a booking under "Please"', () => {
+    expect(surnameCandidates('', 'Quotation Please')).toEqual([])
+  })
+})

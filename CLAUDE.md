@@ -3367,6 +3367,13 @@ the quote (Brent, same day). `api/selfFundingFlag.test.js`.
   "took too long — tap Try again" for Safari's "Load failed" (`plain`) and
   offers **Try again** (`data-quote-plan-retry`).
   `api/quotePrepare.test.js`, `admin/prepareQuote.test.jsx`.
+  **The surgery day is on the quote** (Brent, same day: "Why is the date for
+  the quote next year when the patient is having surgery next week" - the case
+  was not booked yet, so the Summary said Date: TBC and the only date was the
+  30-day expiry). `surgeryDay` in `_quoteAuto.js`: the booking's day, else the
+  day the request names (today to a year ahead); the reader is given TODAY so a
+  day with no year is the coming one; the screen has a **Surgery date** box.
+  "Please", "thanks" and the like are never looked up as a surname.
 - **Quote prices come from Toni's price list** (Brent, 5 Nov 2026, "option 2"):
   the template decides the lines, `api/_priceList.js` the prices — the newest
   `…Distributor_Price_Lists….xlsx` in Dropbox `/Admin/Accounts`

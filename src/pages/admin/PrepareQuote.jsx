@@ -71,7 +71,7 @@ export function PrepareQuote({ api, request, record, onDone, onCancel }) {
           {plan.hold && <div style={{ fontSize: 13, color: '#b54708', marginBottom: 6 }}>{plan.hold}</div>}
           {plan.booking && <div style={muted}>Booking found: {plan.booking.date} · {plan.booking.surgeon} · {plan.booking.procedure}</div>}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, margin: '8px 0' }}>
-            {[['patient', 'Patient'], ['surgeon', 'Surgeon'], ['procedure', 'Procedure'], ['levels', 'Levels']].map(([k, label]) => (
+            {[['patient', 'Patient'], ['surgeon', 'Surgeon'], ['procedure', 'Procedure'], ['levels', 'Levels'], ['date', 'Surgery date']].map(([k, label]) => (
               <label key={k} style={{ ...muted, display: 'block' }}>{label}
                 <input data-quote-field={k} value={reading[k] || ''} onChange={e => setReading(r => ({ ...r, [k]: e.target.value }))} style={box} />
               </label>
