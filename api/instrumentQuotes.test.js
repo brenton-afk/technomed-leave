@@ -66,3 +66,16 @@ describe('instrument quotes from the email', () => {
     expect(r.items[0].cost).toBe(null)
   })
 })
+
+describe('the route', () => {
+  it('answers the list as a read, before the POST-only line (9 Dec 2026: "method not allowed")', async () => {
+    const { readFileSync } = await import('node:fs')
+    const src = readFileSync('api/xero/info.js', 'utf8')
+    const gate = src.indexOf("if (req.method !== 'POST') return res.status(405)")
+    expect(src.indexOf("action === 'instr-quotes'")).toBeGreaterThan(0)
+    expect(src.indexOf("action === 'instr-quotes'")).toBeLessThan(gate)
+    // The screen fetches the list with no body — a GET.
+    const screen = readFileSync('src/pages/admin/Invoices.jsx', 'utf8')
+    expect(screen).toMatch(/api\('instr-quotes'\)/)
+  })
+})

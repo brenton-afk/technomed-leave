@@ -337,6 +337,8 @@ async function handleInvoices(action, req, res, session) {
     }
     // ── The Brainlab invoice from the bookings (Brent, 22 Nov 2026) ──
     if (action === 'brainlab-month') return res.status(200).json(await brainlabMonth(String(req.query.month || '')))
+    // A read: before the POST-only line below (Brent, 9 Dec 2026: "method not allowed").
+    if (action === 'instr-quotes') return res.status(200).json(await listInstrumentQuoteEmails())
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
     if (action === 'brainlab-decide') {
       const change = {}
@@ -376,7 +378,6 @@ async function handleInvoices(action, req, res, session) {
     if (action === 'invoice-create') return res.status(200).json({ invoice: await createDraftInvoice(body) })
     if (action === 'quote-create') return res.status(200).json({ quote: await createDraftQuote(body) })
     // Instrument quotes read from the email (Brent, 9 Dec 2026) — see api/_instrumentQuotes.js.
-    if (action === 'instr-quotes') return res.status(200).json(await listInstrumentQuoteEmails())
     if (['instr-quote-read', 'instr-quote-draft'].includes(action)) {
       const id = String(body.id || req.query.id || '')
       if (!/^[A-Za-z0-9_-]{6,}$/.test(id)) return res.status(400).json({ error: 'Which email?' })
