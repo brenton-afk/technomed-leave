@@ -162,9 +162,9 @@ describe('reading the mailbox', () => {
     })
     show()
     await waitFor(() => expect(screen.getByText(/Checking the bookings inbox for anything/)).toBeInTheDocument())
-    expect(screen.queryByText(/Nothing waiting/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/No bookings waiting/)).not.toBeInTheDocument()
     finish()
-    await waitFor(() => expect(screen.getByText(/Nothing waiting/)).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText(/No bookings waiting/)).toBeInTheDocument())
   })
 
   it('carries on by itself while there are emails left, and stops', async () => {
@@ -457,5 +457,67 @@ describe('saying a case is already booked', () => {
       const call = calls.find(c => c.url.includes('action=dismiss'))
       expect(call.body.reason).toBeUndefined()
     })
+  })
+})
+
+// Brent, 20 Nov 2026: AIRO is a label, never a system or a button. What an
+// email wrote about it becomes a note, so the label shows on the booking.
+describe('navigation in an email', () => {
+  it('stays off the kit line, has no buttons, and is kept as a note', async () => {
+    const AIRO_CASE = { ...PENDING[0], id: 'bk_airo', kit: 'Mariner MIS / AIRO' }
+    global.fetch = vi.fn(async (url, init) => {
+      const text = String(url)
+      calls.push({ url: text, body: init?.body ? JSON.parse(init.body) : null })
+      if (text.includes('action=queue')) return { ok: true, status: 200, json: async () => ({ ok: true, pending: [AIRO_CASE] }) }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) }
+    })
+    show()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add to calendar' })).toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: 'AIRO + Curve' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Add to calendar' }))
+    await waitFor(() => expect(calls.some(c => c.url.includes('action=accept'))).toBe(true))
+    const body = calls.find(c => c.url.includes('action=accept')).body
+    expect(body.fields.kit).toBe('Mariner MIS')
+    expect(body.notes).toMatch(/Navigation: AIRO \+ Curve/)
+  })
+})
+
+describe('a cover request from KT for a JPW ACDF', () => {
+  it('arrives with Lonestar filled in, says why, and names KT Medical', async () => {
+    const KT = { ...PENDING[0], id: 'bk_kt', surgeon: 'JPW', procedure: 'C5/6 ACDF', kit: '', hospital: 'CLV',
+      sources: ['distributor'], from: 'ben@ktmedical.com.au' }
+    global.fetch = vi.fn(async (url, init) => {
+      const text = String(url)
+      calls.push({ url: text, body: init?.body ? JSON.parse(init.body) : null })
+      if (text.includes('action=queue')) return { ok: true, status: 200, json: async () => ({ ok: true, pending: [KT] }) }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) }
+    })
+    show()
+    await waitFor(() => expect(screen.getByText(/Assumed: Lonestar — JPW's kit for an ACDF/)).toBeInTheDocument())
+    expect(screen.getByText('KT MEDICAL')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Add to calendar' }))
+    await waitFor(() => expect(calls.some(c => c.url.includes('action=accept'))).toBe(true))
+    expect(calls.find(c => c.url.includes('action=accept')).body.fields.kit).toBe('Lonestar (Consignment)')
+  })
+})
+
+// Brent, 5 Nov 2026: "If a booking isn't in the portal it shouldn't say that
+// it was added. It should check if it's in the portal currently." A booking
+// that came back because it is not on the calendar reads like any other.
+describe('a booking that is not on the calendar now', () => {
+  it('says nothing about having been added before', async () => {
+    const src = (await import('node:fs')).readFileSync('src/pages/cases/BookingQueue.jsx', 'utf8')
+    expect(src).not.toMatch(/Not on the calendar any more/)
+    expect(src).not.toMatch(/added earlier/)
+    expect(src).toMatch(/not on the calendar — shown below to add/)
+  })
+})
+
+import { kitOrderOnDay } from './BookingQueue.jsx'
+import { describe as d2, it as i2, expect as e2 } from 'vitest'
+d2('kitOrderOnDay', () => {
+  i2('counts same-day cases with the same kit at the same hospital', () => {
+    const c = (id, date) => ({ id, date, surgeon: 'JPW', procedure: 'C4/5 ACDF', hospital: 'RHH', kit: '' })
+    e2(kitOrderOnDay([c('a', '2026-11-10'), c('b', '2026-11-10'), c('x', '2026-11-11')])).toEqual({ a: 1, b: 2, x: 1 })
   })
 })

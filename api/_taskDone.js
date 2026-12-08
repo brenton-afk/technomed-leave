@@ -1,3 +1,4 @@
+import { hiddenProjectIdsFor } from './_privateBoard.js'
 import { getGoogleToken, CALENDAR_SCOPE_READONLY, getCalendarId, updateCalendarEvent } from './_googleCalendar.js'
 import { isTask, readTask, doneLine, taskKey } from '../src/clinicalPlan/tasks.js'
 
@@ -115,9 +116,11 @@ export async function settleTask({ event, done, who, when, taskColour }) {
     const key = `taskdone:worklist:${event.id}`
     if (done) {
       const { items } = await getWorklist()
-      const matches = matchingWorklistItems(items, task)
+      // A tick on the shared calendar never closes a task on the private board.
+      const hidden = await hiddenProjectIdsFor('')
+      const matches = matchingWorklistItems(items.filter(t => !hidden.has(String(t.projectId || ''))), task)
       for (const item of matches) {
-        await updateWorklistItem(item.id, { status: 'done', doneBy: who, doneVia: 'calendar' })
+        await updateWorklistItem(item.id, { status: 'done', doneBy: who, doneVia: 'calendar', doneAt: new Date().toISOString() })
         result.projectItems.push(item.task)
       }
       if (matches.length) {
@@ -127,7 +130,7 @@ export async function settleTask({ event, done, who, when, taskColour }) {
       // Undone: put back exactly what this tick closed, and nothing else.
       const raw = await redis('get', key)
       for (const { id, status } of raw ? JSON.parse(raw) : []) {
-        const item = await updateWorklistItem(id, { status: status || 'open', doneBy: null, doneVia: null }).catch(() => null)
+        const item = await updateWorklistItem(id, { status: status || 'open', doneBy: null, doneVia: null, doneAt: null }).catch(() => null)
         if (item) result.projectItems.push(item.task)
       }
       if (raw) await redis('del', key)

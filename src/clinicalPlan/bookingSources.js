@@ -118,6 +118,77 @@ export const DISTRIBUTOR_DOMAINS = [
   'vifm.org'              // Donor Tissue Bank
 ]
 
+// ─── Except when a rep asks us to cover a case ───────────────────────────────
+// "There's a new email in the bookings email from Ben Reynolds about case
+// support but the portal inbox checker isn't picking it up." — Brent, 2 Nov
+// 2026. KT (and others) write to bookings@ asking TechnoMed to support one of
+// their cases: "case coverage request for Thursday at Calvary; JPW L5/S1 PLIF".
+// That is a booking, not an echo, and every one was being set aside unread.
+//
+// Told apart on the subject and opening words, before anything is downloaded.
+// A calendar invite or reply about one of ours ("Invitation:", "Accepted:")
+// stays an echo whatever it says; anything else from a distributor is read
+// only when it asks for cover or support.
+
+const ECHO_SUBJECT = /^\s*(?:(?:updated\s+)?invitation|accepted|declined|tentative(?:ly accepted)?|cancell?ed(?:\s+event)?)\b/i
+const ASKS_FOR_COVER = /\b(?:case\s*(?:coverage|cover|support)|cover(?:age)?\s+(?:request|for)|support\s+(?:request|for)|(?:can|could)\s+(?:you|tm|technomed|team\s*tm)\s+(?:please\s+)?(?:cover|support|attend)|reps?\s+(?:required|needed|request)|need\s+(?:a\s+)?rep|clinical\s+support)\b/i
+
+// ─── Reading what might be a booking, whoever sent it ────────────────────────
+// Brent, 11 Nov 2026: "Pt Bal is in the bookings email untouched and unbooked.
+// When I check the portal tells me nothing outstanding. These mistakes cannot
+// happen." An email from a sender that was not a known booking source, or a
+// distributor not asking for cover in so many words, was set aside unread and
+// the Inbox said nothing was waiting. Now anything whose subject or opening
+// words look like a case is read whoever sent it, and everything else is
+// listed on the Inbox as set aside — never dropped without a trace.
+const BOOKING_HINT = /\b(?:book(?:ing|ed)?|theatre|theater|list|surgery|operation|procedure|admission|admit|pt|patient|case|acdf|alif|plif|tlif|xlif|olif|fusion|laminectomy|laminotomy|discectomy|decompression|fixation|craniotomy|kyphoplasty|vertebroplasty|biopsy|revision|removal|arthroplasty|loan\s*(?:set|kit)|implant)\b/i
+
+/** Whether an email's subject or opening words look like a case. */
+export function looksLikeBooking(subject = '', snippet = '') {
+  if (ECHO_SUBJECT.test(String(subject || ''))) return false
+  return BOOKING_HINT.test(`${subject || ''}\n${snippet || ''}`)
+}
+
+/** The source an email from an unknown sender is read as. The email says where. */
+export const OTHER_SENDER = {
+  id: 'other',
+  label: 'Another sender',
+  hospital: null,
+  from: [],
+  shape: 'single'
+}
+
+/** Whether a distributor's email asks TechnoMed to cover or support a case. */
+export function asksForCover(subject, snippet = '') {
+  if (ECHO_SUBJECT.test(String(subject || ''))) return false
+  return ASKS_FOR_COVER.test(`${subject || ''}\n${snippet || ''}`)
+}
+
+// Who each distributor domain is, for saying where a cover request came from.
+// ben@ktmedical.com.au is Ben Reynolds, KT Medical — Lonestar (Orthofix),
+// Firebird and Forza; JPW's ACDFs are Lonestar (surgeonPreferences.js).
+const DISTRIBUTOR_NAMES = {
+  'device.com.au': 'Device Technologies', 'globusmedical.com': 'Globus / NuVasive',
+  'signus.com.au': 'Signus', 'e4surgical.com': 'E4 Surgical', 'ktmedical.com.au': 'KT Medical',
+  'atecspine.com': 'ATEC', 'neurophys.com.au': 'Neurophys', 'vifm.org': 'Donor Tissue Bank'
+}
+
+/** The distributor an address belongs to, by name, or null. */
+export function distributorNameOf(address) {
+  const at = String(address || '').trim().toLowerCase().split('@')[1] || ''
+  const domain = Object.keys(DISTRIBUTOR_NAMES).find(d => at === d || at.endsWith(`.${d}`))
+  return domain ? DISTRIBUTOR_NAMES[domain] : null
+}
+
+/** The source a distributor's cover request is read as. No hospital: the email says. */
+export const DISTRIBUTOR_REQUEST = {
+  id: 'distributor',
+  label: 'Distributor asking for cover',
+  hospital: null,
+  from: [],
+  shape: 'single'
+}
+
 /**
  * Whether an address belongs to a distributor.
  *
@@ -251,8 +322,69 @@ export function mergeBookings(existing, incoming) {
  *
  * Only called when nothing matched on the email's own day.
  */
-export function movedOnCalendar(candidate, events = [], { withinDays = 28 } = {}) {
+//
+// Not a move, whatever the surname and surgeon say (Toni, 5 Nov 2026: an email
+// for "Redo left L5/S1 foraminotomy" on Thursday was offered as the Monday
+// case — a different Oakley — having moved):
+//   - the email is a redo, revision, return to theatre or washout. That is a
+//     new operation, often on the very patient whose first case is on the
+//     calendar, and the most likely of all to share a surname and a surgeon;
+//   - the entry's day has already gone and the email is for a later day. A
+//     case that has happened cannot be moved forward; a later email about the
+//     same surname is a new case;
+//   - both name spinal levels and none are shared. A different operation.
+const NEW_OPERATION = /\b(?:re-?do|revision|revise|re-?operation|re-?exploration|return(?:ed)? to theatre|rtt|wash-?out|removal of (?:metalwork|hardware|screws))\b/i
+
+/** The spinal levels a procedure names: "L4/5 PLIF" → L4, L5; "C5-C7" → C5, C6, C7. */
+export function levelsIn(text) {
+  const out = new Set()
+  const re = /\b([CTLS])(\d{1,2})(?:\s*[-/–]\s*([CTLS])?(\d{1,2}))?\b/gi
+  for (const m of String(text || '').matchAll(re)) {
+    const from = m[1].toUpperCase(), a = Number(m[2])
+    out.add(`${from}${a}`)
+    if (m[4] == null) continue
+    const to = (m[3] || m[1]).toUpperCase(), b = Number(m[4])
+    if (to === from) for (let n = Math.min(a, b); n <= Math.max(a, b); n++) out.add(`${from}${n}`)
+    else out.add(`${to}${b}`)
+  }
+  return out
+}
+
+function hobartToday() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Hobart' }).format(new Date())
+}
+
+// ─── A loan-set email is not a booking (Brent, 6 Nov 2026) ───────────────────
+// Munro: booked for Fri 13 Nov, Device's Mariner set arriving Tue 10 Nov. The
+// set's paperwork ("KIT Mariner MIS MINUS SCREWS … Booking sets must arrive
+// by PM … ships to Calvary") was read as a booking, its logistics date taken
+// for the surgery, and the card offered to MOVE the real case to the 12th.
+// Such an email is about a case already on the calendar, never a new or moved
+// one: matched to it by surname (and surgeon, where both name one) within a
+// week, it is treated as already booked and never offered as a move.
+const LOAN_LOGISTICS = /\b(?:ships? to|shipp(?:ed|ing) to|must arrive by|sets? must arrive|booking sets?|loan sets? (?:confirm|dispatch|booked)|set has been booked|con(?:signment)? ?note|connote|tracking (?:number|no))\b|(?:^|[;\n]\s*)KIT\s+[A-Z]/i
+
+export function looksLikeLoanLogistics(candidate) {
+  const text = [candidate?.subject, candidate?.note, candidate?.notes, candidate?.kit].filter(Boolean).join('\n')
+  return LOAN_LOGISTICS.test(text)
+}
+
+export function loanLogisticsTwin(candidate, events = [], { withinDays = 7 } = {}) {
+  if (!looksLikeLoanLogistics(candidate) || !candidate?.patient) return null
+  const same = (x, y) => String(x || '').trim().toLowerCase() === String(y || '').trim().toLowerCase()
+  const day = date => { const [y, m, d] = String(date || '').split('-').map(Number); return y ? Date.UTC(y, m - 1, d) / 86400000 : NaN }
+  const target = day(candidate.date)
+  const hits = events.filter(e => e && !e.cancelled && same(e.patient, candidate.patient)
+    && (!candidate.surgeon || !e.surgeon || same(e.surgeon, candidate.surgeon))
+    && (!Number.isFinite(target) || Math.abs(day(e.date) - target) <= withinDays))
+  return hits.length === 1 ? hits[0] : null
+}
+
+export function movedOnCalendar(candidate, events = [], { withinDays = 28, today = hobartToday() } = {}) {
+  if (looksLikeLoanLogistics(candidate)) return null
   if (!candidate?.date || !candidate?.patient || !candidate?.surgeon) return null
+  if (NEW_OPERATION.test(String(candidate.procedure || candidate.operation || ''))) return null
+  const theirs = levelsIn(candidate.procedure || candidate.operation)
   const same = (x, y) => String(x || '').trim().toLowerCase() === String(y || '').trim().toLowerCase()
   const dayNumber = date => {
     const [y, m, d] = String(date || '').split('-').map(Number)
@@ -265,7 +397,13 @@ export function movedOnCalendar(candidate, events = [], { withinDays = 28 } = {}
     if (!event.date || event.date === candidate.date) return false
     if (Math.abs(dayNumber(event.date) - target) > withinDays) return false
     if (!same(event.patient, candidate.patient)) return false
-    return Boolean(event.surgeon) && same(event.surgeon, candidate.surgeon)
+    if (!(Boolean(event.surgeon) && same(event.surgeon, candidate.surgeon))) return false
+    // Already happened, and the email is for later: a new case, not this one.
+    if (today && event.date < today && candidate.date > event.date) return false
+    // Different levels, different operation.
+    const ours = levelsIn(event.procedure)
+    if (ours.size && theirs.size && ![...ours].some(l => theirs.has(l))) return false
+    return true
   })
   return matches.length === 1 ? matches[0] : null
 }

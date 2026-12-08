@@ -2,22 +2,36 @@ import { handleUpload } from '@vercel/blob/client'
 import { del } from '@vercel/blob'
 import { readTrayList } from '../_trayLists.js'
 import { dropboxConfigured, ensureFolder, uploadFile } from '../_dropbox.js'
+import { agendaSuggestions } from '../../src/projects/agendaSuggest.js'
+import { liveAgenda } from '../../src/projects/agendaLive.js'
+import { applyProjectSeeds } from '../_projectSeeds.js'
 import { STAFF, isSameStaff } from '../../src/staffConfig.js'
 import {
-  saveMeeting, getMeeting, updateMeetingStatus,
+  saveMeeting, getMeeting, getAllMeetings, updateMeetingStatus,
   saveWorklistItem, getWorklist, getWorklistItem, updateWorklistItem, deleteWorklistItem,
-  saveProject, getProject, getProjects
+  saveProject, getProject, getProjects, redis, redisSetBody
 } from '../_redis.js'
 import { sendMeetingSummaryEmail } from '../_email.js'
 import { requireSession, getSession } from '../_auth.js'
 import { flagRepeats } from '../_worklistMatch.js'
 import { settleWorklistItem } from '../_taskDone.js'
+import { visibleTo, hiddenProjectIdsFor, canSeePrivate } from '../_privateBoard.js'
+import {
+  getAgenda, saveAgenda, canEditAgenda, agendaActions, newAgendaFor, isWelcome, isGeneral, isNextMeeting,
+  freezeAgenda, blankAfter, storeSavedAgenda, listSavedAgendas, getSavedAgenda
+} from '../_agenda.js'
+import { meetingReport } from '../../src/projects/report.js'
 import { readActionList } from '../_actionItems.js'
 import { askClaude } from '../_anthropic.js'
+import { transcribe, VOCABULARY } from '../_readDictatedBooking.js'
+import {
+  getLive, startLive, addStretch, settleSuggestion, claimSuggestion, releaseSuggestion, endLive, forScreen,
+  startFinal, advanceFinal, retryReview
+} from '../_liveMeeting.js'
 import {
   GENERAL, newProject, normaliseProject, movedTo, withComment,
   archived, restored, blockedFromArchiving,
-  renamedColumn, addedColumn, removedColumn
+  renamedColumn, addedColumn, removedColumn, DIVISIONS
 } from '../../src/projects/model.js'
 
 // Everything for the meeting note taker lives in this one function, routed
@@ -48,7 +62,7 @@ export default async function handler(req, res) {
 
   if (action === 'start-transcription') return handleStartTranscription(req, res)
   if (action === 'status') return handleStatus(req, res)
-  if (action === 'analyze') return handleAnalyze(req, res)
+  if (action === 'analyze') return handleAnalyze(req, res, session)
   if (action === 'finalize') return handleFinalize(req, res)
   if (action === 'worklist') return handleWorklist(req, res, session)
   // "Could she dump a transcript from a meeting into that section and have the
@@ -57,7 +71,7 @@ export default async function handler(req, res) {
   // into text and hands it to the same analyse step.
   if (action === 'read-file') return handleReadFile(req, res)
   // And a task that came from nobody's meeting — the thing agreed in the car.
-  if (action === 'add-task') return handleAddTask(req, res)
+  if (action === 'add-task') return handleAddTask(req, res, session)
   // The kit room's tray lists: read here because this function already takes
   // big uploads and has the time a long PDF needs. See api/_trayLists.js.
   if (action === 'tray-read') return handleTrayRead(req, res, session)
@@ -69,13 +83,340 @@ export default async function handler(req, res) {
   // its tasks, names its own columns and knows how far through it is. Routed
   // here rather than in a function of its own because this file already owns
   // the worklist, and a project is what the worklist grew into.
-  if (action === 'board') return handleBoard(req, res, session)
+  if (action === 'board') { req.session = session; return handleBoard(req, res, session) }
   if (action === 'project') return handleProject(req, res, session)
   if (action === 'column') return handleColumn(req, res, session)
   if (action === 'task') return handleTask(req, res, session)
+  // The meetings whose action items went to the team, for the meeting report.
+  if (action === 'meetings') return handleMeetings(req, res)
+  if (action === 'meeting') return handleOneMeeting(req, res)
+  // The next meeting's agenda: everyone reads it, Erin writes it.
+  if (action === 'agenda') return handleAgenda(req, res, session)
+  if (action === 'agenda-setup') return handleAgendaSetup(req, res, session)
+  if (action === 'agenda-save') return handleAgendaSave(req, res, session)
+  if (action === 'agendas') return handleSavedAgendas(req, res)
+  // The live meeting: what is said becomes suggestions; a tap puts one on the board.
+  if (action === 'live') return handleLive(req, res, session)
+  if (action === 'live-say') return handleLiveSay(req, res, session)
+  if (action === 'live-act') return handleLiveAct(req, res, session)
+  // The end of the meeting: the whole recording (or a pasted transcript) read at once.
+  if (action === 'live-final') return handleLiveFinal(req, res, session)
 
   return res.status(400).json({ error: 'Unknown or missing action' })
 }
+
+// ─── Meetings, for the report (Brent, 11 Nov 2026) ─────────────────────────────
+// "Erin … needs to be able to produce a report of all of the items that were
+// completed and all of the items that are still outstanding." Only the
+// meetings whose minutes were sent: those are the ones whose action items are
+// on the worklist. The report itself is worked out on the phone from the
+// worklist it already has (src/projects/report.js).
+async function handleMeetings(req, res) {
+  if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' })
+  const meetings = (await getAllMeetings(60))
+    .filter(m => m.status === 'sent')
+    .map(m => ({ id: m.id, title: m.title || 'Meeting', date: m.date || String(m.createdAt || '').slice(0, 10),
+      items: Array.isArray(m.actionItems) ? m.actionItems.length : 0 }))
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+  return res.status(200).json({ meetings })
+}
+
+/**
+ * One filed meeting's minutes, for the meeting's own page (Meetings → a past
+ * meeting → Minutes; Brent, 7 Dec 2026). Sent meetings only, as the list.
+ */
+async function handleOneMeeting(req, res) {
+  if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' })
+  const id = String(req.query.id || '')
+  if (!/^[\w:-]{4,80}$/.test(id)) return res.status(400).json({ error: 'Which meeting?' })
+  const m = await getMeeting(id)
+  if (!m || m.status !== 'sent') return res.status(404).json({ error: 'That meeting could not be found' })
+  return res.status(200).json({ meeting: {
+    id: m.id, title: m.title || 'Meeting', date: m.date || String(m.createdAt || '').slice(0, 10),
+    summary: String(m.summary || ''), transcript: String(m.transcript || ''), live: Boolean(m.live)
+  } })
+}
+
+// ─── The live meeting (Brent, 11 Nov 2026) ────────────────────────────────────
+// See src/projects/liveMeeting.js and api/_liveMeeting.js. Anyone signed in
+// can open the panel, start or end the meeting, add a note and accept a
+// suggestion — it is the room's screen. Ending files it as a meeting, so the
+// meeting report counts what was agreed in it. No email is sent from here.
+
+const firstNameOf = session => STAFF.find(s => s.email === session?.email)?.firstName || session?.name || ''
+
+async function handleLive(req, res, session) {
+  try {
+    if (req.method === 'GET') {
+      // Moves the end-of-meeting read on whenever any screen looks.
+      const live = await advanceFinal({ removeAudio: url => (isOurBlob(url) ? del(url) : Promise.resolve()) }).catch(() => null) || await getLive()
+      return res.status(200).json({ live: forScreen(live) })
+    }
+    if (req.method === 'POST') {
+      let agenda = []
+      try { agenda = ((await getAgenda())?.items || []).map(i => i.title).filter(Boolean) } catch { agenda = [] }
+      const live = await startLive({ title: req.body?.title, by: firstNameOf(session), byEmail: session?.email, agenda })
+      return res.status(200).json({ live: forScreen(live) })
+    }
+    if (req.method === 'DELETE') {
+      const ended = await endLive()
+      if (!ended) return res.status(404).json({ error: 'No meeting is live' })
+      const accepted = (ended.suggestions || []).filter(s => s.status === 'accepted')
+      const actionItems = accepted.filter(s => s.kind === 'new' && s.itemId).map(s => ({
+        id: s.itemId, task: s.task, assignee: s.assignee, priority: s.priority || 'normal', due_date: s.due_date || '', notes: s.why || ''
+      }))
+      if (ended.final?.audioUrl && isOurBlob(ended.final.audioUrl)) await del(ended.final.audioUrl).catch(() => {})
+      const counts = `${actionItems.length} new task${actionItems.length === 1 ? '' : 's'}, `
+        + `${accepted.filter(s => s.kind === 'done').length} marked done, ${accepted.filter(s => s.kind === 'update').length} changed, `
+        + `${accepted.filter(s => s.kind === 'note').length} progress note${accepted.filter(s => s.kind === 'note').length === 1 ? '' : 's'}.`
+      const meeting = {
+        id: ended.id, title: ended.title, date: ended.date, recordedByEmail: ended.startedByEmail || null,
+        summary: ended.final?.summary ? `${ended.final.summary}\n\nOn the projects page: ${counts}` : `Live meeting: ${counts}`,
+        transcript: ended.final?.transcript || (ended.lines || []).map(l => `${l.typed ? `${l.by} (typed)` : 'Room'}: ${l.text}`).join('\n'),
+        actionItems, changes: accepted.filter(s => s.kind !== 'new'),
+        status: 'sent', live: true, createdAt: ended.startedAt, endedAt: ended.endedAt
+      }
+      await saveMeeting(ended.id, meeting)
+      return res.status(200).json({ ended: { id: ended.id, title: ended.title, summary: meeting.summary,
+        waiting: (ended.suggestions || []).filter(s => s.status === 'waiting').length } })
+    }
+    return res.status(405).json({ error: 'Method not allowed' })
+  } catch (err) {
+    return res.status(err.code === 'busy' ? 409 : 500).json({ error: err.message })
+  }
+}
+
+async function handleLiveSay(req, res, session) {
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+  const { audio, contentType, text: typed } = req.body || {}
+  const by = firstNameOf(session)
+  try {
+    let words = String(typed || '')
+    if (audio) words = await transcribe(audio, contentType, STAFF.map(s => s.firstName).filter(Boolean))
+    const result = await addStretch({ textIn: words, by, recording: Boolean(audio) })
+    return res.status(200).json({ ...result, heard: words })
+  } catch (err) {
+    const status = err.code === 'none' ? 404 : err.code === 'busy' ? 409 : 400
+    return res.status(status).json({ error: err.message })
+  }
+}
+
+const isOurBlob = url => /^https:\/\/[a-z0-9-]+\.public\.blob\.vercel-storage\.com\/meetings\//i.test(String(url || ''))
+
+/** End of the meeting: read the whole recording, a pasted transcript, or what the stretches heard. */
+async function handleLiveFinal(req, res, session) {
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+  const { audioUrl, transcript, title, retry, date } = req.body || {}
+  if (audioUrl && !isOurBlob(audioUrl)) return res.status(400).json({ error: 'That recording is not one of ours' })
+  try {
+    const live = retry
+      ? await retryReview()
+      : await startFinal({
+        audioUrl: audioUrl || '', transcript: String(transcript || '').slice(0, 300000), title: String(title || '').slice(0, 120),
+        date: String(date || ''), by: firstNameOf(session), byEmail: session?.email,
+        vocabulary: [...VOCABULARY, ...STAFF.map(x => x.firstName).filter(Boolean), ...STAFF.map(x => x.name)]
+      })
+    return res.status(200).json({ live: forScreen(live) })
+  } catch (err) {
+    const status = err.code === 'none' ? 404 : err.code === 'empty' ? 400 : err.code === 'busy' ? 409 : 502
+    return res.status(status).json({ error: err.message })
+  }
+}
+
+async function handleLiveAct(req, res, session) {
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+  const { id, decision, edits = {} } = req.body || {}
+  const live = await getLive()
+  if (!live) return res.status(404).json({ error: 'No meeting is live' })
+  const s = (live.suggestions || []).find(x => x.id === id)
+  if (!s) return res.status(404).json({ error: 'That suggestion is not there' })
+  if (s.status !== 'waiting') return res.status(409).json({ error: `Already ${s.status === 'accepted' ? 'accepted' : 'skipped'} by ${s.decidedBy || 'someone'}` })
+  if (!(await claimSuggestion(id))) return res.status(409).json({ error: 'Someone has just acted on this one' })
+  const by = firstNameOf(session)
+
+  try {
+    if (decision === 'skip') {
+      const settled = await settleSuggestion(id, { status: 'skipped', decidedBy: by, decidedAt: nowStamp() })
+      return res.status(200).json({ suggestion: settled })
+    }
+    if (decision !== 'accept') { await releaseSuggestion(id); return res.status(400).json({ error: 'Accept or skip' }) }
+
+    const validNames = new Set(STAFF.map(x => x.name))
+    const assignee = edits.assignee !== undefined ? (validNames.has(edits.assignee) ? edits.assignee : 'Unassigned') : s.assignee
+    const dueDate = edits.due_date !== undefined ? (/^\d{4}-\d{2}-\d{2}$/.test(edits.due_date) ? edits.due_date : '') : (s.due_date || '')
+    const taskText = String(edits.task ?? s.task ?? '').trim().slice(0, 300)
+    let patch = { status: 'accepted', decidedBy: by, decidedAt: nowStamp() }
+
+    if (s.kind === 'new') {
+      if (!taskText) { await releaseSuggestion(id); return res.status(400).json({ error: 'Say what the task is' }) }
+      // The project it goes on: the one chosen on the card, else the reader's —
+      // only one the meeting offered (never the private board: the meeting is
+      // the room's screen) and that is still there.
+      const wanted = String(edits.projectId !== undefined ? edits.projectId : (s.projectId || ''))
+      let projectId = ''
+      if (wanted && wanted !== GENERAL.id && (live.projects || []).some(p => p.id === wanted)) {
+        const board = await getProject(wanted).catch(() => null)
+        if (board && !board.archived) projectId = wanted
+      }
+      const item = {
+        id: `${live.id}-${id}`, task: taskText, assignee: assignee || 'Unassigned',
+        priority: ['urgent', 'normal', 'low'].includes(s.priority) ? s.priority : 'normal',
+        due_date: dueDate, notes: s.why || '', status: 'open', source: 'live',
+        sourceMeetingId: live.id, sourceMeetingTitle: live.title, sourceMeetingDate: live.date,
+        addedByEmail: session?.email || null, createdAt: nowStamp(),
+        ...(projectId ? { projectId } : {})
+      }
+      await saveWorklistItem(item)
+      const projectName = projectId ? ((live.projects || []).find(p => p.id === projectId)?.name || s.project || '') : ''
+      patch = { ...patch, itemId: item.id, task: item.task, assignee: item.assignee, due_date: item.due_date, projectId, project: projectName }
+    } else {
+      const item = await getWorklistItem(s.taskId)
+      const hidden = await hiddenProjectIdsFor(session?.email)
+      if (!item || hidden.has(String(item.projectId || ''))) {
+        await settleSuggestion(id, { status: 'skipped', decidedBy: by, decidedAt: nowStamp(), note: 'That task is no longer there' })
+        return res.status(404).json({ error: 'That task is no longer there' })
+      }
+      let next = { ...item }
+      if (s.kind === 'done' && item.status !== 'done') {
+        const board = item.projectId ? normaliseProject(await getProject(item.projectId)) : GENERAL
+        const cols = board?.columns?.length ? board.columns : GENERAL.columns
+        next = movedTo(next, (cols.find(c => c.done) || cols[cols.length - 1]).key, board || GENERAL, nowStamp())
+        next = { ...next, doneAt: nowStamp(), doneBy: by, reopenTo: item.column || '' }
+      }
+      if (s.kind === 'update') {
+        if (assignee) next.assignee = assignee
+        if (dueDate) next.due_date = dueDate
+        patch = { ...patch, assignee: next.assignee, due_date: next.due_date }
+      }
+      const noteText = s.kind === 'note' ? String(edits.note ?? s.note ?? '').trim().slice(0, 400) : ''
+      if (s.kind === 'note' && !noteText) { await releaseSuggestion(id); return res.status(400).json({ error: 'Write the note' }) }
+      if (s.kind === 'note') patch = { ...patch, note: noteText }
+      const said = s.kind === 'note' ? noteText : `${s.kind === 'done' ? 'reported done' : 'changed'}${s.why ? ` — ${s.why}` : ''}`
+      next = withComment({ ...next, updatedAt: nowStamp() }, { text: `From the meeting (${live.date}): ${said}`, by, at: nowStamp() })
+      await saveWorklistItem(next)
+      if (s.kind === 'done' && item.status !== 'done') {
+        const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Hobart' }).format(new Date())
+        await settleWorklistItem(next, by, today).catch(() => [])
+      }
+    }
+    const settled = await settleSuggestion(id, patch)
+    return res.status(200).json({ suggestion: settled })
+  } catch (err) {
+    await releaseSuggestion(id)
+    return res.status(err.code === 'busy' ? 409 : 500).json({ error: err.message })
+  }
+}
+
+// ─── The agenda (Brent, 11 Nov 2026) ───────────────────────────────────────────
+// See api/_agenda.js. Read by everyone signed in; only Erin changes it, by
+// tapping (Brent, 12 Nov 2026: the Claude chat was removed — "Get rid of the
+// bot"). Tasks on the private board never reach it — it is read by all.
+
+/**
+ * What the agenda screen needs beside the agenda: the actions not yet done
+ * since the last meeting, and the items Erin can tap on (each project with
+ * open work, and the last agenda's items). The private board is left out.
+ */
+async function agendaExtras(agenda) {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Hobart' }).format(new Date())
+  const until = agenda?.date && agenda.date < today ? agenda.date : today
+  const [meetings, worklist, projects, previousRaw] = await Promise.all([
+    getAllMeetings(60).catch(() => []), getWorklist(), getProjects().catch(() => null), redis('get', 'agenda:previous').catch(() => null)
+  ])
+  const hidden = projects ? new Set(projects.filter(p => p?.private).map(p => String(p.id))) : null
+  const items = worklist.items.filter(t => (hidden ? !hidden.has(String(t.projectId || '')) : !t.projectId))
+  const last = meetings.filter(m => m.status === 'sent' && (m.date || '') <= until)
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)))[0]
+  let previous = null
+  try { previous = previousRaw ? JSON.parse(previousRaw) : null } catch { previous = null }
+  // Project items' task points as the projects page has them now (Brent,
+  // 18 Nov 2026: a task updated in our own tasks updates the agenda).
+  const live = liveAgenda(agenda, { projects: projects || [], tasks: items, today })
+  return {
+    agenda: live,
+    actions: last ? agendaActions(meetingReport(items, last, { to: until, today })) : null,
+    suggestions: agendaSuggestions({ projects: projects || [], tasks: items, previous, current: live, today })
+  }
+}
+
+async function handleAgenda(req, res, session) {
+  const canEdit = canEditAgenda(session?.email)
+  if (req.method === 'GET') {
+    const agenda = await getAgenda()
+    const extras = await agendaExtras(agenda).catch(() => ({ actions: null, suggestions: [] }))
+    return res.status(200).json({ agenda: extras.agenda || agenda, actions: extras.actions, suggestions: canEdit ? extras.suggestions : [], canEdit })
+  }
+  if (req.method !== 'PUT') return res.status(405).json({ error: 'Method not allowed' })
+  if (!canEdit) return res.status(403).json({ error: 'Only Erin edits the agenda' })
+  try {
+    const by = STAFF.find(s => s.email === session?.email)?.firstName || ''
+    const agenda = await saveAgenda(req.body?.agenda, { version: req.body?.version, by })
+    const extras = await agendaExtras(agenda).catch(() => ({ actions: undefined, suggestions: undefined }))
+    return res.status(200).json({ ...extras, agenda: extras.agenda || agenda })
+  } catch (err) {
+    if (err.code === 'conflict') return res.status(409).json({ error: err.message, agenda: err.current })
+    return res.status(err.code === 'busy' ? 409 : 500).json({ error: err.message })
+  }
+}
+
+/**
+ * Erin's Save (Brent, 19 Nov 2026): the agenda as it reads now is kept as a
+ * saved agenda, and a blank one is started for the next meeting. Refused if
+ * the agenda changed on another device since it was shown (409).
+ */
+async function handleAgendaSave(req, res, session) {
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+  if (!canEditAgenda(session?.email)) return res.status(403).json({ error: 'Only Erin saves the agenda' })
+  const current = await getAgenda()
+  if (!current) return res.status(400).json({ error: 'There is no agenda to save' })
+  if (Number(req.body?.version) !== Number(current.version)) {
+    return res.status(409).json({ error: 'The agenda was changed on another device — it has been reloaded', agenda: current })
+  }
+  const by = STAFF.find(s => s.email === session?.email)?.firstName || ''
+  try {
+    const extras = await agendaExtras(current).catch(() => ({ agenda: current, actions: null }))
+    const saved = await storeSavedAgenda(freezeAgenda(extras.agenda || current, extras.actions), { by, byEmail: session?.email })
+    const agenda = await saveAgenda(blankAfter(current), { version: current.version, by })
+    await redisSetBody('agenda:previous', JSON.stringify(current)).catch(() => {})
+    const next = await agendaExtras(agenda).catch(() => ({ actions: null, suggestions: [] }))
+    return res.status(200).json({ ...next, agenda: next.agenda || agenda, saved: { id: saved.id, title: saved.title, date: saved.date } })
+  } catch (err) {
+    return res.status(err.code === 'busy' || err.code === 'conflict' ? 409 : 500).json({ error: err.message })
+  }
+}
+
+/** Saved agendas, for everyone signed in: the list, or one with ?id=. */
+async function handleSavedAgendas(req, res) {
+  if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' })
+  if (req.query.id) {
+    const agenda = await getSavedAgenda(req.query.id)
+    return agenda ? res.status(200).json({ agenda }) : res.status(404).json({ error: 'That agenda could not be found' })
+  }
+  return res.status(200).json({ agendas: await listSavedAgendas() })
+}
+
+/** Erin sets the next meeting's date and time; the agenda is made for it. */
+async function handleAgendaSetup(req, res, session) {
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+  if (!canEditAgenda(session?.email)) return res.status(403).json({ error: 'Only Erin sets up the agenda' })
+  const { date, time, location, chair, attendees, apologies } = req.body || {}
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) return res.status(400).json({ error: 'Choose the date of the meeting' })
+  try {
+    const previous = await getAgenda()
+    const by = STAFF.find(s => s.email === session?.email)?.firstName || ''
+    // Only the standing items carry over; the last agenda's own items are
+    // offered as taps (agendaSuggestions), so nothing stale is left on it.
+    const standingOnly = previous ? { ...previous, items: (previous.items || []).filter(i => isWelcome(i.title) || isGeneral(i.title) || isNextMeeting(i.title)) } : null
+    const fresh = newAgendaFor({ date, time, location, chair, attendees: attendees ?? previous?.attendees, apologies, previous: standingOnly })
+    const agenda = await saveAgenda(fresh, { version: previous?.version || 0, by })
+    if (previous) await redisSetBody('agenda:previous', JSON.stringify(previous)).catch(() => {})
+    const extras = await agendaExtras(agenda).catch(() => ({ actions: null, suggestions: [] }))
+    return res.status(200).json({ ...extras, agenda: extras.agenda || agenda })
+  } catch (err) {
+    return res.status(err.code === 'busy' || err.code === 'conflict' ? 409 : 500).json({ error: err.message })
+  }
+}
+
 
 // ─── Direct-to-Blob upload token handshake ─────────────────
 
@@ -96,6 +437,18 @@ async function handleBlobUpload(req, res) {
 
         // Tray lists for the kit room ride the same handshake: a hospital's
         // PDF runs to 7MB, past what a request body can carry.
+        // Kit room documents (consignment agreements and the rest) too.
+        if (String(pathname).startsWith('kitdocs/')) {
+          return {
+            allowedContentTypes: ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/heic',
+              'application/msword', 'application/vnd.ms-excel', 'text/plain', 'text/csv',
+              'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+              'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+              'application/octet-stream'],
+            addRandomSuffix: true,
+            tokenPayload: JSON.stringify({ by: session.email })
+          }
+        }
         if (String(pathname).startsWith('traylists/')) {
           return {
             allowedContentTypes: ['application/pdf', 'image/jpeg', 'image/png', 'image/webp',
@@ -184,7 +537,7 @@ async function handleStatus(req, res) {
 
 // ─── Claude analysis: summary + action items ───────────────
 
-async function handleAnalyze(req, res) {
+async function handleAnalyze(req, res, session) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   const { transcript, meetingTitle, meetingDate, recordedByEmail } = req.body
   if (!transcript || !transcript.trim()) {
@@ -268,7 +621,8 @@ ${transcript}
     // somebody asked for.
     let flagged = actionItems
     try {
-      flagged = flagRepeats(actionItems, (await getWorklist()).items)
+      const hidden = await hiddenProjectIdsFor(session?.email)
+      flagged = flagRepeats(actionItems, (await getWorklist()).items.filter(t => !hidden.has(String(t.projectId || ''))))
     } catch (err) {
       console.error('repeat check skipped:', err.message)
     }
@@ -402,10 +756,21 @@ async function handleReadFile(req, res) {
 // not need a model's help to write down. Straight to the worklist, because
 // there is nothing to review: whoever typed it is the review.
 
-async function handleAddTask(req, res) {
+async function handleAddTask(req, res, session) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
-  const { task, assignee, priority, due_date: dueDate, notes, addedByEmail } = req.body || {}
+  const { task, assignee, priority, due_date: dueDate, notes, addedByEmail, projectId, meetingId } = req.body || {}
   if (!String(task || '').trim()) return res.status(400).json({ error: 'Say what the task is' })
+  // An action added on a meeting's own page belongs to that meeting
+  // (Brent, 7 Dec 2026), so it counts on its Actions tab and in its report.
+  let fromMeeting = null
+  if (meetingId) {
+    const m = /^[\w:-]{4,80}$/.test(String(meetingId)) ? await getMeeting(String(meetingId)) : null
+    if (!m || m.status !== 'sent') return res.status(404).json({ error: 'That meeting could not be found' })
+    fromMeeting = { sourceMeetingId: m.id, sourceMeetingTitle: m.title || 'Meeting', sourceMeetingDate: m.date || String(m.createdAt || '').slice(0, 10) }
+  }
+  if (projectId && (await hiddenProjectIdsFor(session?.email)).has(String(projectId))) {
+    return res.status(404).json({ error: 'That project is not there' })
+  }
 
   const validNames = new Set(STAFF.map(s => s.name))
   const item = {
@@ -416,9 +781,14 @@ async function handleAddTask(req, res) {
     due_date: dueDate || '',
     notes: String(notes || '').trim().slice(0, 500),
     status: 'open',
+    // Straight onto a project's board, where it was typed there. A project
+    // that does not exist leaves it in General rather than nowhere.
+    ...(projectId && projectId !== GENERAL.id && await getProject(String(projectId))
+      ? { projectId: String(projectId) } : {}),
     // No meeting behind it. Said rather than left blank, so the board can show
     // where a task came from without having to guess from a missing field.
-    source: 'typed',
+    source: fromMeeting ? 'meeting' : 'typed',
+    ...(fromMeeting || {}),
     addedByEmail: addedByEmail || null,
     createdAt: new Date().toISOString()
   }
@@ -442,6 +812,16 @@ async function handleFinalize(req, res) {
 
   const meeting = await getMeeting(meetingId)
   if (!meeting) return res.status(404).json({ error: 'Meeting not found' })
+  // Minutes go to the team once. A second tap (or a retry after a slow reply)
+  // emailed all nine people again and put every action item on the worklist
+  // twice. The claim is let go only if nothing was written.
+  if (meeting.status === 'sent') {
+    return res.status(409).json({ error: 'These minutes have already been sent to the team.' })
+  }
+  const claim = `meeting:finalizing:${meetingId}`
+  if (await redis('set', claim, '1', 'NX', 'EX', '2592000') !== 'OK') {
+    return res.status(409).json({ error: 'These minutes are already being sent.' })
+  }
 
   const stamped = actionItems.map((it, i) => ({
     id: `${meetingId}-${i}`,
@@ -457,8 +837,13 @@ async function handleFinalize(req, res) {
     createdAt: new Date().toISOString()
   }))
 
-  await Promise.all(stamped.map(item => saveWorklistItem(item)))
-  await updateMeetingStatus(meetingId, 'sent', stamped)
+  try {
+    await Promise.all(stamped.map(item => saveWorklistItem(item)))
+    await updateMeetingStatus(meetingId, 'sent', stamped)
+  } catch (err) {
+    await redis('del', claim).catch(() => {})
+    throw err
+  }
 
   const emailResults = []
   for (const staff of STAFF) {
@@ -480,12 +865,26 @@ async function handleFinalize(req, res) {
 async function handleWorklist(req, res, session) {
   if (req.method === 'GET') {
     const { items } = await getWorklist()
-    return res.status(200).json({ items })
+    const hidden = await hiddenProjectIdsFor(session?.email)
+    return res.status(200).json({ items: items.filter(t => !hidden.has(String(t.projectId || ''))) })
+  }
+  // A task on the private board is not there for anyone else.
+  if (req.method === 'PATCH' || req.method === 'DELETE') {
+    const id = req.method === 'DELETE' ? req.query.id : req.body?.id
+    const item = id ? await getWorklistItem(id).catch(() => null) : null
+    if (item && (await hiddenProjectIdsFor(session?.email)).has(String(item.projectId || ''))) {
+      return res.status(404).json({ error: 'That task is not there' })
+    }
   }
   if (req.method === 'PATCH') {
     const { id, status } = req.body
     if (!id || !status) return res.status(400).json({ error: 'id and status are required' })
-    const updated = await updateWorklistItem(id, { status })
+    // When it was finished, for the meeting report (Brent, 11 Nov 2026).
+    const was = await getWorklistItem(id).catch(() => null)
+    const stamp = status === 'done' && was?.status !== 'done'
+      ? { doneAt: new Date().toISOString(), doneBy: STAFF.find(s => s.email === session?.email)?.firstName || '' }
+      : status !== 'done' && was?.status === 'done' ? { doneAt: null, doneBy: null } : {}
+    const updated = await updateWorklistItem(id, { status, ...stamp })
     // Ticked off on the project list: any copy of it on the calendar follows,
     // so the day view stops listing it. Best effort; the tick is saved.
     let calendar = []
@@ -522,17 +921,22 @@ async function handleBoard(req, res) {
   // Both at once on purpose: progress, counts and the "which column" question
   // all need the tasks and the projects together, and two round trips from a
   // phone on hospital wifi is the difference between instant and visibly slow.
+  // Projects added from a conversation (api/_projectSeeds.js), once.
+  if (!process.env.VITEST || process.env.PROJECT_SEEDS === 'on') await applyProjectSeeds()
   const [worklist, stored] = await Promise.all([getWorklist(), getProjects()])
-  const projects = stored.map(normaliseProject).filter(Boolean)
+  // The private board is left out for everyone but Brent and Erin.
+  const seen = visibleTo(req.session?.email, { projects: stored.map(normaliseProject).filter(Boolean), items: worklist.items })
+  const projects = seen.projects
   // `unreadable` travels with the board rather than being swallowed. A row
   // that cannot be read is somebody's task, and a board that quietly drops it
   // is worse than one that says so — it is also the only way anybody learns a
   // row needs repairing.
   return res.status(200).json({
-    items: worklist.items,
+    items: seen.items,
     unreadable: worklist.unreadable,
     projects,
-    general: GENERAL
+    general: GENERAL,
+    canPrivate: canSeePrivate(req.session?.email)
   })
 }
 
@@ -541,15 +945,18 @@ async function handleProject(req, res, session) {
   const by = session?.name || session?.email || ''
 
   if (req.method === 'POST') {
-    const { name, owner, due, colour, notes } = req.body || {}
+    const { name, owner, due, colour, division, notes, private: wantPrivate } = req.body || {}
     if (!String(name || '').trim()) return res.status(400).json({ error: 'Give the project a name' })
+    if (wantPrivate && !canSeePrivate(session?.email)) return res.status(403).json({ error: 'Only Brent and Erin can make a private project' })
     const validNames = new Set(STAFF.map(s => s.name))
     const project = newProject({
       name: String(name).trim().slice(0, 120),
       owner: validNames.has(owner) ? owner : 'Unassigned',
       due: due || '',
       colour,
+      division,
       notes: String(notes || '').trim().slice(0, 1000),
+      private: Boolean(wantPrivate),
       by,
       at: nowStamp()
     })
@@ -558,13 +965,14 @@ async function handleProject(req, res, session) {
   }
 
   if (req.method === 'PATCH') {
-    const { id, name, owner, due, colour, notes, archive } = req.body || {}
+    const { id, name, owner, due, colour, division, notes, archive } = req.body || {}
     if (!id) return res.status(400).json({ error: 'id is required' })
     if (id === GENERAL.id) return res.status(400).json({ error: 'The General list cannot be changed' })
 
     const stored = await getProject(id)
-    if (!stored) return res.status(404).json({ error: 'That project is not there' })
+    if (!stored || (stored.private && !canSeePrivate(session?.email))) return res.status(404).json({ error: 'That project is not there' })
     let project = normaliseProject(stored)
+    if (req.body?.private !== undefined && canSeePrivate(session?.email)) project.private = Boolean(req.body.private)
 
     if (archive === true) {
       // Checked here and not only in the app: the warning on screen is a
@@ -584,6 +992,7 @@ async function handleProject(req, res, session) {
     }
     if (due !== undefined) project.due = due || ''
     if (colour !== undefined) project.colour = colour
+    if (division !== undefined) project.division = DIVISIONS.includes(division) ? division : ''
     if (notes !== undefined) project.notes = String(notes).trim().slice(0, 1000)
     project.updatedAt = nowStamp()
 
@@ -595,13 +1004,13 @@ async function handleProject(req, res, session) {
 }
 
 /** A column added, renamed or removed — and whatever that did to the tasks. */
-async function handleColumn(req, res) {
+async function handleColumn(req, res, session) {
   const { id, key, label } = req.body || {}
   if (!id) return res.status(400).json({ error: 'id is required' })
   if (id === GENERAL.id) return res.status(400).json({ error: 'The General list keeps its columns' })
 
   const stored = await getProject(id)
-  if (!stored) return res.status(404).json({ error: 'That project is not there' })
+  if (!stored || (stored.private && !canSeePrivate(session?.email))) return res.status(404).json({ error: 'That project is not there' })
   const project = normaliseProject(stored)
 
   try {
@@ -645,7 +1054,9 @@ async function handleTask(req, res, session) {
     const { id, text } = req.body || {}
     if (!id) return res.status(400).json({ error: 'id is required' })
     const item = await getWorklistItem(id)
-    if (!item) return res.status(404).json({ error: 'That task is not there' })
+    if (!item || (await hiddenProjectIdsFor(session?.email)).has(String(item.projectId || ''))) {
+      return res.status(404).json({ error: 'That task is not there' })
+    }
     try {
       const updated = withComment(item, { text, by, at: nowStamp() })
       await saveWorklistItem(updated)
@@ -656,11 +1067,14 @@ async function handleTask(req, res, session) {
   }
 
   if (req.method === 'PATCH') {
-    const { id, projectId, assignee, priority, due_date: dueDate, task, archive, done } = req.body || {}
+    const { id, projectId, assignee, priority, due_date: dueDate, task, archive, done, alsoAssigned } = req.body || {}
     let { column } = req.body || {}
     if (!id) return res.status(400).json({ error: 'id is required' })
     const item = await getWorklistItem(id)
-    if (!item) return res.status(404).json({ error: 'That task is not there' })
+    const hidden = await hiddenProjectIdsFor(session?.email)
+    if (!item || hidden.has(String(item.projectId || ''))) return res.status(404).json({ error: 'That task is not there' })
+    // Nor can a task be moved onto it by anyone else.
+    if (projectId && hidden.has(String(projectId))) return res.status(404).json({ error: 'That project is not there' })
     // "Done" or "not done" from the day view, which knows nothing of a
     // project's own column names. Not done goes back where it was.
     if (done !== undefined) {
@@ -693,6 +1107,14 @@ async function handleTask(req, res, session) {
     if (assignee !== undefined) {
       const validNames = new Set(STAFF.map(s => s.name))
       next.assignee = validNames.has(assignee) ? assignee : 'Unassigned'
+    }
+    // More than one person (Brent, 29 Nov 2026): the others beside the lead,
+    // staff names only, never the lead twice.
+    if (alsoAssigned !== undefined || assignee !== undefined) {
+      const validNames = new Set(STAFF.map(s => s.name))
+      const list = Array.isArray(alsoAssigned) ? alsoAssigned : (next.alsoAssigned || [])
+      const others = [...new Set(list.map(String))].filter(n => validNames.has(n) && n !== next.assignee).slice(0, 10)
+      if (others.length) next.alsoAssigned = others; else delete next.alsoAssigned
     }
     if (priority !== undefined) {
       next.priority = ['urgent', 'normal', 'low'].includes(priority) ? priority : next.priority
@@ -730,6 +1152,10 @@ async function handleTask(req, res, session) {
     // the one somebody genuinely wants gone, and the app asks twice first.
     const { id } = req.query
     if (!id) return res.status(400).json({ error: 'id is required' })
+    const gone = await getWorklistItem(id).catch(() => null)
+    if (gone && (await hiddenProjectIdsFor(session?.email)).has(String(gone.projectId || ''))) {
+      return res.status(404).json({ error: 'That task is not there' })
+    }
     await deleteWorklistItem(id)
     return res.status(200).json({ success: true })
   }
@@ -743,9 +1169,7 @@ async function handleTask(req, res, session) {
 async function handleTrayRead(req, res, session) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   const staff = STAFF.find(s => s.email === session?.email)
-  if (!staff?.isAdmin && !staff?.isClinicalTeam) {
-    return res.status(403).json({ error: 'Only admins and the clinical team can upload tray lists' })
-  }
+  if (!staff) return res.status(403).json({ error: 'Sign in to upload tray lists' })
   const { url, text, images, data, filename, mediaType, hospital, kitName } = req.body || {}
   const fromOurStore = u => /^https:\/\/[a-z0-9.-]+\.public\.blob\.vercel-storage\.com\/traylists\//i.test(String(u || ''))
   // Only our own upload store, never an address from anywhere else.
@@ -807,7 +1231,8 @@ async function keepTrayListOriginal(buffer, { url, filename, hospital, kitName }
 async function handleTrayKeep(req, res, session) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   const staff = STAFF.find(s => s.email === session?.email)
-  if (!staff?.isAdmin && !staff?.isClinicalTeam) return res.status(403).json({ error: 'Not allowed' })
+  // Any member of staff (Brent, 11 Nov 2026: the kit room is everyone's).
+  if (!staff) return res.status(403).json({ error: 'Not allowed' })
   const { url, data, filename, hospital, kitName } = req.body || {}
   const ours = /^https:\/\/[a-z0-9.-]+\.public\.blob\.vercel-storage\.com\/traylists\//i.test(String(url || ''))
   if (!ours && typeof data !== 'string') return res.status(400).json({ error: 'Upload the file again' })
@@ -833,15 +1258,21 @@ async function handleTrayKeep(req, res, session) {
 async function handleTrayPhoto(req, res, session) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   const staff = STAFF.find(s => s.email === session?.email)
-  if (!staff?.isAdmin && !staff?.isClinicalTeam) return res.status(403).json({ error: 'Not allowed' })
-  const { data, kitName, trayName } = req.body || {}
+  // Any member of staff (Brent, 11 Nov 2026: the kit room is everyone's).
+  if (!staff) return res.status(403).json({ error: 'Not allowed' })
+  // `itemName` for one item's picture (Brent, 11 Nov 2026: the check sheets'
+  // item photos), filed in a folder per tray: {kit}/{tray}/{n code}.jpg.
+  const { data, kitName, trayName, itemName } = req.body || {}
   if (typeof data !== 'string' || !data) return res.status(400).json({ error: 'No photo came through' })
   if (!dropboxConfigured()) return res.status(400).json({ error: 'Dropbox is not connected, so the photo cannot be kept' })
   const safe = v => String(v || '').replace(/[\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)
   try {
-    const folder = `/Tray Lists/Tray Photos/${safe(kitName) || 'Kit'}`
-    await ensureFolder(folder)
-    const path = `${folder}/${safe(trayName) || 'Tray'}.jpg`
+    const kitFolder = `/Tray Lists/Tray Photos/${safe(kitName) || 'Kit'}`
+    const folder = itemName ? `${kitFolder}/${safe(trayName) || 'Tray'}` : kitFolder
+    // Dropbox makes a missing parent on upload; the kit's folder is made
+    // once by its tray photo, not forty times over.
+    if (!itemName) await ensureFolder(folder)
+    const path = itemName ? `${folder}/${safe(itemName) || 'Item'}.jpg` : `${folder}/${safe(trayName) || 'Tray'}.jpg`
     const saved = await uploadFile(path, Buffer.from(data, 'base64'))
     return res.status(200).json({ path, shown: saved?.path_display || path })
   } catch (err) {

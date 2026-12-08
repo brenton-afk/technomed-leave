@@ -272,9 +272,9 @@ describe('a leave application being lodged (Task 13)', () => {
 
   it('carries a working link straight to the approvals screen', async () => {
     await email.sendNotificationEmail(APP)
-    expect(posted[0].html).toContain('href="https://leave.technomed.com.au/?go=approvals"')
+    expect(posted[0].html).toContain('href="https://technomed-leave.vercel.app/?go=approvals"')
     expect(posted[0].html).toMatch(/Approve or decline/)
-    expect(posted[0].text).toContain('https://leave.technomed.com.au/?go=approvals')
+    expect(posted[0].text).toContain('https://technomed-leave.vercel.app/?go=approvals')
   })
 
   it('names the dates and the type in what she reads', async () => {
@@ -306,6 +306,28 @@ describe('a booking notice to a supplier or hospital', () => {
     expect(posted[0].html).toContain('Kind regards,')
     expect(posted[0].html).toContain('Clinical Support Specialist')
     expect(posted[0].text).toContain('0409 437 131 · ben@technomed.com.au')
-    expect(posted[0].html).toContain('src="https://leave.technomed.com.au/email-logo.png"')
+    expect(posted[0].html).toContain('src="cid:technomed-logo"')
+    // The logo travels inside the message; a linked one arrived as a broken box.
+    expect(posted[0].attachments).toEqual([expect.objectContaining({ content_id: 'technomed-logo', filename: 'technomed-logo.png' })])
+    expect(posted[0].attachments[0].content.length).toBeGreaterThan(1000)
+  })
+})
+
+describe('a correction to a usage already sent (Aimee, 4 Nov 2026)', () => {
+  it('says CORRECTION in the subject and exactly what changed in the body', async () => {
+    posted.length = 0
+    await usage({ correction: { sentOn: '2026-11-04', lines: ['Added: 1 × SIGNUS DIPLOMAT Cross Link 60mm'] } })
+    const sent = posted.at(-1)
+    expect(sent.subject).toBe('CORRECTION – A case folder name')
+    expect(sent.text).toMatch(/^Hi .+,\n\nCorrection — this replaces the usage sent on 4 Nov 2026\. Added: 1 × SIGNUS DIPLOMAT Cross Link 60mm\. The corrected usage sheet is attached\./)
+    // The logo, inline, and the corrected sheet.
+    expect(sent.attachments).toHaveLength(2)
+  })
+})
+
+describe('links in emails (Erin, 4 Nov 2026)', () => {
+  it('point at the address the portal actually answers on', () => {
+    // leave.technomed.com.au does not resolve, so an Approve button there went nowhere.
+    expect(email.APPROVE_URL).toBe('https://technomed-leave.vercel.app/?go=approvals')
   })
 })

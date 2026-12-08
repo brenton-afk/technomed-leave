@@ -495,3 +495,55 @@ describe('a page that runs off the picture', () => {
     expect(view.readyToCapture).toBe(true)
   })
 })
+
+describe('off the edge, judged over several frames', () => {
+  const corners = [{ x: 0.1, y: 0.1 }, { x: 0.9, y: 0.1 }, { x: 0.9, y: 0.95 }, { x: 0.1, y: 0.95 }]
+  const det = extra => ({ corners, areaFraction: 0.7, fill: 0.8, contrast: 1, ...extra })
+
+  it('does not tell somebody to move back over one clipped frame among good ones', () => {
+    const tracker = new DocumentTracker()
+    let view
+    const flags = [false, false, true, false, false, false, true, false]
+    flags.forEach((offEdge, i) => { view = tracker.update(det({ offEdge }), i * 60) })
+    expect(view.reason).not.toBe('offEdge')
+  })
+
+  it('says the background is the problem when only the surface is found', () => {
+    const tracker = new DocumentTracker()
+    let view
+    for (let t = 0; t < 600; t += 60) view = tracker.update(det({ surfaceOnly: true }), t)
+    expect(view.reason).toBe('surfaceOnly')
+    expect(view.hint).toMatch(/darker surface/i)
+    expect(view.readyToCapture).toBe(false)
+  })
+})
+
+// ─── A shiny bench (Aimee, RHH, 4 Nov 2026) ──────────────────────────────────
+// On stainless steel the detector's best answer can be a quad with one side
+// across bare metal. It is drawn, but the shutter must not take it by itself.
+describe('an outline the detector is not sure of', () => {
+  const still = (n, extra) => Array.from({ length: n }, () => detection(quad(), extra))
+
+  it('is drawn, but never captured automatically', () => {
+    const tracker = new DocumentTracker()
+    const view = feed(tracker, still(30, { confident: false }))
+    expect(view.corners).not.toBeNull()
+    expect(view.readyToCapture).toBe(false)
+    expect(view.reason).toBe('unsure')
+    expect(view.hint).toMatch(/tap to take it/)
+  })
+
+  it('needs the last three detections sure, not just the latest', () => {
+    const tracker = new DocumentTracker()
+    feed(tracker, still(20, { confident: false }))
+    const view = feed(tracker, still(2, { confident: true }), 3000)
+    expect(view.readyToCapture).toBe(false)
+    const after = feed(tracker, still(12, { confident: true }), 3200)
+    expect(after.readyToCapture).toBe(true)
+  })
+
+  it('a detector that does not say is trusted, as before', () => {
+    const view = feed(new DocumentTracker(), still(30))
+    expect(view.readyToCapture).toBe(true)
+  })
+})

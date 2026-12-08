@@ -1,21 +1,26 @@
+import { inSituFor } from './priorImplants.js'
 // ─── Derivation: calendar events → WeekPlan ───────────────────────────────────
 // Pure. No fetching, no React, no dates from the ambient clock except the
 // `generatedAt` that is passed in. This is what makes the same plan reusable by
 // the UI, the text copy and the .docx export without any of them diverging.
 
 import { classifyItem } from './itemKind.js'
+import { readAwayTitle } from './away.js'
 import { readTask, settleCopies } from './tasks.js'
 import './types.js'
 import {
-  normaliseEvent, parseCaseTitle, detectHospital, stripIdentifiers, HOSPITALS, readBooking, isCancelled
+  normaliseEvent, parseCaseTitle, detectHospital, stripIdentifiers, HOSPITALS, readBooking, isCancelled, isNotACase
 } from './parse.js'
 import { colourNameFor, colourHexFor, surgeonForColourName } from './colours.js'
 import {
-  formatWeekRange, formatDayHeading, weekdayName, formatTimeRange,
-  zonedCivil, parseDateStr, TZ
+  formatWeekRange, formatDayHeading, weekdayName, formatTimeRange, formatClock,
+  zonedCivil, parseDateStr, TZ, addCivilDays, toDateStr
 } from './week.js'
+import { tmLoanDispatches, alreadyTasked, dispatchTask } from './dispatch.js'
 import { bySession } from './listPlace.js'
+import { inventoryFor, suggestSupplyOnDay } from './inventory.js'
 import { STAFF } from '../staffConfig.js'
+import { whoIsOnCall } from './onCall.js'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December']
@@ -42,7 +47,10 @@ const KIT_ON_THE_MOVE = new RegExp(
   + `|\\b${KIT_NOUN}\\b\\s*(?:to|from|at|over\\s+to)\\s+${SITE}\\b`, 'i')
 
 const PRIORITY_FLAG_RULES = [
-  { kind: 'recurringStaffing', boxed: true, test: /late start|early finish|reduced hours|boy'?s week/i },
+  // Who is not there when the day starts goes at the top, where the morning
+  // reads it (Brent, 8 Nov 2026: Ben's 9am appointment, "not available for an
+  // early start", sat at the foot of the day).
+  { kind: 'recurringStaffing', boxed: true, test: /late start|early start|early finish|reduced hours|boy'?s week|\bappointment\b|not available|unavailable/i },
   // "team leader" used to be in here, so a calendar entry naming one produced
   // a claim that competed with the portal's. That is how Mat could be shown as
   // Spine Team Leader during a week he was on TOIL: a stale entry nobody had
@@ -90,6 +98,7 @@ const ROLLUP_HINT = /wfh|office|tm office|list order|day off|annual leave|person
 // screen can have.
 function looksLikeMisfiledCase(event, title) {
   if (event.allDay) return false
+  if (isNotACase(title, event.description)) return false
   if (ROLLUP_HINT.test(title)) return false
   const hasSeparator = /\s+[-–—]\s+/.test(title)
   const wearsSurgeonColour = Boolean(surgeonForColourName(colourNameFor(event.colorId)))
@@ -108,6 +117,9 @@ function isAlertFlag(kind) {
 }
 
 /** Groups events by the Hobart calendar day they start on. */
+/** How far past the week a TM loan kit's case can be and still be sent within it. */
+const DISPATCH_AHEAD_DAYS = 4
+
 function bucketByDay(events, days, tz) {
   const buckets = new Map(days.map(d => [d, []]))
   for (const event of events) {
@@ -139,6 +151,44 @@ function daysCovered(event, days, tz) {
   return [key]
 }
 
+/**
+ * The first name on call that day, from the calendar's on-call entries. A
+ * weekend ends at 7:30 on the Monday, so an entry whose last day is a Monday
+ * (the portal's own run Fri to Tue exclusive) is not shown on that Monday.
+ * The team's older entries end on the Sunday (Fri to Mon exclusive) and show
+ * Friday to Sunday as written (Brent, 5 Dec 2026: Sunday was missing).
+ */
+export function onCallOn(dayEvents, dayDate) {
+  let main = null
+  const covers = []
+  for (const event of dayEvents) {
+    const person = whoIsOnCall(event.title)
+    if (!person) continue
+    // A timed entry is someone covering part of the day (Brent, 9 Dec 2026:
+    // "a note on the portal showing that I am covering for Mat on Saturday
+    // from 10-4"): "Mat · Brent 10–4".
+    if (!event.allDay && event.start && event.end) {
+      const label = `${person.firstName} ${shortHours(event.start, event.end)}`
+      if (!covers.includes(label)) covers.push(label)
+      continue
+    }
+    if (event.allDay && event.startDate && event.endDate) {
+      const last = new Date(Date.parse(`${event.endDate}T00:00:00Z`) - 86400000).toISOString().slice(0, 10)
+      const isMonday = new Date(`${last}T00:00:00Z`).getUTCDay() === 1
+      if (dayDate === last && last !== event.startDate && isMonday) continue
+    }
+    if (!main) main = person.firstName
+  }
+  const parts = [main, ...covers].filter(Boolean)
+  return parts.length ? parts.join(' · ') : null
+}
+
+/** "10–4", "9:30–2:30" — Hobart time, no am/pm, for a chip. */
+function shortHours(startIso, endIso) {
+  const one = iso => formatClock(iso).replace(/:00(?=[ap]m)/, '').replace(/[ap]m$/, '')
+  return `${one(startIso)}–${one(endIso)}`
+}
+
 /** What the team calls each site. */
 const SHORT_NAME = {
   [HOSPITALS.CALVARY]: 'Calvary',
@@ -167,6 +217,34 @@ const siteRank = h => {
  * the entry, so "Mat — TOIL", "Matthew Usher Annual Leave" and "Matt A/L" all
  * reach the same person, and an entry naming nobody reaches none.
  */
+/** The staff a leave entry is about, by any name the team writes them under. */
+function peopleNamedIn(text) {
+  return STAFF.filter(person => {
+    const names = [person.firstName, ...(person.aka || []), person.name.split(' ').pop()]
+    return names.some(n => n && new RegExp(`\\b${n}\\b`, 'i').test(String(text || '')))
+  })
+}
+
+// "Toni - Personal leave for today is doubled up." — Brent, 2 Nov 2026.
+//
+// The same leave can sit on both calendars the portal reads: typed by hand on
+// Staff Leave ("Toni - PERSONAL LEAVE") and written by the portal on approval
+// ("Toni Hoppitt — Personal Leave"), which falls back to the bookings calendar
+// when it cannot write to Staff Leave. Different titles, different ids, so
+// nothing caught it. One person away is said once a day: a later leave entry
+// is dropped when everybody it names is already away that day. An entry naming
+// nobody on the roster is always kept — it cannot be shown to be a repeat.
+function oncePerPerson(items) {
+  const away = new Set()
+  return items.filter(item => {
+    if (item.kind !== 'leave') return true
+    const people = peopleNamedIn(item.text || item.title).map(p => p.email)
+    if (people.length && people.every(e => away.has(e))) return false
+    people.forEach(e => away.add(e))
+    return true
+  })
+}
+
 function whoIsAway(dayPlans) {
   const found = new Map()
   for (const day of dayPlans) {
@@ -174,17 +252,24 @@ function whoIsAway(dayPlans) {
     for (const item of items) {
       if (item.kind !== 'leave') continue
       const text = String(item.text || item.title || '')
-      for (const person of STAFF) {
-        const names = [person.firstName, ...(person.aka || []), person.name.split(' ').pop()]
-        if (!names.some(n => n && new RegExp(`\\b${n}\\b`, 'i').test(text))) continue
-        const already = found.get(person.email) || { ...person, days: [] }
+      // An Away entry (training day, RDO) is "not here" too, but it is not
+      // leave — the chip says so (Brent, 24 Nov 2026).
+      const away = readAwayTitle(item.title || item.text)
+      for (const person of peopleNamedIn(text)) {
+        const already = found.get(person.email) || { ...person, days: [], why: {}, reason: {} }
         if (!already.days.includes(day.date)) already.days.push(day.date)
+        // The reason too ("Conference"), so the who's-where strip can say it
+        // even for an entry the portal has no record of (Brent, 25 Nov 2026).
+        if (away?.reason && away.reason !== away.word && !already.reason[day.date]) already.reason[day.date] = away.reason
+        if (away && !already.why[day.date]) already.why[day.date] = away.word
+        else if (!away) already.why[day.date] = 'Leave'
         found.set(person.email, already)
       }
     }
   }
   return [...found.values()].map(p => ({
-    email: p.email, firstName: p.firstName, name: p.name, days: p.days
+    email: p.email, firstName: p.firstName, name: p.name, days: p.days, why: p.why,
+    ...(Object.keys(p.reason).length ? { reason: p.reason } : {})
   }))
 }
 
@@ -293,9 +378,52 @@ function groupByHospital(cases) {
     // By the clock first, which is the order the calendar was laid out in, and
     // then by the running order the hospital gave us where anybody has recorded
     // one. A recorded place beats an assumed one.
-    cases: bySession(
-      map.get(hospital).slice().sort((a, b) => String(a.start).localeCompare(String(b.start))))
+    cases: withDaySupplies(bySurgeon(bySession(
+      map.get(hospital).slice().sort((a, b) => String(a.start).localeCompare(String(b.start))))), hospital)
   }))
+}
+
+/**
+ * Each surgeon's cases together, in the order their lists start.
+ *
+ * "The JPW cases are split in the portal with the Imogen Ibbett case probably
+ * due to timing … the JPW and Ibbett lists are two separate lists running
+ * concurrently" — Brent, 4 Nov 2026. Sorting a hospital by the clock
+ * interleaves two theatres' lists; grouping by surgeon keeps each list whole.
+ * Within a surgeon the order is unchanged — the clock, then any running order
+ * the hospital gave — and the surgeon whose first case is earliest comes first.
+ */
+export function bySurgeon(cases) {
+  const order = []
+  const groups = new Map()
+  for (const c of cases) {
+    const key = String(c.surgeon || '').trim().toLowerCase() || `\u0000${order.length}`
+    if (!groups.has(key)) { groups.set(key, []); order.push(key) }
+    groups.get(key).push(c)
+  }
+  return order.flatMap(key => groups.get(key))
+}
+
+/**
+ * Each unstated supply suggested with the day in view: the first cases at a
+ * hospital take its consigned sets, and the next one is told where its kit
+ * comes from instead (suggestSupplyOnDay). A case that has said loan does not
+ * use up a shelf set; one that has said consignment does.
+ */
+function withDaySupplies(cases, hospital) {
+  const taken = new Map()
+  return cases.map(c => {
+    if (c.cancelled || !c.supplies?.length) return c
+    const supplies = c.supplies.map(entry => {
+      const item = inventoryFor(entry.system)
+      if (!item || entry.navigation) return entry
+      if (entry.supply && entry.supply !== 'Consignment') return entry
+      const nth = (taken.get(item) || 0) + 1
+      taken.set(item, nth)
+      return entry.supply ? entry : { ...entry, suggested: suggestSupplyOnDay(entry.system, c.hospital || hospital, nth) }
+    })
+    return { ...c, supplies }
+  })
 }
 
 // ─── Derived prose (§6.1, §6.3) ─────────────────────────────
@@ -493,6 +621,7 @@ export function buildWeekPlan(rawEvents, window, opts = {}) {
         cancelled: isCancelled(event.rawTitle, event.description) || undefined,
         // Carried through to the card. It was being read and then left behind.
         selfFunding: read.selfFunding,
+        selfFundingQuote: read.selfFundingQuote,
         patient: read.patient,
         // Booked, not yet named. The kit still has to be there.
         awaitingName: read.awaitingName,
@@ -519,12 +648,18 @@ export function buildWeekPlan(rawEvents, window, opts = {}) {
         // dropped — see leftoverOf in parse.js.
         unread: read.unread || undefined,
         navigation: read.navigation,
+        // Booked but not used on the day, and no implants used (Brent, 30 Nov /
+        // 1 Dec 2026). Read off the notes; the card says so.
+        navigationNotUsed: read.navigationNotUsed || undefined,
+        noImplantsUsed: read.noImplantsUsed || undefined,
         // Told about, not attending. Drawn quietly and labelled, rather than
         // looking like every other case on the day.
         notRequired: read.notRequired,
         // Where we are on the hospital's running order, once somebody has rung
         // and been told. The fact that decides who is on site at half seven.
         listPlace: read.listPlace,
+        etbs: read.etbs,
+        brainlab: read.brainlab,
         hospital: detectHospital(event.location, event.description, { caseEvent: true }),
         start: event.start,
         end: event.end,
@@ -537,11 +672,45 @@ export function buildWeekPlan(rawEvents, window, opts = {}) {
         // a case moved, who called it in, what still has to be ordered. The plan
         // used to show a tidy case while the calendar held the reason it moved.
         notes: (read.notes || []).map(text => ({ text, kind: 'booking' })),
+        // An extension, a connection to an existing construct, a revision: the
+        // team leader finds what is in situ. Not when the booking already says
+        // what is in there — written, set by hand, or a removal's own kit
+        // (inSituFor in priorImplants.js). The note is the card's flag
+        // ("Diplomat in situ", Brent 18 Nov 2026).
+        ...(() => {
+          const s = inSituFor({ title: event.rawTitle, operation: read.operation, notes: read.notes, kit: read.kit })
+          return { inSitu: s.inSitu || undefined, inSituNote: s.note || undefined }
+        })(),
         dayDate,
         _event: event
       })
     }
   }
+  // ── TM loan kits to send out (Brent, 5 Nov 2026) ──
+  // A kit for Monday or Tuesday has to leave the Friday before, so the week
+  // also looks at the four days after it: bookings there are read only to
+  // work out what has to be sent on a day of this week.
+  const lastDay = days[days.length - 1]
+  const ahead = Array.from({ length: DISPATCH_AHEAD_DAYS },
+    (_, i) => toDateStr(addCivilDays(parseDateStr(lastDay), i + 1)))
+  const aheadBuckets = bucketByDay(events, ahead, tz)
+  const aheadCases = []
+  for (const dayDate of ahead) {
+    for (const event of aheadBuckets.get(dayDate) || []) {
+      if (event.allDay) continue
+      const read = readBooking(event.rawTitle, event.description, {
+        colourSurgeon: surgeonForColourName(colourNameFor(event.colorId)), knownPatient: event.knownPatient
+      })
+      if (!read) continue
+      aheadCases.push({
+        id: event.id, date: dayDate, start: event.start, surgeon: read.surgeon, supplies: read.supplies,
+        cancelled: isCancelled(event.rawTitle, event.description) || undefined,
+        hospital: detectHospital(event.location, event.description, { caseEvent: true })
+      })
+    }
+  }
+  const dispatches = tmLoanDispatches([...allCases.map(c => ({ ...c, date: c.dayDate })), ...aheadCases])
+
   const surgeonsWithCases = [...new Set(allCases.map(c => c.surgeon))]
 
   // Second pass: note where a surgeon was inferred from a colour rather than named.
@@ -627,7 +796,11 @@ export function buildWeekPlan(rawEvents, window, opts = {}) {
         flags.push({ text: timeRange && !event.allDay ? `${title} · ${timeRange}` : title, kind: rule.kind, boxed: rule.boxed })
       }
 
-      const priority = classifyFlag(title, PRIORITY_FLAG_RULES)
+      // Leave and away are "not here", never an alert — "Mat — Away ·
+      // Conference" was a travel banner over the cases for the word Conference,
+      // as well as Mat on the who's-where strip (Brent, 25 Nov 2026).
+      const isAway = kind === 'leave'
+      const priority = isAway ? null : classifyFlag(title, PRIORITY_FLAG_RULES)
       if (priority) { asFlag(priority); continue }
 
       if (!event.allDay && NON_SURGEON_BLOCK.test(title)) {
@@ -635,7 +808,7 @@ export function buildWeekPlan(rawEvents, window, opts = {}) {
         continue
       }
 
-      const late = classifyFlag(title, LATE_FLAG_RULES)
+      const late = isAway ? null : classifyFlag(title, LATE_FLAG_RULES)
       if (late) { asFlag(late); continue }
       if (looksLikeMisfiledCase(event, title)) {
         needsAttention.push({
@@ -658,6 +831,21 @@ export function buildWeekPlan(rawEvents, window, opts = {}) {
       })
     }
 
+    // What is in situ (Brent, 9 Nov 2026): one flag per case, for the team
+    // leader, until the Dropbox usage files are redacted and it can be looked
+    // up automatically.
+    for (const c of cases) {
+      if (!c.inSitu || c.cancelled || c.notRequired) continue
+      const who = [c.patient, c.surgeon].filter(Boolean).join(' · ')
+      flags.push({
+        kind: 'inSitu', boxed: true,
+        text: `Check what is in situ — ${who} (${c.inSitu}): team leader to find the previous usage in Dropbox.`,
+        // The answer is looked up for this case (api/_inSitu.js, Brent 17 Nov
+        // 2026) and drawn in place of the text once it comes.
+        inSituCase: { id: c.id, patient: c.patient, surgeon: c.surgeon, date: dayDate, inSitu: c.inSitu, who }
+      })
+    }
+
     // Boxed recurring-staffing flags first, then the rest — flags render above
     // the hospital subheading (§6.4.4).
     flags.sort((a, b) => Number(b.boxed) - Number(a.boxed))
@@ -672,8 +860,11 @@ export function buildWeekPlan(rawEvents, window, opts = {}) {
       // the part of the week that actually goes wrong.
       tasks,
       nonSurgeonItems,
-      otherRollup,
-      needsAttention
+      otherRollup: oncePerPerson(otherRollup),
+      needsAttention,
+      // Who is on call, shown on the day itself (Brent, 5 Dec 2026: "you
+      // shouldn't need to tap the day or the team tab to see who is on call").
+      onCall: onCallOn(dayEvents, dayDate)
     }
   }))
 
@@ -686,6 +877,14 @@ export function buildWeekPlan(rawEvents, window, opts = {}) {
   const startCivil = parseDateStr(window.startDate)
   const endCivil = parseDateStr(window.endDate)
   const fridayCivil = parseDateStr(days[4])
+
+  // Each dispatch on its day, unless a real task already covers it.
+  const realTasks = dayPlans.flatMap(d => d.tasks || [])
+  for (const dispatch of dispatches) {
+    const day = dayPlans.find(d => d.date === dispatch.date)
+    if (!day || alreadyTasked(dispatch, realTasks)) continue
+    day.tasks = [...(day.tasks || []), dispatchTask(dispatch)]
+  }
 
   return {
     weekStart: window.startDate,

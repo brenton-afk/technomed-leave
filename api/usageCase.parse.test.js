@@ -70,3 +70,52 @@ describe('parseFolderName', () => {
     }
   })
 })
+
+import { procedureLabel } from './_usageCase.js'
+
+describe('the procedure in a folder name is a label, not a description', () => {
+  it('keeps only the keywords Brent uses', () => {
+    expect(procedureLabel('C5/6 Anterior Cervical Discectomy and Fusion')).toBe('ACDF')
+    expect(procedureLabel('L4/5 PLIF')).toBe('PLIF')
+    expect(procedureLabel('L5/S1 anterior lumbar interbody fusion')).toBe('ALIF')
+    expect(procedureLabel('Right L4/5 transforaminal lumbar interbody fusion')).toBe('TLIF')
+    expect(procedureLabel('T8/9 discectomy + single level posterior fixation')).toBe('Fixation')
+    expect(procedureLabel('T12-L2 PSF')).toBe('Fixation')
+    expect(procedureLabel('L4/5 PLIF and pedicle screw fixation')).toBe('PLIF+Fixation')
+  })
+  it('adds Boost UF when Boost was used', () => {
+    expect(procedureLabel('C5/6 ACDF', [{ productName: '2.5g BOOST Ultrafibres', referenceCode: 'ABT-AB-DT401' }])).toBe('ACDF+Boost UF')
+  })
+  it('falls back to something short, never the whole description', () => {
+    expect(procedureLabel('L3/4 XLIF lateral approach')).toBe('XLIF')
+    expect(procedureLabel('removal of hardware from previous surgery')).toBe('removal of')
+  })
+  it('makes a short folder name', () => {
+    const name = buildFolderName({ patientSurname: 'Hollis', date: '2026-11-05', surgeonSurname: 'Thani', procedure: 'C5/6 Anterior Cervical Discectomy and Fusion', hospital: 'CLV' })
+    expect(name).toBe('Hollis_05112026_Thani_ACDF_CLV')
+  })
+})
+
+import { normaliseCase } from './_usageCase.js'
+import { isExcludedProduct } from './_distributors.js'
+
+describe('products that are not TechnoMed are left off a scan', () => {
+  it('drops Floseal, TachoSil and Gelfoam however they are written', () => {
+    for (const name of ['FLOSEAL Hemostatic Matrix', 'Flo-Seal 10ml', 'TachoSil patch', 'Tacho sil', 'Gelfoam', 'Gel Foam sponge', 'gel-foam']) {
+      expect(isExcludedProduct(name)).toBe(true)
+    }
+    expect(isExcludedProduct('DIPLOMAT Tulip')).toBe(false)
+  })
+  it('does not list them on the scan at all', () => {
+    const c = normaliseCase({
+      patientSurname: 'Testcase', surgeonName: 'Dr A Thani', date: '05/11/2026', hospital: 'Calvary', procedure: 'ACDF',
+      items: [
+        { productName: 'Floseal', quantity: '1' },
+        { productName: 'TachoSil', quantity: '1' },
+        { productName: 'Gel Foam', quantity: '2' },
+        { productName: 'CYLOX cage', distributor: 'Signus', referenceCode: 'CY08041512', quantity: '1' }
+      ]
+    }, { repName: 'Test Rep', repEmail: 'rep@example.com', scanDate: '2026-11-05' })
+    expect(c.items.map(i => i.productName)).toEqual(['CYLOX cage'])
+  })
+})

@@ -146,9 +146,15 @@ export default function EmailLog({ user }) {
             </span>
           </div>
 
+          {/* Which email it was — supplier, surgeon, hospital, day; never the
+              patient. Older entries, sent before labels, have none. */}
+          {e.label && (
+            <div style={{ fontSize: 13.5, color: '#042746', marginTop: 4, lineHeight: 1.4 }}>{e.label}</div>
+          )}
           <div style={{ fontSize: 12.5, color: '#6b7a8d', marginTop: 4, lineHeight: 1.5 }}>
             <div>From {e.from || '—'}</div>
             <div>To {(e.to || []).join(', ') || '—'}</div>
+            {(e.cc || []).length > 0 && <div>Cc {e.cc.join(', ')}</div>}
           </div>
 
           {/* The technical cause, which is why an admin is on this screen. It
@@ -163,6 +169,14 @@ export default function EmailLog({ user }) {
             }}>{e.detail}</div>
           )}
 
+          {/* The copy in the sender's Gmail Sent (api/_sentCopy.js). */}
+          {e.sentCopy && (
+            <div data-sent-copy={e.sentCopy} style={{ fontSize: 11.5, marginTop: 5, color: e.sentCopy === 'filed' ? '#0f7566' : '#8a5a00' }}>
+              {e.sentCopy === 'filed' ? '✓ In the sender\u2019s Gmail Sent folder'
+                : e.sentCopy === 'not allowed yet' ? 'Not in their Gmail Sent — Google Admin permission (gmail.insert) not added yet'
+                  : `Not in their Gmail Sent (${e.sentCopy})`}
+            </div>
+          )}
           {e.messageId && (
             <div style={{ fontSize: 10.5, color: '#aab0bb', marginTop: 5 }}>
               Resend {e.messageId}

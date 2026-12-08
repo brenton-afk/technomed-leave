@@ -1,5 +1,8 @@
 // ─── Usage case normalisation ─────────────────────────────────────────────────
-import { surnameFromField } from '../src/clinicalPlan/parse.js'
+import { itemGaps } from '../src/usageItemCheck.js'
+import { surnameFromField, normaliseSurgeon } from '../src/clinicalPlan/parse.js'
+import { findSystems } from '../src/clinicalPlan/systems.js'
+import { procedureLabel, PROCEDURE_KEYWORDS } from '../src/usageProcedure.js'
 // Turns whatever the vision extraction returned into a normalised case record:
 // distributors resolved by our own rules, peripherals dropped, uncertain rows
 // flagged, and the Dropbox folder name derived. Deliberately does not trust the
@@ -56,13 +59,52 @@ function safeSegment(value) {
     .replace(/ /g, '-')
 }
 
+// The procedure label lives in src/usageProcedure.js, shared with the review
+// screen's folder preview (Brent, 8 Dec 2026: the preview showed the whole
+// operation while the server filed ACDF+Fixation).
+export { procedureLabel }
+
+const BOOST_ITEM = /\bboost\b|ultrafib|ABT-AB/i
+
+/**
+ * The case's name as one distributor should see it (Toni, 9 Nov 2026: the
+ * Shoreline usage went to Device titled "…_Boost-UF_RHH" — Boost was on the
+ * form but not in Device's sheet). The folder name stays the case's identity
+ * in Dropbox; the email subject and attachment names say what is in *this*
+ * distributor's sheet: the operation, Boost UF only if their items are Boost,
+ * and the systems their items name — "Boyd_09112026_Fowler_ACDF+Shoreline_RHH".
+ */
+export function nameForDistributor(folderName, procedure, items = []) {
+  const name = str(folderName)
+  const parts = name.split('_')
+  const at = parts.findIndex(p => /^\d{8}$/.test(p))
+  if (at < 1 || parts.length < at + 3) return name
+  // A "_2" on the end (a second case that day) stays on the end.
+  const suffix = /^\d{1,2}$/.test(parts[parts.length - 1]) ? [parts.pop()] : []
+  if (parts.length < at + 4) return name
+  const surgeon = parts[at + 1]
+  const hospital = parts[parts.length - 1]
+
+  const used = items.map(i => `${i?.productName || ''} ${i?.referenceCode || ''}`).join(' ')
+  const boost = BOOST_ITEM.test(used)
+  const ops = PROCEDURE_KEYWORDS
+    .filter(([label, re]) => label !== 'Boost UF' && re.test(str(procedure)))
+    .map(([label]) => label)
+  const systems = findSystems(items.map(i => i?.productName || '').join(' | '))
+    .map(s => s.name)
+    .filter(s => !(boost && /boost/i.test(s)))
+  const label = [...new Set([...ops, ...(boost ? ['Boost UF'] : []), ...systems])].join('+')
+  if (!label) return name
+  return [...parts.slice(0, at + 2), safeSegment(label), hospital, ...suffix].join('_')
+}
+
 // {Patient Surname}_{DDMMYYYY}_{Surgeon Surname}_{Procedure}_{Hospital}
-export function buildFolderName({ patientSurname, date, surgeonSurname, procedure, hospital }) {
+export function buildFolderName({ patientSurname, date, surgeonSurname, procedure, hospital, items }) {
   return [
     safeSegment(patientSurname) || 'UnknownPatient',
     ddmmyyyy(date) || 'UnknownDate',
     safeSegment(surgeonSurname) || 'UnknownSurgeon',
-    safeSegment(procedure) || 'Procedure',
+    safeSegment(procedureLabel(procedure, items)) || 'Procedure',
     safeSegment(hospital) || 'Hospital'
   ].join('_')
 }
@@ -168,13 +210,65 @@ function normaliseDate(raw) {
 }
 
 // One extracted row → one normalised line item.
-function normaliseItem(raw, index) {
+// ─── Rebate codes (Brent, 26 Nov 2026) ──────────────────────────────────────
+// "The rebate code is being filled with the reference code … Rebate codes
+// generally have letters and numbers and are short. They aren't usually longer
+// numbers with hyphens." Calvary's form heads its left-hand column "rebate
+// code", so the reader copied the reference into both boxes. A rebate code is
+// kept only when it is short, letters and digits together, and is not the
+// item's own reference or lot. The price list fills a blank one where it knows
+// it (src/usagePriceCheck.js).
+const plain = v => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+export function cleanRebate(rebate, code = '', lot = '') {
+  const r = str(rebate)
+  if (!r) return ''
+  if (/[^A-Za-z0-9]/.test(r)) return ''
+  if (r.length > 10 || r.length < 3) return ''
+  if (!/[A-Za-z]/.test(r) || !/[0-9]/.test(r)) return ''
+  if (plain(r) === plain(code) || plain(r) === plain(lot)) return ''
+  return r
+}
+
+// ─── One graft, read twice (Brent, 26 Nov 2026) ──────────────────────────────
+// "It is doubling up on the CBM DTBV extraction": the sticker on the hospital
+// form and the DTBV allograft form gave the same graft as two lines — one with
+// the lot read as its reference. Two lines are the same item when one's
+// reference is the other's lot, or (grafts, where every lot is one graft) the
+// lots agree. The cleaner line is kept — fewer things to review, then more
+// filled in — and lends the other its size or lot where it has none.
+// Implants are not merged on a shared lot: different sizes share lots.
+const GRAFT = /\bcbm\b|\bdbm\b|allograft|donor\s*tissue|\bdtbv\b|\bboost\b|bone\s*matrix|fibres|fibers/i
+const isGraft = it => it.distributorKey === 'dtbv' || it.distributorKey === 'device_boost'
+  || GRAFT.test([it.productName, it.description].join(' '))
+const filled = it => ['productName', 'referenceCode', 'lotNumber', 'description', 'size', 'rebateCode'].filter(k => it[k]).length
+function sameItem(a, b) {
+  if (a.distributorKey && b.distributorKey && a.distributorKey !== b.distributorKey) return false
+  const long = v => plain(v).length >= 6
+  if (long(a.referenceCode) && plain(a.referenceCode) === plain(b.lotNumber)) return true
+  if (long(b.referenceCode) && plain(b.referenceCode) === plain(a.lotNumber)) return true
+  return isGraft(a) && isGraft(b) && long(a.lotNumber) && plain(a.lotNumber) === plain(b.lotNumber)
+}
+export function mergeDuplicateItems(items) {
+  const out = []
+  for (const it of items) {
+    const j = out.findIndex(o => sameItem(o, it))
+    if (j < 0) { out.push(it); continue }
+    const o = out[j]
+    const better = (it.reviewReasons.length < o.reviewReasons.length)
+      || (it.reviewReasons.length === o.reviewReasons.length && filled(it) > filled(o))
+    const [keep, other] = better ? [it, o] : [o, it]
+    out[j] = { ...keep, size: keep.size || other.size, lotNumber: keep.lotNumber || other.lotNumber }
+  }
+  return out
+}
+
+export function normaliseItem(raw, index) {
   const productName = str(raw.productName || raw.product || raw.systemName)
   const referenceCode = str(raw.referenceCode || raw.ref || raw.catalogueCode)
   const lotNumber = str(raw.lotNumber || raw.lot)
   const description = str(raw.description)
   const size = str(raw.size || raw.dimensions)
-  const rebateCode = str(raw.rebateCode)
+  const rebateCode = cleanRebate(raw.rebateCode, raw.referenceCode || raw.ref || raw.catalogueCode, raw.lotNumber || raw.lot)
   const modelDistributor = str(raw.distributor || raw.manufacturer)
   const notes = str(raw.notes)
 
@@ -182,6 +276,10 @@ function normaliseItem(raw, index) {
   const excluded = isExcludedProduct(productName, description, modelDistributor)
   const distributorKey = detectDistributor(searchText)
   const { quantity, uncertain: quantityUncertain } = parseQuantity(raw.quantity)
+  // Nothing written in the form's quantity space (Brent, 7 Dec 2026): stops
+  // the usage until the form is filled in and scanned again — see
+  // quantityGaps in src/usageItemCheck.js.
+  const quantityMissing = !excluded && (raw.quantityWritten === false || /^false$/i.test(str(raw.quantityWritten)) || !str(raw.quantity))
 
   // Anything the model was unsure of, anything we could not route, and anything
   // missing a product name goes to review. The rep confirms before it is sent.
@@ -190,7 +288,11 @@ function normaliseItem(raw, index) {
   if (str(raw.confidence).toLowerCase() === 'low') reasons.push('low confidence')
   if (!productName) reasons.push('no product name read')
   if (!distributorKey && !excluded) reasons.push('distributor not identified')
-  if (quantityUncertain) reasons.push('quantity unclear')
+  if (quantityMissing) reasons.push('no quantity written on the form')
+  else if (quantityUncertain) reasons.push('quantity unclear')
+  // A line a distributor cannot resupply from (Brent, 9 Nov 2026): no product
+  // code, or a rod or screw with no size. See src/usageItemCheck.js.
+  if (!excluded) reasons.push(...itemGaps({ productName, description, size, referenceCode }))
 
   return {
     id: `item-${index}`,
@@ -202,8 +304,12 @@ function normaliseItem(raw, index) {
     description,
     size,
     quantity,
+    quantityMissing,
     rebateCode,
     notes,
+    // Which of TechnoMed's stamps is on the sticker — red LOAN or blue CONSIGNMENT —
+    // for the loan check (src/usageLoanCheck.js).
+    stockMarking: str(raw.stockMarking || raw.stock || ''),
     handwritten: raw.handwritten === true,
     excluded,
     manualReview: !excluded && reasons.length > 0,
@@ -232,6 +338,30 @@ function plausibleScanDate(raw) {
   return date
 }
 
+// ─── Who the surgeon is, from what the portal knows (Brent, 9 Nov 2026) ──────
+// "The portal needs to know that [the patient] is not a surgeon and should be able
+// to tell that Thani is a surgeon because he's known to the portal." A case
+// was read with our surgeon as the patient and the patient as the surgeon,
+// and filed under a new surgeon folder named after the patient. The portal
+// already knows every surgeon we work with — SURGEON_KEYS and their other
+// spellings in parse.js ("Nova" is Thani, "Peters-Willke" is JPW), the same
+// list the bookings are read with — so a usage is checked against it too.
+//
+// The usage tree's folder for each surgeon, where it is not the portal's key.
+const SURGEON_FOLDER = { JPW: 'Peters-Willke' }
+
+/** The surgeon as the usage tree files them, or null when not one of ours. */
+export function knownSurgeon(name, { near = true } = {}) {
+  const key = normaliseSurgeon(String(name || ''), { near })
+  return key ? (SURGEON_FOLDER[key] || key) : null
+}
+export const isKnownSurgeon = name => Boolean(knownSurgeon(name, { near: false }))
+
+/** One of ours in the patient box, and a name we do not know in the surgeon box. */
+export function looksSwapped(patientSurname, surgeonSurname) {
+  return isKnownSurgeon(patientSurname) && Boolean(String(surgeonSurname || '').trim()) && !knownSurgeon(surgeonSurname)
+}
+
 /**
  * Builds the full case from the extraction payload plus the signed-in rep.
  *
@@ -249,18 +379,39 @@ export function normaliseCase(extracted, { repName, repEmail, scanDate }) {
   // The whole surname. surnameOf keeps the *last* word, which is right for a
   // surgeon written "Dr Andrew Thani" and wrong for a patient: "Van der Berg"
   // was filed in Dropbox as "Berg". See surnameFromField.
-  const patientSurname = surnameFromField(extracted.patientSurname) ||
+  let patientSurname = surnameFromField(extracted.patientSurname) ||
     str(extracted.patientSurname)
-  const surgeonSurname = surnameOf(extracted.surgeonName)
+  let surgeonName = str(extracted.surgeonName)
+  let surgeonSurname = surnameOf(surgeonName)
+  // The surgeon is whoever the portal knows them as: "Dr Nova Thani", "Thanni"
+  // and "Nova" are all Thani, and the case files under his folder.
+  const surgeonKnown = knownSurgeon(surgeonName) || knownSurgeon(surgeonSurname)
+  const patientIsSurgeon = !surgeonKnown && knownSurgeon(patientSurname, { near: false })
+  const namesSwapped = Boolean(patientIsSurgeon && surgeonSurname)
+  if (namesSwapped) {
+    // Put back the right way round, and said on the review screen.
+    patientSurname = surnameFromField(surgeonName) || surgeonSurname
+    surgeonSurname = patientIsSurgeon
+    surgeonName = patientIsSurgeon
+  } else if (surgeonKnown) {
+    surgeonSurname = surgeonKnown
+  }
+  // Not one of ours at all: the review asks, and saving waits for an answer,
+  // because filing it would make a new surgeon folder in Dropbox.
+  const surgeonUnknown = Boolean(surgeonSurname) && !knownSurgeon(surgeonSurname)
   const dateOnForm = normaliseDate(extracted.date)
   const scanned = plausibleScanDate(scanDate)
   const date = scanned || dateOnForm
   const hospital = normaliseHospital(extracted.hospital)
   const procedure = str(extracted.procedure || extracted.procedureDescription)
 
-  const items = (Array.isArray(extracted.items) ? extracted.items : [])
+  const readItems = (Array.isArray(extracted.items) ? extracted.items : [])
     .map(normaliseItem)
     .filter(it => it.productName || it.referenceCode || it.lotNumber)
+    // Not TechnoMed's (Floseal, TachoSil, Gelfoam, other haemostats): left off
+    // the scan entirely rather than listed as excluded for the rep to scroll past.
+    .filter(it => !isExcludedProduct(it.productName, it.description, it.referenceCode))
+  const items = mergeDuplicateItems(readItems)
 
   const caseDetails = {
     patientSurname,
@@ -269,8 +420,10 @@ export function normaliseCase(extracted, { repName, repEmail, scanDate }) {
     // onto the review screen and into the workbook emailed to distributors.
     // The app needs a surname — for the folder name, the email subject and the
     // review screen — and nothing else identifies a patient to us.
-    surgeonName: str(extracted.surgeonName),
+    surgeonName,
     surgeonSurname,
+    namesSwapped,
+    surgeonUnknown,
     date,
     // Where the date came from, and what the form said, so the review screen can
     // point out a disagreement rather than quietly overwriting one.
@@ -297,7 +450,7 @@ export function normaliseCase(extracted, { repName, repEmail, scanDate }) {
 
   return {
     ...caseDetails,
-    folderName: buildFolderName({ patientSurname, date, surgeonSurname, procedure, hospital }),
+    folderName: buildFolderName({ patientSurname, date, surgeonSurname, procedure, hospital, items }),
     monthFolder: monthFolder(date),
     items,
     missingFields: missing,
@@ -305,11 +458,53 @@ export function normaliseCase(extracted, { repName, repEmail, scanDate }) {
   }
 }
 
+/**
+ * Fills what the form left out from the case's booking (Brent, 2 Dec 2026: a
+ * usage filed as "…_UnknownSurgeon_Procedure_RHH" for a case the calendar has
+ * under Dubey). The surgeon is taken from the booking when the form gives none
+ * or one the portal does not know; a surgeon of ours on the form is kept. The
+ * procedure and hospital only when blank. `fromBooking` lists what was filled,
+ * for the review screen.
+ */
+export function fillFromBooking(caseRecord, booking) {
+  if (!caseRecord || !booking) return caseRecord
+  const filled = []
+  const next = { ...caseRecord }
+  const bookedSurgeon = knownSurgeon(booking.surgeon, { near: false })
+  const formSurgeon = str(caseRecord.surgeonSurname) && knownSurgeon(caseRecord.surgeonSurname)
+  if (bookedSurgeon && !formSurgeon) {
+    next.surgeonSurname = bookedSurgeon
+    next.surgeonName = bookedSurgeon
+    next.surgeonUnknown = false
+    filled.push('surgeon')
+  }
+  if (!str(caseRecord.procedure) && str(booking.procedure)) {
+    next.procedure = str(booking.procedure)
+    filled.push('procedure')
+  }
+  const bookedHospital = normaliseHospital(booking.hospital)
+  if (!normaliseHospital(caseRecord.hospital) && bookedHospital) {
+    next.hospital = bookedHospital
+    filled.push('hospital')
+  }
+  if (!filled.length) return caseRecord
+  const out = recomputeCase(next)
+  const missing = (caseRecord.missingFields || []).filter(f => !filled.includes(f))
+  return {
+    ...out,
+    fromBooking: filled,
+    missingFields: missing,
+    needsReview: missing.length > 0 || out.items.some(i => i.manualReview)
+  }
+}
+
 // Re-derives folder name and distributor labels after the rep edits the review
 // screen, so a corrected surname or product flows through to Dropbox and email.
 export function recomputeCase(caseRecord) {
   const patientSurname = str(caseRecord.patientSurname)
-  const surgeonSurname = str(caseRecord.surgeonSurname) || surnameOf(caseRecord.surgeonName)
+  const typedSurgeon = str(caseRecord.surgeonSurname) || surnameOf(caseRecord.surgeonName)
+  // Spelled as the portal knows them, so the case files under their folder.
+  const surgeonSurname = knownSurgeon(typedSurgeon) || typedSurgeon
   const date = normaliseDate(caseRecord.date)
   const hospital = normaliseHospital(caseRecord.hospital)
   const procedure = str(caseRecord.procedure)
@@ -340,7 +535,44 @@ export function recomputeCase(caseRecord) {
     hospital,
     procedure,
     items,
-    folderName: buildFolderName({ patientSurname, date, surgeonSurname, procedure, hospital }),
+    folderName: buildFolderName({ patientSurname, date, surgeonSurname, procedure, hospital, items }),
     monthFolder: monthFolder(date)
   }
+}
+
+// ─── The usage email's subject (Toni, 9 Dec 2026) ───────────────────────────
+// "26th November 2026 rather than 26112026, due to filter/searching by month
+// in email … some of the usage emails for DTBV have 'DTBV' or 'CBM/DBM' in the
+// email title, and some just have procedure ie ACDF. Consistency here also
+// would be helpful." The folder name stays as it is in Dropbox (the duplicate
+// checks read `{Surname}_{DDMMYYYY}_`); only the subject is written out:
+// "Sainsbury 26 November 2026 Peters-Willke ACDF DTBV CBM DBM CLV".
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+
+function spelledDate(d) {
+  const dd = Number(d.slice(0, 2)), mm = Number(d.slice(2, 4)), yy = Number(d.slice(4, 8))
+  const made = new Date(Date.UTC(yy, mm - 1, dd))
+  if (!(mm >= 1 && mm <= 12) || made.getUTCDate() !== dd || made.getUTCMonth() !== mm - 1) return d
+  return `${dd} ${MONTHS[mm - 1]} ${yy}`
+}
+
+/** What a DTBV email always says: DTBV, and the grafts on it (CBM, DBM). */
+export function dtbvWords(items = []) {
+  const used = items.map(i => `${i?.productName || ''} ${i?.referenceCode || ''}`).join(' ')
+  return ['DTBV',
+    ...(/\bcbm\b|cancellous\s*bone\s*matrix/i.test(used) ? ['CBM'] : []),
+    ...(/\bdbm\b|demineral/i.test(used) ? ['DBM'] : [])]
+}
+
+export function usageSubject(name, { distributor = '', items = [] } = {}) {
+  const parts = str(name).split('_').filter(Boolean)
+  const at = parts.findIndex(p => /^\d{8}$/.test(p))
+  if (at >= 0) parts[at] = spelledDate(parts[at])
+  const suffix = parts.length > 3 && /^\d{1,2}$/.test(parts[parts.length - 1]) ? `(${parts.pop()})` : ''
+  if (distributor === 'dtbv' && parts.length) {
+    const have = new Set(parts.flatMap(p => p.split(/[+\s-]/)).map(w => w.toUpperCase()))
+    const add = dtbvWords(items).filter(w => !have.has(w))
+    if (add.length) parts.splice(parts.length - 1, 0, ...add)
+  }
+  return [...parts, suffix].filter(Boolean).join(' ')
 }

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { colour, text, space, radius, border, card } from '../../design/tokens.js'
-import { formatStamp } from '../../clinicalPlan/week.js'
+import { formatStamp, formatClock } from '../../clinicalPlan/week.js'
 
 // ─── Pieces every Treasury screen shares ─────────────────────────────────────
 
@@ -147,5 +147,89 @@ export function SmallButton({ children, onClick, disabled, tone }) {
       border: tone === 'danger' ? `1px solid ${colour.dangerLine}` : border.hairline,
       background: colour.surface, color: tone === 'danger' ? colour.danger : colour.navy, opacity: disabled ? 0.5 : 1
     }}>{children}</button>
+  )
+}
+
+const buyInputStyle = { ...fieldBox, ...text('field') }
+
+/**
+ * One buy: date, A$ spent, sats received, price, entity, note. Used to confirm
+ * this week's buy before it is logged, to add a past one and to correct any
+ * logged one — so a buy is only ever recorded as it actually happened.
+ */
+export function BuyForm({ initial, entities, title, submitLabel, onSubmit, onCancel, onDelete, note }) {
+  const [b, setB] = useState(initial)
+  const [busy, setBusy] = useState(false)
+  const set = k => e => setB({ ...b, [k]: e.target.value })
+  async function go(fn) { setBusy(true); try { await fn() } finally { setBusy(false) } }
+  return (
+    <div style={{ ...card(), padding: space.md + 2, marginBottom: space.sm }}>
+      {title && <div style={{ ...text('heading'), color: colour.ink, marginBottom: space.sm }}>{title}</div>}
+      {note && <Note>{note}</Note>}
+      <Field label="Date"><input style={buyInputStyle} type="date" value={b.date || ''} onChange={set('date')} /></Field>
+      <Field label="A$ spent"><input style={buyInputStyle} inputMode="decimal" value={b.aud ?? ''} onChange={set('aud')} /></Field>
+      <Field label="Sats received" hint="From Amber's confirmation. Leave blank to work it out from the price.">
+        <input style={buyInputStyle} inputMode="numeric" value={b.sats ?? ''} onChange={set('sats')} />
+      </Field>
+      <Field label="Price (A$ per BTC)" hint="Leave blank to work it out from the sats.">
+        <input style={buyInputStyle} inputMode="decimal" value={b.priceAud ?? ''} onChange={set('priceAud')} />
+      </Field>
+      <Field label="Entity">
+        <select style={buyInputStyle} value={b.entity || ''} onChange={set('entity')}>
+          {entities.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}
+        </select>
+      </Field>
+      <Field label="Note"><input style={buyInputStyle} value={b.note || ''} onChange={set('note')} /></Field>
+      <div style={{ display: 'grid', gap: space.sm }}>
+        <button disabled={busy} onClick={() => go(() => onSubmit(b))} style={{
+          ...text('bodyStrong'), padding: `${space.md + 1}px ${space.lg}px`, borderRadius: radius.control,
+          border: 'none', background: colour.accent, color: 'white', cursor: 'pointer', opacity: busy ? 0.5 : 1
+        }}>{submitLabel}</button>
+        {onDelete && <SmallButton tone="danger" disabled={busy} onClick={() => go(onDelete)}>Remove this buy</SmallButton>}
+        <SmallButton disabled={busy} onClick={onCancel}>Cancel</SmallButton>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * The live price, the same on every Bitcoin page: AUD and USD, the change over
+ * 24 hours, and when it was read. From the server's 60-second Kraken cache,
+ * re-asked every minute while the screen is open. If Kraken is down it shows
+ * the last price it has, with the Stale badge.
+ */
+export function PriceBar({ user }) {
+  const [p, setP] = useState(null)
+  useEffect(() => {
+    let live = true
+    const load = () => {
+      if (document.visibilityState === 'hidden') return
+      treasuryCall(user, 'price').then(r => { if (live) setP(r.price) }).catch(() => {})
+    }
+    load()
+    const t = setInterval(load, 60 * 1000)
+    document.addEventListener('visibilitychange', load)
+    return () => { live = false; clearInterval(t); document.removeEventListener('visibilitychange', load) }
+  }, [user])
+  if (!p) return null
+  const chg = v => {
+    if (v == null || !Number.isFinite(v)) return null
+    const up = v >= 0
+    return <span style={{ color: up ? colour.success : colour.danger, fontWeight: 600 }}>{up ? '▲' : '▼'} {Math.abs(v).toFixed(2)}%</span>
+  }
+  const fmt = (n, cur) => new Intl.NumberFormat(cur === 'USD' ? 'en-US' : 'en-AU', { style: 'currency', currency: cur, maximumFractionDigits: 0 }).format(n)
+  return (
+    <div role="status" aria-label="Bitcoin price" style={{
+      ...card(), display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: `${space.xs}px ${space.md}px`,
+      padding: `${space.sm + 2}px ${space.md}px`, marginBottom: space.md
+    }}>
+      <span style={{ ...text('micro'), color: colour.inkFaint, textTransform: 'uppercase' }}>BTC</span>
+      <span style={{ ...text('heading'), color: colour.ink }}>{fmt(p.aud, 'AUD')}</span>
+      <span style={{ ...text('caption'), color: colour.inkMuted }}>{chg(p.change24?.aud)}</span>
+      <span style={{ ...text('caption'), color: colour.inkMuted }}>US{fmt(p.usd, 'USD')} {chg(p.change24?.usd)}</span>
+      <span style={{ ...text('caption'), color: colour.inkFaint, marginLeft: 'auto' }}>
+        24h · updated {formatClock(p.at)}{p.stale && <Stale problem="Kraken did not answer; this is the last price stored" />}
+      </span>
+    </div>
   )
 }

@@ -42,6 +42,13 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Unknown leave type' })
   }
 
+  // The comparisons below are string comparisons, which are only right for
+  // YYYY-MM-DD; anything else passed them and failed later, at Xero, on approval.
+  const isDay = d => /^\d{4}-\d{2}-\d{2}$/.test(String(d)) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`))
+  if (![startDate, endDate, returnDate].every(isDay)) {
+    return res.status(400).json({ error: 'Dates must be real days (YYYY-MM-DD)' })
+  }
+
   if (endDate < startDate) {
     return res.status(400).json({ error: 'Last day must not be before the first day' })
   }
@@ -54,7 +61,9 @@ export default async function handler(req, res) {
   let hours = null
   // Required for part-time staff; for TOIL, taken whenever it is sent, since
   // TOIL is held in hours and a part day is the usual case.
-  if (workPatternFor(email) || (leaveType === 'TOIL' && Array.isArray(req.body?.hours))) {
+  // And for anybody's part days (Brent, 11 Nov 2026): a full-time person may
+  // now give hours for any leave type, checked the same way.
+  if (workPatternFor(email) || Array.isArray(req.body?.hours)) {
     try {
       hours = cleanLeaveHours(req.body?.hours, { startDate, endDate })
     } catch (err) {

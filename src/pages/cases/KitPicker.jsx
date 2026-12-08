@@ -1,7 +1,10 @@
-import React from 'react'
+import React, { useMemo, useState } from 'react'
 import { colour, text, space, radius } from '../../design/tokens.js'
-import { SYSTEM_BUTTONS, variantOf } from '../../clinicalPlan/inventory.js'
+import { SYSTEM_BUTTONS, variantOf, inventoryFor } from '../../clinicalPlan/inventory.js'
 import { SUPPLY_OPTIONS, parseKitSupplies, formatKitSupplies } from '../../clinicalPlan/kitSupply.js'
+import { suggestSystems, SYSTEM_GROUPS } from '../../clinicalPlan/systemSuggestions.js'
+import { hospitalCode } from '../../clinicalPlan/labelledFields.js'
+import { noImplantSystem } from '../../clinicalPlan/brainlabBilling.js'
 
 // ─── The kit, chosen by tapping ──────────────────────────────────────────────
 // "I need to be able to tap the system with a button as opposed to writing it
@@ -15,12 +18,45 @@ import { SUPPLY_OPTIONS, parseKitSupplies, formatKitSupplies } from '../../clini
 // change to who gets told.
 
 const SYSTEMS = SYSTEM_BUTTONS
-const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase()
+// The same system however it is written: "TM REMOVALS" on a booking is the
+// TM Screw Removal button, so the button shows as on rather than offering a
+// second copy.
+//
+// The same goes for any system written in the booking's own words: "E4 Global
+// BMD PLIF cage" is the Global BMD PLIF button, not something unrecognised
+// (Toni, 4 Nov 2026). Mariner MIS and Mariner Open are the exception — one
+// item, two buttons — and are left to `toggle` below.
+const same = (a, b) => {
+  if (String(a).toLowerCase() === String(b).toLowerCase()) return true
+  const x = inventoryFor(a), y = inventoryFor(b)
+  if (!x || !y || x !== y) return false
+  return x.tmKit || (!variantOf(a) && !variantOf(b) && !BUTTON_VARIANT_BASES.has(x.system))
+}
+const BUTTON_VARIANT_BASES = new Set(SYSTEM_BUTTONS.map(variantOf).filter(Boolean))
 
-export default function KitPicker({ kit, onChange, systemsOnly = false }) {
+export default function KitPicker({ kit, onChange, systemsOnly = false, operation = '', surgeon = '', hospital = '' }) {
   const entries = parseKitSupplies(kit)
   const has = name => entries.some(e => same(e.system, name))
-  const others = entries.filter(e => !SYSTEMS.some(s => same(s, e.system)))
+
+  // "There's still too many and it's too busy" — Brent, 4 Nov 2026. The
+  // operation narrows the buttons to the systems that fit it (Brent's rules,
+  // systemSuggestions.js), plus whatever the booking already has; everything
+  // else is one tap away under "All systems". With no operation to go on, a
+  // booking that already has its system shows just that, and the full set
+  // only when nothing is chosen yet.
+  const [showAll, setShowAll] = useState(false)
+  const suggestion = useMemo(
+    () => suggestSystems({ operation, surgeon, hospital: hospitalCode(hospital) || hospital }),
+    [operation, surgeon, hospital])
+  // A chosen Mariner keeps its other half in view, so MIS ↔ Open is one tap.
+  const chosen = SYSTEMS.filter(name => has(name)
+    || (variantOf(name) && SYSTEMS.some(o => o !== name && variantOf(o) === variantOf(name) && has(o))))
+  const narrowed = suggestion.systems.length
+    ? [...new Set([...suggestion.systems, ...suggestion.extras, ...chosen])]
+    : chosen
+  const shown = showAll || !narrowed.length ? SYSTEMS : SYSTEMS.filter(s => narrowed.includes(s))
+  const hidden = SYSTEMS.length - shown.length
+  const others = entries.filter(e => !e.navigation && !SYSTEMS.some(s => same(s, e.system)))
 
   // Mariner MIS and Mariner Open are the one Mariner, said precisely. Tapping
   // either takes over a plain "Mariner" already on the booking — keeping where
@@ -44,22 +80,45 @@ export default function KitPicker({ kit, onChange, systemsOnly = false }) {
     ...text('caption'), fontWeight: on ? 700 : 400, color: on ? colour.accentDeep : colour.inkMuted
   })
 
+  // A biopsy, a shunt, a craniotomy or sinus surgery takes no implant system
+  // of ours, so the buttons fold away (Brent, 22 Nov 2026: a Varioguide biopsy
+  // at Calvary was offered Diplomat, Mariner and the rest).
+  if (!showAll && !chosen.length && !others.length && noImplantSystem(operation)) {
+    return (
+      <div data-no-implant style={{ ...text('caption'), color: colour.inkMuted, marginBottom: space.sm, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        No implant system for this operation.
+        <button type="button" onClick={() => setShowAll(true)}
+          style={{ ...chip(false), border: `1px dashed ${colour.line}`, color: colour.accentDeep, fontWeight: 700 }}>+ Add a system</button>
+      </div>
+    )
+  }
+
   return (
     <div style={{ marginBottom: space.sm }}>
-      <div style={{ ...text('caption'), color: colour.inkFaint, marginBottom: 4 }}>System — tap to add or take off</div>
+      <div style={{ ...text('caption'), color: colour.inkFaint, marginBottom: 4 }}>
+        {suggestion.systems.length && !showAll
+          ? `System — suggested for ${suggestion.groups.map(g => SYSTEM_GROUPS[g].label).join(' and ')}; tap to add or take off`
+          : 'System — tap to add or take off'}
+      </div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: space.sm }}>
-        {SYSTEMS.map(name => (
+        {shown.map(name => (
           <button key={name} type="button" aria-pressed={has(name)} onClick={() => toggle(name)} style={chip(has(name))}>
             {name}
           </button>
         ))}
+        {(hidden > 0 || showAll) && narrowed.length > 0 && (
+          <button type="button" aria-expanded={showAll} onClick={() => setShowAll(v => !v)}
+            style={{ ...chip(false), border: `1px dashed ${colour.line}`, color: colour.accentDeep, fontWeight: 700 }}>
+            {showAll ? 'Fewer systems' : chosen.length && !suggestion.systems.length ? 'Change or add a system' : `All systems (${hidden} more)`}
+          </button>
+        )}
       </div>
 
       {others.length > 0 && (
         <div style={{ ...text('caption'), color: colour.inkMuted, marginBottom: space.sm }}>
           Also written: {others.map(e => e.system).join(', ')}
           {others.some(e => same(e.system, 'Mariner')) ? ' — tap Mariner MIS or Mariner Open above to say which' : ''}{' '}
-          <button type="button" onClick={() => onChange(formatKitSupplies(entries.filter(e => SYSTEMS.some(s => same(s, e.system)))))}
+          <button type="button" onClick={() => onChange(formatKitSupplies(entries.filter(e => e.navigation || SYSTEMS.some(s => same(s, e.system)))))}
             style={{ ...text('caption'), color: colour.danger, background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}>
             take off
           </button>

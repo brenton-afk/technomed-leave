@@ -1,6 +1,13 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
+import LoanTrail from './LoanTrail.jsx'
+import KitAfterCase from './KitAfterCase.jsx'
 import KitPicker from './KitPicker.jsx'
+import OutriggerOptOut from './OutriggerOptOut.jsx'
+import InSituPicker from './InSituPicker.jsx'
+import SelfFundingQuote from './SelfFundingQuote.jsx'
+import { notesWithOutriggerOptOut, kitWithoutOutrigger } from '../../clinicalPlan/outrigger.js'
 import { Overlay } from '../../design/Shell.jsx'
+import { useIsDesktop } from '../../design/viewport.js'
 import { CaseThread } from '../Chat.jsx'
 import { colour, text, space, radius } from '../../design/tokens.js'
 import {
@@ -13,7 +20,7 @@ import {
 import { needsPriorImplants } from '../../clinicalPlan/priorImplants.js'
 import { fetchDayCases } from '../../clinicalPlan/provider.js'
 import { dayShortfall } from '../../clinicalPlan/inventory.js'
-import { systemsInKit, findNavigation} from '../../clinicalPlan/systems.js'
+import { systemsInKit, findNavigation, findSystems, LOAN_SETS, navigationNotUsed, notesWithNavigationNotUsed, notesWithNoImplants, noImplantsUsed } from '../../clinicalPlan/systems.js'
 import {
   SUPPLY_OPTIONS, parseKitSupplies, setSupply, systemsToSupply, drawsOnLocalStock
 } from '../../clinicalPlan/kitSupply.js'
@@ -21,6 +28,10 @@ import { ATTENDING_REPS, ALLOCATABLE_REPS } from '../../staffConfig.js'
 import { queueBookingSave, isNetworkFailure } from '../../offlineQueue.js'
 import { attendanceNotRequired } from '../../clinicalPlan/attendance.js'
 import { offerNotices } from '../../notices.js'
+import { isRhh, etbsFrom } from '../../clinicalPlan/etbs.js'
+import BrainlabBilling from './BrainlabBilling.jsx'
+import { brainlabLabel, kitWithVarioguide } from '../../clinicalPlan/brainlabBilling.js'
+import { useBackLayer } from '../../backButton.js'
 
 // ─── Amending a booking from the portal ──────────────────────────────────────
 // Tap a case, change it, and it lands on the calendar the whole team reads.
@@ -51,6 +62,8 @@ const FIELDS = [
   { key: 'kit', label: 'Kit', emptyHint: 'System, then supply in brackets — for example "Diplomat (Consignment)"' },
   { key: 'hospital', label: 'Hospital' }
 ]
+// Drawn as a compact pair of rows at the top instead of in the list.
+const TOP_FIELDS = new Set(['patient', 'surgeon', 'hospital'])
 
 /**
  * The Hobart date and clock time of an instant, for the form.
@@ -67,9 +80,37 @@ function civilParts(iso) {
   return { date: toDateStr(c), time: `${pad(c.hour)}:${pad(c.minute)}` }
 }
 
-function Field({ label, hint, value, onChange, autoFocus, type = 'text' }) {
+/**
+ * The date, drawn as an ordinary box reading "Wed 4 Nov", with the phone's own
+ * date picker laid invisibly over it — so a tap still opens the picker.
+ *
+ * Not a visible <input type="date">: iOS gives that a fixed minimum width that
+ * ignores the column it is in, and beside Hospital it spilled across into the
+ * other box ("the date and hospital white boxes are overlapping").
+ */
+function DateField({ label, value, onChange }) {
+  const shown = value ? `${weekdayName(value).slice(0, 3)} ${Number(value.slice(8, 10))} ${MONTHS[Number(value.slice(5, 7)) - 1]}` : 'Choose…'
   return (
-    <label style={{ display: 'block', marginBottom: space.md }}>
+    <label style={{ display: 'block', marginBottom: space.sm, minWidth: 0 }}>
+      <span style={{ ...text('micro'), textTransform: 'uppercase', color: colour.inkFaint, display: 'block', marginBottom: 4 }}>{label}</span>
+      <span style={{
+        position: 'relative', display: 'flex', alignItems: 'center', minHeight: 40, boxSizing: 'border-box',
+        padding: `6px ${space.sm}px`, border: `1px solid ${colour.line}`, borderRadius: radius.control,
+        background: colour.surface, ...text('body'), color: colour.ink, overflow: 'hidden'
+      }}>
+        {shown}
+        <input type="date" value={value} aria-label={label}
+          onChange={e => onChange(e.target.value)}
+          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0, fontSize: 16, border: 'none', cursor: 'pointer' }} />
+      </span>
+    </label>
+  )
+}
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+function Field({ label, hint, value, onChange, autoFocus, type = 'text', compact = false }) {
+  return (
+    <label style={{ display: 'block', marginBottom: compact ? space.sm : space.md, minWidth: 0 }}>
       <span style={{
         ...text('micro'), textTransform: 'uppercase', color: colour.inkFaint,
         display: 'block', marginBottom: 4
@@ -80,7 +121,8 @@ function Field({ label, hint, value, onChange, autoFocus, type = 'text' }) {
         autoFocus={autoFocus}
         onChange={e => onChange(e.target.value)}
         style={{ fontSize: 16,
-          width: '100%', padding: `${space.sm}px ${space.md}px`, boxSizing: 'border-box',
+          width: '100%', padding: compact ? `6px ${space.sm}px` : `${space.sm}px ${space.md}px`, boxSizing: 'border-box',
+          minHeight: compact ? 40 : undefined,
           border: `1px solid ${colour.line}`, borderRadius: radius.control,
           ...text('body'), color: colour.ink, background: colour.surface, outline: 'none'
         }} />
@@ -104,9 +146,115 @@ function Field({ label, hint, value, onChange, autoFocus, type = 'text' }) {
  */
 const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
+// ─── The kit in the title ─────────────────────────────────────────────────────
+// "Issue with portal not changing/updating the KIT/system in the TITLE /event
+// heading in the google calendar" — Toni, 3 Nov 2026, on the Diplomat to
+// Mariner cases. The title names the system the team's way ("Smith DIPLOMAT -
+// Thani") while the field says "Diplomat (Consignment)", so the whole-value
+// match below never found the old kit in the title and nothing changed. The
+// kit is compared by *system* instead: what left the kit is found in the title
+// and what arrived takes its place, in capitals, as the team writes it.
+
+const kitParts = kit => [
+  ...systemsInKit(kit),
+  ...LOAN_SETS.filter(set => set.test.test(String(kit || ''))).map(set => set.name)
+]
+
+export function kitTitle(title, beforeKit, afterKit) {
+  const was = kitParts(beforeKit)
+  const now = kitParts(afterKit)
+  const gone = was.filter(n => !now.includes(n))
+  const added = now.filter(n => !was.includes(n))
+  if (!gone.length && !added.length) return null
+
+  const inTitle = [
+    ...findSystems(title).map(f => ({ name: f.name, matched: f.matched })),
+    ...LOAN_SETS.map(set => ({ name: set.name, matched: (set.test.exec(title) || [])[0] })).filter(f => f.matched)
+  ]
+  const leaving = inTitle.filter(f => gone.includes(f.name))
+  // As the kit line words it ("Mariner MIS", not the family name "Mariner"),
+  // without its supply in brackets.
+  const wording = name => {
+    const entry = parseKitSupplies(afterKit).find(e => kitParts(e.system).includes(name))
+    return String(entry?.system || name).replace(/;.*$/, '').trim().toUpperCase()
+  }
+  if (!leaving.length) return kitTitleNothingLeaving(title, beforeKit, afterKit, inTitle, added, wording)
+  const arriving = added.filter(n => !inTitle.some(f => f.name === n)).map(wording)
+
+  const esc = v => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  let proposed = title
+  leaving.forEach((hit, i) => {
+    if (i === 0 && arriving.length) {
+      proposed = proposed.replace(hit.matched, arriving.join(' + '))
+      return
+    }
+    // Taken off with one separator beside it, so "DIPLOMAT + E4 BMD" becomes
+    // "E4 BMD" rather than "+ E4 BMD".
+    const m = esc(hit.matched)
+    for (const pattern of [new RegExp(`${m}\\s*[/+]\\s*`), new RegExp(`\\s*[/+]\\s*${m}`), new RegExp(m)]) {
+      if (pattern.test(proposed)) { proposed = proposed.replace(pattern, ' '); break }
+    }
+  })
+  proposed = proposed.replace(/\s{2,}/g, ' ').replace(/\s+-\s+/, ' - ').trim()
+  if (proposed === title.trim()) return null
+  return { field: 'kit', was: leaving.map(h => h.matched).join(', '), now: arriving.join(' + '), proposed }
+}
+
+// Nothing the title names left the kit (Toni, 7 Dec 2026: "the changes come
+// across to the description field, but the title of the event remains
+// incorrect"). Three cases, each in the team's own convention:
+//  - a system was added beside one the title already names: it is added after
+//    it ("DIPLOMAT" + Mariner MIS → "DIPLOMAT / MARINER MIS"); the Mariner
+//    Outrigger on standby is never written in;
+//  - the title carries the old kit line as typed ("WILL LIAISE C TECHNOMED"),
+//    the way a new booking writes it: that is replaced by the new kit's;
+//  - the title names no kit at all ("Testa - Gupta"): the kit goes in after the
+//    surname, as a new booking would have it.
+const titleWorthy = name => !/outrigger/i.test(name)
+const kitHead = kit => String(kit || '').replace(/\s*[([{].*$/s, '').trim()
+function kitTitleNothingLeaving(title, beforeKit, afterKit, inTitle, added, wording) {
+  const done = proposed => {
+    proposed = proposed.replace(/\s{2,}/g, ' ').trim()
+    return proposed === title.trim() ? null : { field: 'kit', was: '', now: proposed, proposed }
+  }
+  const adding = added.filter(titleWorthy).filter(n => !inTitle.some(f => f.name === n)).map(wording)
+  if (inTitle.length) {
+    if (!adding.length) return null
+    const last = findSystems(title).sort((a, b) => (b.index + b.matched.length) - (a.index + a.matched.length))[0]
+    if (!last) return null
+    const at = last.index + last.matched.length
+    return done(`${title.slice(0, at)} / ${adding.join(' / ')}${title.slice(at)}`)
+  }
+  const newHead = kitHead(afterKit).toUpperCase()
+  if (!newHead) return null
+  const oldHead = kitHead(beforeKit)
+  if (oldHead.length >= 3) {
+    const i = title.toLowerCase().indexOf(oldHead.toLowerCase())
+    if (i >= 0) return done(title.slice(0, i) + newHead + title.slice(i + oldHead.length))
+  }
+  // "Testa - Gupta" / "Testa Rossa - Gupta (Mat)": only a surname before the
+  // dash, nothing else, so there is no doubt where the kit goes.
+  const bare = /^([A-Z][A-Za-z'’-]*(?: [A-Z][a-z'’-]+)?)\s+-\s+(.+)$/.exec(title.trim())
+  if (bare && !systemsInKit(afterKit).length) return null
+  if (bare) return done(`${bare[1]} ${newHead} - ${bare[2]}`)
+  return null
+}
+
 export function staleTitle(summary, before, after) {
   const title = String(summary || '')
-  for (const key of ['surgeon', 'patient', 'kit']) {
+  const kitChange = String(before?.kit || '').trim() !== String(after?.kit || '').trim()
+    ? kitTitle(title, before?.kit, after?.kit) : null
+  // The surname and surgeon first, then the kit on whatever they leave.
+  const people = staleTitleOf(title, before, after, ['surgeon', 'patient'])
+  if (people && kitChange) {
+    const both = kitTitle(people.proposed, before?.kit, after?.kit)
+    return both ? { ...people, proposed: both.proposed } : people
+  }
+  return people || kitChange || staleTitleOf(title, before, after, ['kit'])
+}
+
+function staleTitleOf(title, before, after, keys) {
+  for (const key of keys) {
     const was = String(before?.[key] || '').trim()
     const now = String(after?.[key] || '').trim()
     if (!was || !now || was === now) continue
@@ -328,9 +476,55 @@ function KitSupply({ kit, system, onChange }) {
   )
 }
 
+// How a line in the booking's loan log reads. See api/_bookingNotices.js
+// recordLoanRequest.
+const LOAN_LOG_WORD = { request: 'Requested from', update: 'Change sent to', cancel: 'Called off with', hospital: 'Told' }
+function loanLogWhen(iso) {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  return d.toLocaleString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Australia/Hobart' })
+}
+
+// ─── Opening a booking without the wait (Brent, 11 Nov 2026: speed) ─────────
+// The booking is fetched the moment a finger touches its card (`prefetchBooking`,
+// from CaseWeek), and whatever this phone last read for it is drawn at once
+// while the fresh copy comes. The fresh copy replaces it unless the person has
+// already started typing; then it is left for Save to settle — the version
+// check refuses a save over a booking changed meanwhile, and says so.
+const recentBookings = new Map()
+const inFlight = new Map()
+// Off in the tests (every test reuses the same booking id with its own data)
+// unless one asks for it.
+const keepOn = () => import.meta.env?.MODE !== 'test' || globalThis.__keepBookings === true
+
+function fetchBooking(eventId, token) {
+  if (!keepOn()) {
+    return fetch(`/api/calendar/today?action=booking&id=${encodeURIComponent(eventId)}`,
+      { headers: { Authorization: `Bearer ${token || ''}` } }).then(res => res.json())
+  }
+  if (inFlight.has(eventId)) return inFlight.get(eventId)
+  const p = fetch(`/api/calendar/today?action=booking&id=${encodeURIComponent(eventId)}`,
+    { headers: { Authorization: `Bearer ${token || ''}` } })
+    .then(res => res.json())
+    .then(data => {
+      if (!data.error && data.fields) recentBookings.set(eventId, data)
+      return data
+    })
+    .finally(() => setTimeout(() => inFlight.delete(eventId), 3000))
+  inFlight.set(eventId, p)
+  return p
+}
+
+/** Starts reading a booking before its sheet opens. Best effort. */
+export function prefetchBooking(eventId, token) {
+  if (!eventId || !token) return
+  fetchBooking(eventId, token).catch(() => {})
+}
+
 export default function EditBooking({
   eventId, user, onClose, onSaved, onPreferences, hasPreferences
 }) {
+  useBackLayer(true, onClose) // the phone's back button closes it (src/backButton.js)
   // The booking's own thread. Opened from here because this is where somebody
   // already is when they think of the question.
   const [thread, setThread] = useState(false)
@@ -363,6 +557,10 @@ export default function EditBooking({
   // "No usage for this case" — stops the 6pm reminder. Saved straight away,
   // separately from the booking, because it is not a change to the case.
   const [noUsage, setNoUsage] = useState(false)
+  // After-hours call-ins tapped beside a rep's name (Brent, 16 Nov 2026):
+  // { Ben: true, … } for the people paid call-ins, read from their drafts.
+  const [callIns, setCallIns] = useState({})
+  const [callInBusy, setCallInBusy] = useState('')
   // What else is booked on the day this booking is headed for. Refetched when
   // the date changes, because moving a booking onto a day whose kit is already
   // committed is the same clash as booking a second one there.
@@ -393,6 +591,26 @@ export default function EditBooking({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asksAboutExisting, fields.patient, fields.surgeon, user?.token])
 
+  // Supplier emails offered again for this booking as it stands (Brent, 26 Nov 2026).
+  const [renotify, setRenotify] = useState('')
+  async function sendNoticesAgain() {
+    setRenotify('busy')
+    try {
+      const res = await fetch('/api/calendar/today?action=renotify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...auth },
+        body: JSON.stringify({ eventId })
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || 'The emails could not be got ready')
+      const any = (data.notices || []).length || (data.noticesSent || []).length
+      offerNotices(data)
+      setRenotify(any ? '' : (data.noticeError || 'No supplier is set to be told about this booking.'))
+    } catch (err) {
+      setRenotify(err.message)
+    }
+  }
+
   /** Calls the case off, or puts it back on. */
   async function setCancelled(off) {
     setStatus('saving'); setError('')
@@ -407,7 +625,7 @@ export default function EditBooking({
       offerNotices(data)
       setConfirmCancel(false)
       setReason('')
-      onSaved?.()
+      recentBookings.delete(eventId); onSaved?.()
       onClose?.()
     } catch (err) {
       setError(err.message)
@@ -415,12 +633,44 @@ export default function EditBooking({
     }
   }
 
+  const typedRef = React.useRef(false)
+  const apply = data => {
+    setLoaded(data)
+    // A Calvary needle biopsy's kit is Varioguide 2.0 (Brent, 22 Nov 2026) —
+    // filled in on opening, written when the booking is saved.
+    setFields({ ...data.fields, kit: kitWithVarioguide({ hospital: data.fields?.hospital, procedure: data.fields?.procedure, kit: data.fields?.kit, notes: data.notes }) })
+    setNotes(data.notes || '')
+    const from = civilParts(data.start)
+    const to = civilParts(data.end)
+    setWhen({ date: from?.date || '', start: from?.time || '', end: to?.time || '' })
+    setColorId(data.colorId || null)
+    setColourChosen(false)
+    setReps(data.reps || [])
+    setPlanned(data.planned || [])
+    setNoUsage(Boolean(data.noUsage) || noImplantsUsed(data.notes || ''))
+  }
+
+  // Who is paid call-ins, and whether this case is one for each of them —
+  // only for a case that has happened or is happening.
+  const callInDay = when.date && when.date <= todayStr() ? when.date : ''
+  useEffect(() => {
+    if (!callInDay || !eventId) return undefined
+    let live = true
+    fetch(`/api/timesheet/agent?action=case-callin&id=${encodeURIComponent(eventId)}&day=${callInDay}`, { headers: auth })
+      .then(r => (r.ok ? r.json() : { people: [] }))
+      .then(d => { if (live) setCallIns(Object.fromEntries((d.people || []).map(p => [p.firstName, Boolean(p.on)]))) })
+      .catch(() => {})
+    return () => { live = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [eventId, callInDay])
+
   const load = useCallback(async () => {
-    setStatus('loading'); setError('')
+    setError('')
+    typedRef.current = false
+    const shown = keepOn() ? recentBookings.get(eventId) : null
+    if (shown) { apply(shown); setStatus('ready') } else setStatus('loading')
     try {
-      const res = await fetch(`/api/calendar/today?action=booking&id=${encodeURIComponent(eventId)}`,
-        { headers: auth })
-      const data = await res.json()
+      const data = await fetchBooking(eventId, user?.token)
       if (data.error) throw new Error(data.error)
       // A 200 carrying something that is not a booking — the app shell served
       // mid-deploy, an auth redirect followed quietly — used to get as far as
@@ -429,25 +679,15 @@ export default function EditBooking({
       // one thing this app is not allowed to do. Caught here instead, where
       // there is already a message and a Close button.
       if (!data.fields) throw new Error('That booking could not be read. Try again.')
-      setLoaded(data)
-      setFields({ ...data.fields })
-      setNotes(data.notes || '')
-      const from = civilParts(data.start)
-      const to = civilParts(data.end)
-      setWhen({ date: from?.date || '', start: from?.time || '', end: to?.time || '' })
-      setColorId(data.colorId || null)
-      setColourChosen(false)
-      setReps(data.reps || [])
-      setPlanned(data.planned || [])
-      setNoUsage(Boolean(data.noUsage))
+      if (!shown || !typedRef.current) apply(data)
       setStatus('ready')
     } catch (err) {
+      if (shown) return // what was drawn stays; Save re-checks the version
       setError(err.message)
       setStatus('error')
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [eventId, user?.token])
-
   useEffect(() => { load() }, [load])
 
   useEffect(() => {
@@ -508,9 +748,14 @@ export default function EditBooking({
   const repsChanged = Boolean(loaded && reps.join('/') !== (loaded.reps || []).join('/'))
   const plannedChanged = Boolean(loaded && planned.join('/') !== (loaded.planned || []).join('/'))
 
+  // ETBS on an RHH case (Brent, 8 Nov 2026) — a yes/no, not text.
+  const etbsChanged = Boolean(loaded && etbsFrom(fields.etbs) !== etbsFrom(loaded.fields?.etbs))
+  // What the case is billed to Brainlab, when somebody has said (brainlabBilling.js).
+  const brainlabChanged = Boolean(loaded && brainlabLabel(fields.brainlab) !== brainlabLabel(loaded.fields?.brainlab))
+
   const changed = loaded && (
     FIELDS.some(f => (fields[f.key] || '') !== (loaded.fields?.[f.key] || ''))
-    || notes !== (loaded.notes || '') || movedTime || recoloured || repsChanged || plannedChanged)
+    || notes !== (loaded.notes || '') || movedTime || recoloured || repsChanged || plannedChanged || etbsChanged || brainlabChanged)
 
   async function save({ withTitle, base = loaded } = {}) {
     setStatus('saving'); setError('')
@@ -529,6 +774,8 @@ export default function EditBooking({
             if ((fields[f.key] || '') !== (base.fields[f.key] || '')) patch[f.key] = fields[f.key] || ''
           }
           if (plannedChanged) patch.planned = planned.join(' / ')
+          if (etbsFrom(fields.etbs) !== etbsFrom(base.fields?.etbs)) patch.etbs = etbsFrom(fields.etbs) ? 'Yes' : ''
+          if (brainlabLabel(fields.brainlab) !== brainlabLabel(base.fields?.brainlab)) patch.brainlab = fields.brainlab || ''
           return {
             eventId,
             etag: base.etag,
@@ -627,13 +874,13 @@ export default function EditBooking({
       // calendar's word, not the form's.
       const landed = String(data.event?.start || '').slice(0, 10)
       if (movedTime && landed) {
-        onSaved?.()
+        recentBookings.delete(eventId); onSaved?.()
         setMovedTo(landed)
         setStatus('moved')
         return
       }
 
-      onSaved?.()
+      recentBookings.delete(eventId); onSaved?.()
       onClose?.()
     } catch (err) {
       setError(err.message)
@@ -657,7 +904,7 @@ export default function EditBooking({
       }
       if (data.error) throw new Error(data.error)
       offerNotices(data)
-      onSaved?.()
+      recentBookings.delete(eventId); onSaved?.()
       onClose?.()
     } catch (err) {
       setError(err.message)
@@ -673,6 +920,35 @@ export default function EditBooking({
   // rules as the week and the calendar colour; see systems.js.
   const navigation = findNavigation(
     [fields.procedure, fields.kit, fields.system].filter(Boolean).join(' ')).join(' + ')
+  const navOff = navigationNotUsed(notes)
+
+  // ── On a laptop, a panel you can move (Toni, 4 Nov 2026) ──
+  // "So you can see the other cases that day while deciding consignment or TM
+  // Loan." On a desktop the sheet is a floating panel over an undimmed week:
+  // the page behind stays readable and scrollable, and the panel is dragged
+  // aside by its title bar. A phone keeps the bottom sheet.
+  const wide = useIsDesktop()
+  const [panelAt, setPanelAt] = useState(null)
+  const startDrag = e => {
+    if (!wide || e.button > 0 || e.target.closest('button, a, input, select, textarea')) return
+    const panel = e.currentTarget.closest('[role="dialog"]')
+    if (!panel) return
+    const box = panel.getBoundingClientRect()
+    const dx = e.clientX - box.left
+    const dy = e.clientY - box.top
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
+    const move = ev => setPanelAt({
+      x: clamp(ev.clientX - dx, 0, window.innerWidth - box.width),
+      y: clamp(ev.clientY - dy, 0, window.innerHeight - 64)
+    })
+    const stop = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', stop)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', stop)
+    e.preventDefault()
+  }
 
   const asCase = {
     // Normalised, because the field holds whatever the calendar says — "Dr
@@ -696,28 +972,49 @@ export default function EditBooking({
     )}
     <Overlay>
       <div
-        onClick={onClose}
-        style={{
-          position: 'fixed', inset: 0, background: 'rgba(4,39,70,0.45)', zIndex: 3000,
-          display: 'flex', alignItems: 'flex-end', justifyContent: 'center'
-        }}>
+        onClick={wide ? undefined : onClose}
+        data-floating={wide ? 'true' : undefined}
+        style={wide
+          ? { position: 'fixed', inset: 0, zIndex: 3000, pointerEvents: 'none' }
+          : {
+              position: 'fixed', inset: 0, background: 'rgba(4,39,70,0.45)', zIndex: 3000,
+              display: 'flex', alignItems: 'flex-end', justifyContent: 'center'
+            }}>
         <div
           onClick={e => e.stopPropagation()}
+          // Anything typed or chosen means the fresh copy must not land over it.
+          onInputCapture={() => { typedRef.current = true }}
+          onChangeCapture={() => { typedRef.current = true }}
           role="dialog"
           aria-label="Edit booking"
-          className="tm-sheet"
-          style={{
-            background: colour.canvas, width: '100%', maxWidth: 460,
-            borderRadius: `${radius.sheet}px ${radius.sheet}px 0 0`,
-            display: 'flex', flexDirection: 'column'
-          }}>
+          className={wide ? undefined : 'tm-sheet'}
+          style={wide
+            ? {
+                position: 'fixed', pointerEvents: 'auto',
+                left: panelAt ? panelAt.x : undefined, right: panelAt ? undefined : space.lg,
+                top: panelAt ? panelAt.y : 72,
+                width: 460, maxHeight: `calc(100dvh - ${(panelAt ? panelAt.y : 72) + 16}px)`,
+                background: colour.canvas, borderRadius: radius.sheet,
+                border: `1px solid ${colour.line}`, boxShadow: '0 12px 40px rgba(4,39,70,0.28)',
+                display: 'flex', flexDirection: 'column'
+              }
+            : {
+                background: colour.canvas, width: '100%', maxWidth: 460,
+                borderRadius: `${radius.sheet}px ${radius.sheet}px 0 0`,
+                display: 'flex', flexDirection: 'column'
+              }}>
 
-          <div style={{
+          <div onPointerDown={startDrag} title={wide ? 'Drag to move' : undefined} style={{
             padding: `${space.md}px ${space.md}px ${space.sm}px`,
-            borderBottom: `1px solid ${colour.line}`, flexShrink: 0
+            borderBottom: `1px solid ${colour.line}`, flexShrink: 0,
+            ...(wide ? { cursor: 'grab', userSelect: 'none', touchAction: 'none' } : {})
           }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: space.sm }}>
-              <span style={{ ...text('heading'), color: colour.ink, flex: 1 }}>Edit booking</span>
+              {/* The case itself as the title — who, and with whom — rather than
+                  the words "Edit booking" over a form that says it again. */}
+              <span style={{ ...text('heading'), color: colour.ink, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {[fields.patient, fields.surgeon].filter(Boolean).join(' · ') || 'Edit booking'}
+              </span>
               <button onClick={onClose} aria-label="Close"
                 style={{
                   background: 'none', border: 'none', cursor: 'pointer',
@@ -829,10 +1126,27 @@ export default function EditBooking({
               </div>
             )}
 
+            {/* ── The top, slimmed (Brent, 4 Nov 2026) ──
+                Date and hospital share a row, then patient and surgeon: four
+                short answers in two rows instead of four full-width boxes,
+                so procedure and kit are on the first screen of a phone. */}
+            {loaded && status !== 'loading' && !['moved', 'queued'].includes(status) && (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', columnGap: space.sm }}>
+                {!loaded.allDay
+                  ? <DateField label="Date" value={when.date}
+                      onChange={v => setWhen(c => ({ ...c, date: v }))} />
+                  : <span />}
+                <Field compact label="Hospital" value={fields.hospital || ''}
+                  onChange={v => setFields(c => ({ ...c, hospital: v }))} />
+                <Field compact label="Patient surname" autoFocus value={fields.patient || ''}
+                  onChange={v => setFields(c => ({ ...c, patient: v }))} />
+                <Field compact label="Surgeon" value={fields.surgeon || ''}
+                  onChange={v => setFields(c => ({ ...c, surgeon: v }))} />
+              </div>
+            )}
+
             {loaded && status !== 'loading' && !['moved', 'queued'].includes(status) && !loaded.allDay && (
               <>
-                <Field label="Date" type="date" value={when.date}
-                  onChange={v => setWhen(c => ({ ...c, date: v }))} />
                 {/* No start or finish. Case timings are not settled until the
                     list order lands the evening before and then move several
                     times a day, so a time here is wrong almost immediately and
@@ -848,9 +1162,9 @@ export default function EditBooking({
 
             {loaded && status !== 'loading' && !['moved', 'queued'].includes(status) && (
               <>
-                {FIELDS.map((f, i) => (
+                {FIELDS.filter(f => !TOP_FIELDS.has(f.key)).map(f => (
                   <React.Fragment key={f.key}>
-                    <Field label={f.label} autoFocus={i === 0}
+                    <Field label={f.label}
                       hint={f.hint || (!(fields[f.key] || '').trim() ? f.emptyHint : undefined)}
                       value={fields[f.key] || ''}
                       onChange={v => setFields(c => ({ ...c, [f.key]: v }))} />
@@ -860,6 +1174,9 @@ export default function EditBooking({
                         uses both. */}
                     {f.key === 'kit' && (
                       <KitPicker systemsOnly kit={fields.kit || ''}
+                        operation={fields.procedure || ''}
+                        surgeon={normaliseSurgeon(fields.surgeon) || fields.surgeon || ''}
+                        hospital={fields.hospital || ''}
                         onChange={next => setFields(c => ({ ...c, kit: next }))} />
                     )}
                     {f.key === 'kit' && (
@@ -868,8 +1185,38 @@ export default function EditBooking({
                         system={fields.system || ''}
                         onChange={next => setFields(c => ({ ...c, kit: next }))} />
                     )}
+                    {/* Turn the automatic Outrigger down for this case (Brent,
+                        30 Nov 2026): the opt-out goes into the notes, so the
+                        save does not put it straight back. */}
+                    {f.key === 'kit' && (
+                      <OutriggerOptOut procedure={fields.procedure || ''} notes={notes}
+                        onChange={on => {
+                          setNotes(n => notesWithOutriggerOptOut(n, on))
+                          if (on) setFields(c => ({ ...c, kit: kitWithoutOutrigger(c.kit) }))
+                        }} />
+                    )}
                   </React.Fragment>
                 ))}
+
+                {/* ETBS, RHH only (Brent, 8 Nov 2026): shown on the case card. */}
+                {(isRhh(fields.hospital) || etbsFrom(fields.etbs)) && (
+                  <div style={{ marginBottom: space.md }}>
+                    <button type="button" aria-pressed={etbsFrom(fields.etbs)}
+                      onClick={() => setFields(c => ({ ...c, etbs: etbsFrom(c.etbs) ? '' : 'Yes' }))}
+                      style={{
+                        padding: `6px ${space.md}px`, borderRadius: radius.pill, cursor: 'pointer', ...text('bodyStrong'),
+                        background: etbsFrom(fields.etbs) ? colour.accent : colour.surface,
+                        color: etbsFrom(fields.etbs) ? 'white' : colour.inkMuted,
+                        border: `1px solid ${etbsFrom(fields.etbs) ? colour.accent : colour.line}`
+                      }}>ETBS{etbsFrom(fields.etbs) ? ' ✓' : ''}</button>
+                  </div>
+                )}
+
+                {/* Brainlab billing (Brent, 22 Nov 2026): what this case is
+                    billed to Brainlab when we attend it — suggested by the
+                    rules, changed with a tap. */}
+                <BrainlabBilling fields={fields} notes={notes} reps={reps}
+                  onChange={value => setFields(c => ({ ...c, brainlab: value }))} />
 
                 {/* ── What the room has to have set up ──
                     
@@ -890,11 +1237,61 @@ export default function EditBooking({
                     <span style={{
                       ...text('micro'), textTransform: 'uppercase', color: colour.inkFaint
                     }}>Navigation</span>
-                    <span style={{ ...text('bodyStrong'), color: colour.ink }}>
+                    <span style={{ ...text('bodyStrong'), color: navOff ? colour.inkFaint : colour.ink,
+                      textDecoration: navOff ? 'line-through' : 'none', flex: 1 }}>
                       {navigation}
                     </span>
+                    {/* Booked but not used on the day (Brent, 30 Nov 2026). */}
+                    <button type="button" data-nav-not-used aria-pressed={navOff}
+                      onClick={() => setNotes(n => notesWithNavigationNotUsed(n, !navOff))}
+                      style={{
+                        ...text('caption'), fontWeight: 700, cursor: 'pointer', minHeight: 36,
+                        padding: '6px 12px', borderRadius: 999,
+                        background: navOff ? colour.warningSoft : colour.surface,
+                        color: navOff ? colour.ink : colour.inkMuted,
+                        border: `1px solid ${navOff ? colour.warningLine : colour.line}`
+                      }}>{navOff ? 'Not used ✓' : 'Not used'}</button>
                   </div>
                 )}
+
+                {/* The self-funding quote, once sent (Brent, 8 Dec 2026). */}
+                <SelfFundingQuote notes={notes} auth={auth} />
+
+                {/* What is in situ, set by hand (Brent, 3 Dec 2026). */}
+                <InSituPicker words={`${loaded?.summary || ''}\n${fields.procedure || ''}`}
+                  notes={notes} kit={fields.kit || ''} onChange={setNotes} />
+
+                {/* ── Loan sets asked for ──
+                    "Once the request for a loan set is sent to the
+                    distributor, the portal is updated to say that the request
+                    was made, by whom and at what time and date." Newest first,
+                    every request, change and call-off, and the hospital's
+                    loans team being told. */}
+                {(loaded?.loanLog || []).length > 0 && (
+                  <div style={{
+                    marginBottom: space.md, padding: `${space.sm}px ${space.md}px`,
+                    borderRadius: radius.control, background: colour.surface, border: `1px solid ${colour.line}`
+                  }}>
+                    <span style={{ ...text('micro'), textTransform: 'uppercase', color: colour.inkFaint, display: 'block', marginBottom: 4 }}>
+                      Loan sets
+                    </span>
+                    {loaded.loanLog.map((l, i) => (
+                      <div key={i} style={{ ...text('caption'), color: i === 0 ? colour.ink : colour.inkMuted, marginBottom: 2 }}>
+                        <strong>{LOAN_LOG_WORD[l.hospital ? 'hospital' : l.status] || 'Emailed'}</strong>
+                        {' '}{l.to}{l.systems?.length ? ` — ${l.systems.join(' + ')}` : ''}
+                        {' · '}{l.by || 'someone'}, {loanLogWhen(l.at)}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* ── The distributor loan set, and the emails behind it ──
+                    Loads by itself; shows nothing on a booking with no
+                    distributor loan. See LoanTrail. */}
+                {loaded?.id && <LoanTrail eventId={loaded.id} user={user} />}
+                {/* Turn a loan kit around for the next case, or send it back
+                    (Brent, 21 Nov 2026). Shows nothing without a loan kit. */}
+                {loaded?.id && originalWhen?.date && <KitAfterCase user={user} id={loaded.id} date={originalWhen.date} title="The kit after this case" />}
 
                 {/* ── How this surgeon likes the room ──
                     
@@ -992,7 +1389,7 @@ export default function EditBooking({
                   <span style={{
                     ...text('micro'), textTransform: 'uppercase', color: colour.inkFaint,
                     display: 'block', marginBottom: 4
-                  }}>Rep attending</span>
+                  }}>Rep attended</span>
                   {/* Actual defaults to planned: one tap when it went as allocated. */}
                   {planned.length > 0 && reps.join('/') !== planned.join('/') && (
                     <button type="button" onClick={() => setReps(planned)} style={{
@@ -1029,6 +1426,52 @@ export default function EditBooking({
                   <span style={{ ...text('caption'), color: colour.inkFainter, display: 'block', marginTop: 2 }}>
                     Goes into the booking title, as the team already writes it
                   </span>
+                  {/* After-hours call-in, for a rep called in from home (Brent,
+                      16 Nov 2026). Beside each attending rep who is paid
+                      call-ins, once the case has happened or is happening;
+                      tapping puts one call-in on their timesheet that day. */}
+                  {when.date && when.date <= todayStr() && Object.keys(callIns).length > 0 && (
+                    <div data-call-ins style={{ marginTop: space.sm }}>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        {Object.keys(callIns).map(name => {
+                          const on = callIns[name]
+                          return (
+                            <button key={name} type="button" aria-pressed={on} disabled={callInBusy === name}
+                              aria-label={`After-hours call-in for ${name}`}
+                              onClick={async () => {
+                                setCallInBusy(name); setError('')
+                                try {
+                                  const res = await fetch('/api/timesheet/agent?action=case-callin', {
+                                    method: 'POST', headers: { 'Content-Type': 'application/json', ...auth },
+                                    body: JSON.stringify({ id: eventId, day: when.date, firstName: name, on: !on })
+                                  })
+                                  const data = await res.json().catch(() => ({}))
+                                  if (!res.ok || data.error) throw new Error(data.error || 'Not saved — try again')
+                                  setCallIns(c => ({ ...c, [name]: Boolean(data.on) }))
+                                  // Called in means they attended: tick them too, for Save.
+                                  if (data.on) setReps(list => (list.includes(name) ? list : [...list, name]))
+                                } catch (err) {
+                                  setError(err.message)
+                                } finally {
+                                  setCallInBusy('')
+                                }
+                              }}
+                              style={{
+                                padding: `6px ${space.md}px`, borderRadius: radius.pill, cursor: 'pointer', ...text('bodyStrong'),
+                                background: on ? colour.warning : colour.surface,
+                                color: on ? 'white' : colour.inkMuted,
+                                border: `1px solid ${on ? colour.warning : colour.line}`
+                              }}>
+                              {on ? '✓ ' : ''}{name} · after-hours call-in
+                            </button>
+                          )
+                        })}
+                      </div>
+                      <span style={{ ...text('caption'), color: colour.inkFainter, display: 'block', marginTop: 2 }}>
+                        Called in from home — adds a call-in to their timesheet for that day, and ticks them as attended
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 {/* Only once the case has happened or is happening. */}
@@ -1038,12 +1481,18 @@ export default function EditBooking({
                       onClick={async () => {
                         const next = !noUsage
                         setNoUsage(next)
+                        // On the booking too, so the card says "No implants
+                        // used" once saved (Brent, 1 Dec 2026).
+                        setNotes(n => notesWithNoImplants(n, next))
                         try {
                           const res = await fetch('/api/calendar/today?action=nousage', {
                             method: 'POST', headers: { 'Content-Type': 'application/json', ...auth },
                             body: JSON.stringify({ eventId, on: next })
                           })
                           if (!res.ok) throw new Error()
+                          // Signus / KT told nothing of theirs was used — shown to confirm.
+                          const data = await res.json().catch(() => ({}))
+                          if (next && (data.notices || []).length) offerNotices(data)
                         } catch {
                           setNoUsage(!next)
                           setError('Could not save "No usage" — try again')
@@ -1058,7 +1507,9 @@ export default function EditBooking({
                       No usage
                     </button>
                     <span style={{ ...text('caption'), color: colour.inkFainter, display: 'block', marginTop: 2 }}>
-                      Nothing was used — stops the 6pm "usage not sent" reminder
+                      {noUsage
+                        ? 'No implants used — tap Save to calendar to show it on the case. AIRO / navigation is still billed if it was used.'
+                        : 'Nothing was used — stops the 6pm "usage not sent" reminder'}
                     </span>
                   </div>
                 )}
@@ -1167,6 +1618,23 @@ export default function EditBooking({
                     </>
                   ) : (
                     <>
+                      {/* Brent, 26 Nov 2026: a booking made with its supplier
+                          email unticked by mistake — offer it again. The same
+                          notice sheet: shown, editable, sent only on confirm. */}
+                      {!confirmCancel && (
+                        <button data-resend-notices onClick={sendNoticesAgain} disabled={renotify === 'busy'}
+                          style={{
+                            width: '100%', padding: space.sm, marginBottom: space.sm,
+                            cursor: renotify === 'busy' ? 'default' : 'pointer', ...text('bodyStrong'),
+                            background: 'transparent', color: colour.accentDeep,
+                            border: `1px solid ${colour.accent}`, borderRadius: radius.control
+                          }}>
+                          {renotify === 'busy' ? 'Getting the emails ready…' : 'Send the supplier booking emails again'}
+                        </button>
+                      )}
+                      {renotify && renotify !== 'busy' && (
+                        <div style={{ ...text('caption'), color: colour.inkMuted, marginBottom: space.sm }}>{renotify}</div>
+                      )}
                       {confirmCancel && (
                         <label style={{ display: 'block', marginBottom: space.sm }}>
                           <span style={{

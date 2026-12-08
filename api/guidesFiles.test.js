@@ -100,6 +100,37 @@ describe('the guides endpoint serves pages, not downloads', () => {
     // they are not in the deployment at all and every guide 404s in
     // production while working perfectly here.
     const vercel = JSON.parse(readFileSync(join(__dirname, '..', 'vercel.json'), 'utf8'))
-    expect(vercel.functions['api/guides.js'].includeFiles).toBe('theatre-guides/**')
+    // Brace glob since Label Studio (25 Nov 2026) also needs @vercel/blob.
+    expect(vercel.functions['api/guides.js'].includeFiles).toBe('{theatre-guides/**,node_modules/@vercel/blob/**}')
+  })
+})
+
+describe('the Mariner Outrigger guide (Brent, 20 Nov 2026)', () => {
+  const guide = GUIDES.find(g => g.slug === 'mariner-outrigger')
+  it('is listed with the other SeaSpine Mariner guides, under Device', () => {
+    expect(guide).toBeTruthy()
+    const mariner = GUIDES.find(g => g.slug === 'mariner')
+    expect(guide.distributor).toBe(mariner.distributor)
+    expect(guide.maker).toBe('SeaSpine')
+    expect(guide.group).toBe(mariner.group)
+  })
+  it('is a whole, self-contained document', () => {
+    const html = readFileSync(join(ROOT, guide.file), 'utf8')
+    expect(html.slice(0, 20).toLowerCase()).toContain('<!doctype html>')
+    expect(html.trimEnd().endsWith('</html>')).toBe(true)
+    expect(html).not.toMatch(/src="https?:|href="https?:[^"]*\.(?:css|js)/)
+  })
+})
+
+describe('the Fathom retractor guide (Brent, 21 Nov 2026)', () => {
+  const guide = GUIDES.find(g => g.slug === 'fathom')
+  it('is listed under Device with the other SeaSpine guides', () => {
+    expect(guide).toMatchObject({ distributor: 'device', maker: 'SeaSpine', group: 'Spine' })
+  })
+  it('is a whole, self-contained document', () => {
+    const html = readFileSync(join(ROOT, guide.file), 'utf8')
+    expect(html.slice(0, 20).toLowerCase()).toContain('<!doctype html>')
+    expect(html.trimEnd().endsWith('</html>')).toBe(true)
+    expect(html).not.toMatch(/src="https?:|href="https?:[^"]*\.(?:css|js)/)
   })
 })

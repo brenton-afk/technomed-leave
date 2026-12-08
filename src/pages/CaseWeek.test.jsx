@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, fireEvent, act } from '@testing-library/react'
+import { render, screen, waitFor, fireEvent, act, within } from '@testing-library/react'
 import CaseWeek from './CaseWeek.jsx'
 import { LIVE_POLL_MS, AWAY_LONG_ENOUGH_MS } from '../liveRefresh.js'
 import { formatWeekRangeShort } from '../clinicalPlan/week.js'
@@ -76,6 +76,11 @@ afterEach(() => {
 })
 
 const show = (props = {}) => render(<CaseWeek user={USER} {...props} />)
+// The band's week-at-a-glance tiles (Header C) repeat a count and the leader's
+// name; these tests are about the cards and the leader chip below them.
+// The who's-where strip (25 Nov 2026) names everyone too.
+const outsideGlance = els => els.filter(el => !el.closest('[data-glance]') && !el.closest('[data-whos-where]'))
+const byTextOutsideGlance = t => outsideGlance(screen.getAllByText(t))[0]
 
 describe('a case, in full', () => {
   it('shows everything the booking says', async () => {
@@ -93,9 +98,9 @@ describe('a case, in full', () => {
     // Bracketed and attached to its system now, because a booking can name
     // two systems supplied differently and one trailing word said the wrong
     // thing about one of them.
-    expect(screen.getByText('(Consignment)')).toBeInTheDocument()
+    expect(screen.getByText('· Cons')).toBeInTheDocument()
     // The rep the old calendar view dropped on the floor.
-    expect(screen.getByText('Mat')).toBeInTheDocument()
+    expect(byTextOutsideGlance('Mat')).toBeInTheDocument()
   })
 
   it('leaves the notes the team wrote to the booking', async () => {
@@ -146,7 +151,7 @@ describe('however the booking is written', () => {
     expect(screen.getByText('Ibbett')).toBeInTheDocument()
     expect(screen.getByText('L4/5 TLIF')).toBeInTheDocument()
     expect(screen.getByText(/MARINER/i)).toBeInTheDocument()
-    expect(screen.getByText('(Loan)')).toBeInTheDocument()
+    expect(screen.getByText('· Loan')).toBeInTheDocument()
   })
 
   it('shows no label text and no raw line', async () => {
@@ -178,7 +183,7 @@ describe('a navigation case', () => {
     // of our surgeons stays their colour rather than turning blueberry, which
     // would say the case is somebody else's.
     const card = [...container.querySelectorAll('div')]
-      .find(el => el.style.background === 'rgb(246, 192, 38)')   // Banana
+      .find(el => el.style.backgroundColor === 'rgb(246, 192, 38)')   // Banana, under the sheen
     expect(card, 'the card should be drawn in Banana').toBeTruthy()
   })
 
@@ -198,8 +203,9 @@ describe('a navigation case', () => {
 describe('the day and the week', () => {
   it('opens on today', async () => {
     show()
-    expect(await screen.findByText('Today')).toBeInTheDocument()
-    expect(screen.getByText(/21 September 2026/)).toBeInTheDocument()
+    // The strip says the day; the date is not repeated under it (Brent,
+    // 25 Nov 2026).
+    await waitFor(() => expect(document.querySelector('[data-day-strip] [aria-current="date"]')?.getAttribute('aria-label')).toBe('Monday 21 September'))
   })
 
   it('shows only that day in day view', async () => {
@@ -222,11 +228,16 @@ describe('the day and the week', () => {
     expect(await screen.findByText(/RHH · 1 case/)).toBeInTheDocument()
   })
 
-  it('separates what is not a case, and says what it is', async () => {
+  it('separates what is not a case, and says what it is — in the Team sheet', async () => {
+    // Brent, 25 Nov 2026: "Cases is just cases" — the day's other items are
+    // in the Team sheet, not under the cards.
     show()
     await waitFor(() => expect(screen.getByText('Mardon')).toBeInTheDocument())
-    expect(screen.getByText('Team meeting')).toBeInTheDocument()
-    expect(screen.getByText('Meeting')).toBeInTheDocument()
+    expect(screen.queryByText('Team meeting')).toBeNull()
+    fireEvent.click(document.querySelector('[data-team-button]'))
+    const also = await waitFor(() => document.querySelector('[data-team-also]'))
+    expect(also.textContent).toMatch(/Team meeting/)
+    expect(also.textContent).toMatch(/Meeting/)
   })
 })
 
@@ -268,7 +279,7 @@ describe('following the calendar', () => {
 
     events = [{ ...BOOKINGS[0], summary: 'Mardon DIPLOMAT + E4 Cages - Fowler (Ben)' }]
     await vi.advanceTimersByTimeAsync(61000)
-    await waitFor(() => expect(screen.getByText('Ben')).toBeInTheDocument())
+    await waitFor(() => expect(byTextOutsideGlance('Ben')).toBeInTheDocument())
   })
 
   it('keeps the week on screen when a check fails', async () => {
@@ -303,8 +314,7 @@ describe('opening the app', () => {
     // scrolled to yesterday means the first thing it shows is wrong, quietly.
     localStorage.setItem('tm_clinical_prefs', JSON.stringify({ weekStart: '2026-08-24' }))
     show()
-    expect(await screen.findByText('Today')).toBeInTheDocument()
-    expect(screen.getByText(/21 September 2026/)).toBeInTheDocument()
+    await waitFor(() => expect(document.querySelector('[data-day-strip] [aria-current="date"]')?.getAttribute('aria-label')).toBe('Monday 21 September'))
   })
 })
 
@@ -375,6 +385,12 @@ describe('the header', () => {
     await waitFor(() => expect(screen.getByText('Mardon')).toBeInTheDocument())
     const add = screen.getByRole('button', { name: /Add a booking to Monday 21 September/ })
     fireEvent.click(add)
+    // + Booking asks how first (Brent, 25 Nov 2026): type, say, or the inbox.
+    const chooser = await waitFor(() => document.querySelector('[data-booking-chooser]'))
+    expect(chooser.textContent).toMatch(/Type it in/)
+    expect(chooser.textContent).toMatch(/Say it/)
+    expect(chooser.textContent).toMatch(/Check the inbox/)
+    fireEvent.click(chooser.querySelector('[data-add-via="type"]'))
     expect(await screen.findByDisplayValue('2026-09-21')).toBeInTheDocument()
   })
 })
@@ -431,33 +447,80 @@ describe('who is away', () => {
     end: { date: '2026-09-23' }
   }
 
-  it('shows leave above the cases, not below them', async () => {
-    // It sat under the theatre list, so on a busy day you had to scroll past
-    // every case to find out who was not in. Leave changes who covers what, so
-    // it is read before the list rather than after it.
+  // Since option B (Brent, 25 Nov 2026) the day's leave is in the Team sheet's
+  // who's-where strip — Ben's ring in the leave colour — and Cases is just
+  // cases: no chip, no box.
+  const openTeam = async () => {
+    await waitFor(() => expect(document.querySelector('[data-team-button]')).not.toBeNull())
+    fireEvent.click(document.querySelector('[data-team-button]'))
+    await waitFor(() => expect(document.querySelector('[data-team-sheet]')).not.toBeNull())
+  }
+
+  it('shows leave in the Team sheet', async () => {
     events = [...BOOKINGS, LEAVE]
     show()
-    const leave = await screen.findByText('Ben - ANNUAL LEAVE')
-    const firstCase = screen.getByText('Mardon')
-    // Node.compareDocumentPosition: 4 means the argument follows in the document.
-    expect(leave.compareDocumentPosition(firstCase) & Node.DOCUMENT_POSITION_FOLLOWING)
-      .toBeTruthy()
+    await screen.findByText('Mardon')
+    await openTeam()
+    await waitFor(() => expect(document.querySelector('[data-whos-where-person="Ben"]')?.dataset.status).toBe('leave'))
   })
 
-  it('does not also repeat it at the bottom', async () => {
+  it('does not also repeat it as a chip or at the bottom', async () => {
     events = [...BOOKINGS, LEAVE]
     show()
-    await waitFor(() => expect(screen.getAllByText('Ben - ANNUAL LEAVE')).toHaveLength(1))
+    await screen.findByText('Mardon')
+    expect(screen.queryByText('Ben - ANNUAL LEAVE')).toBeNull()
+    expect(document.querySelector('[data-whos-where]')).toBeNull()
   })
 
-  it('leaves the other odds and ends where they were', async () => {
-    // Only leave is promoted. A team meeting is not a reason to look up.
+  it('puts the other odds and ends in the Team sheet, not under the cases', async () => {
     events = [...BOOKINGS, LEAVE]
     show()
-    const leave = await screen.findByText('Ben - ANNUAL LEAVE')
-    const meeting = screen.getByText('Team meeting')
-    expect(leave.compareDocumentPosition(meeting) & Node.DOCUMENT_POSITION_FOLLOWING)
-      .toBeTruthy()
+    await screen.findByText('Mardon')
+    expect(screen.queryByText('Team meeting')).toBeNull()
+    fireEvent.click(document.querySelector('[data-team-button]'))
+    await waitFor(() => expect(document.querySelector('[data-team-also]')?.textContent).toMatch(/Team meeting/))
+  })
+})
+
+describe('hours and on-call notes are in the Team sheet (Brent, 27 Nov 2026)', () => {
+  it('moves "late start" and "on call" off the day into the Team sheet', async () => {
+    events = [...BOOKINGS,
+      { id: 'ls1', summary: "Ben - LATE START / EARLY FINISH (Boy's Week)", description: '', location: '', start: { date: '2026-09-21' }, end: { date: '2026-09-22' } },
+      { id: 'oc1', summary: 'Ben on Call 5:00pm Fri - 7:30am Mon', description: '', location: '', start: { date: '2026-09-21' }, end: { date: '2026-09-22' } }]
+    show()
+    await screen.findByText('Mardon')
+    expect(screen.queryByText(/LATE START/)).toBeNull()
+    expect(screen.queryByText(/Ben on Call/)).toBeNull()
+    fireEvent.click(document.querySelector('[data-team-button]'))
+    await waitFor(() => expect(document.querySelector('[data-team-notes]')?.textContent).toMatch(/LATE START/))
+    expect(document.querySelector('[data-team-notes]').textContent).toMatch(/Ben on Call/)
+  })
+})
+
+describe("an away entry is on the strip, not in a box too (Brent, 25 Nov 2026)", () => {
+  it('reads "Mat — Away · Conference" in any colour as Mat away, once', async () => {
+    events = [...BOOKINGS, { id: 'aw1', summary: 'Mat — Away · Conference', description: '', location: '', colorId: '6', start: { date: '2026-09-21' }, end: { date: '2026-09-22' } }]
+    show()
+    await screen.findByText('Mardon')
+    expect(screen.queryByText('Mat — Away · Conference')).toBeNull()
+    fireEvent.click(document.querySelector('[data-team-button]'))
+    await waitFor(() => expect(document.querySelector('[data-whos-where-person="Mat"]')?.dataset.status).toBe('away'))
+    expect(document.querySelector('[data-whos-where-person="Mat"]').textContent).toMatch(/CONFERENCE/)
+  })
+})
+
+describe('Cases is just cases (option B, Brent 25 Nov 2026)', () => {
+  it('has + Booking on the day, and the Inbox and kit jobs in the Team sheet — no + Task', async () => {
+    show()
+    await screen.findByText('Mardon')
+    expect(screen.getByRole('button', { name: /^Add a booking to/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add a task' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Check the bookings inbox' })).toBeNull()
+    fireEvent.click(document.querySelector('[data-team-button]'))
+    const sheet = await waitFor(() => document.querySelector('[data-team-sheet]'))
+    expect(sheet.querySelector('[data-team-jobs]')).not.toBeNull()
+    expect(within(sheet).queryByRole('button', { name: 'Add a task' })).toBeNull()
+    expect(within(sheet).getByRole('button', { name: 'Check the bookings inbox' })).toBeInTheDocument()
   })
 })
 
@@ -520,8 +583,8 @@ describe('no numbers, and no arrows', () => {
     show()
     await waitFor(() => expect(screen.getByText('Mardon')).toBeInTheDocument())
     // Nothing on a card is a bare ordinal any more.
-    expect(screen.queryByText('1')).not.toBeInTheDocument()
-    expect(screen.queryByText('2')).not.toBeInTheDocument()
+    expect(outsideGlance(screen.queryAllByText('1'))).toEqual([])
+    expect(outsideGlance(screen.queryAllByText('2'))).toEqual([])
   })
 
   it('offers no arrows to move a case with', async () => {
@@ -583,9 +646,10 @@ describe('where we are on the hospital\'s list', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Week' }))
 
     await waitFor(() => expect(screen.getByText('Pennant')).toBeInTheDocument())
-    expect(screen.getByText('1st on the list · PM')).toBeInTheDocument()
-    expect(screen.getByText('2nd on the list · PM · from 1pm')).toBeInTheDocument()
-    expect(screen.getByText('after a PLIF — KT Medical, not ours')).toBeInTheDocument()
+    expect(screen.getByText('1st · PM')).toBeInTheDocument()
+    expect(screen.getByText('2nd · PM · from 1pm')).toBeInTheDocument()
+    // What is ahead lives in the list view, not on the card (Brent, 23 Nov 2026).
+    expect(screen.queryByText('after a PLIF — KT Medical, not ours')).not.toBeInTheDocument()
   })
 
   it('does not show the line back as an unread note', async () => {
@@ -761,7 +825,7 @@ describe('saving a list order and seeing it', () => {
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'List order' })).not.toBeInTheDocument())
     await waitFor(() =>
-      expect(screen.getByText('2nd on the list · PM · from 1pm')).toBeInTheDocument())
+      expect(screen.getByText('2nd · PM · from 1pm')).toBeInTheDocument())
   })
 
   it('offers to change it rather than set it, once there is one', async () => {
@@ -772,7 +836,9 @@ describe('saving a list order and seeing it', () => {
     fireEvent.click(screen.getByRole('button', { name: '2nd' }))
     fireEvent.click(screen.getByRole('button', { name: /Save list order/ }))
 
-    await waitFor(() => expect(screen.getByText('Change list order')).toBeInTheDocument())
+    // The card says where it is; the control stays the same icon.
+    await waitFor(() => expect(screen.getByText(/^2nd · PM/)).toBeInTheDocument())
+    expect(screen.getByLabelText('Set where Pennant is on the list')).toBeInTheDocument()
   })
 })
 
@@ -970,27 +1036,44 @@ describe('who is team leader this week', () => {
     })
   })
 
-  it('names them on the week', async () => {
+  it('names them under the day\'s date, where they can be changed', async () => {
+    // Brent, 4 Nov 2026: "a daily editable tab in the days (underneath the date)".
     show()
-    await waitFor(() => expect(screen.getByText('Ben')).toBeInTheDocument())
-    expect(screen.getByText('Team leader')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByLabelText(/Team leader: Ben\. Change\./)).toBeInTheDocument())
   })
 
   it('opens a picker on a tap', async () => {
     show()
-    await waitFor(() => expect(screen.getByText('Ben')).toBeInTheDocument())
+    await waitFor(() => expect(byTextOutsideGlance('Ben')).toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: /Team leader:/ }))
     await waitFor(() =>
       expect(screen.getByRole('dialog', { name: 'Team leader' })).toBeInTheDocument())
-    expect(screen.getByText(/Monday 7am to Friday 5pm/)).toBeInTheDocument()
+    // This day by default; the whole week is one tap away.
+    expect(screen.getByText(/Mon 21 Sep · 7am to 5pm/)).toBeInTheDocument()
+    // A turn runs Friday to Thursday (Brent, 5 Nov 2026).
+    fireEvent.click(screen.getByRole('tab', { name: 'Their whole turn' }))
+    expect(screen.getByText(/Friday to Thursday/)).toBeInTheDocument()
+  })
+
+  it('changes just the one day by default', async () => {
+    show()
+    await waitFor(() => expect(byTextOutsideGlance('Ben')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: /Team leader:/ }))
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Team leader' })).toBeInTheDocument())
+    fireEvent.click(byTextOutsideGlance(/^Aimee/))
+    await waitFor(() => {
+      const post = global.fetch.mock.calls.find(
+        ([u, o]) => String(u).includes('action=leader') && o?.method === 'POST')
+      expect(String(post[0])).toContain('day=2026-09-21')
+    })
   })
 
   it('saves the person tapped, against that week', async () => {
     show()
-    await waitFor(() => expect(screen.getByText('Ben')).toBeInTheDocument())
+    await waitFor(() => expect(byTextOutsideGlance('Ben')).toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: /Team leader:/ }))
     await waitFor(() => expect(screen.getByRole('dialog', { name: 'Team leader' })).toBeInTheDocument())
-    fireEvent.click(screen.getByText(/^Aimee/))
+    fireEvent.click(byTextOutsideGlance(/^Aimee/))
 
     await waitFor(() => {
       const post = global.fetch.mock.calls.find(
@@ -1005,10 +1088,11 @@ describe('who is team leader this week', () => {
     // A week nobody is covering should say so, rather than keep naming
     // whoever held it last.
     show()
-    await waitFor(() => expect(screen.getByText('Ben')).toBeInTheDocument())
+    await waitFor(() => expect(byTextOutsideGlance('Ben')).toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: /Team leader:/ }))
     await waitFor(() => expect(screen.getByRole('dialog', { name: 'Team leader' })).toBeInTheDocument())
-    fireEvent.click(screen.getByText('Nobody this week'))
+    fireEvent.click(screen.getByRole('tab', { name: 'Their whole turn' }))
+    fireEvent.click(screen.getByText('Nobody this turn'))
 
     await waitFor(() => {
       const post = global.fetch.mock.calls.find(
@@ -1102,7 +1186,9 @@ describe('the rota and covering for somebody', () => {
       rostered: { email: 'mat@technomed.com.au', firstName: 'Mat' }
     })
     show()
-    await waitFor(() => expect(screen.getByText(/covering for Mat/)).toBeInTheDocument())
+    await waitFor(() => expect(byTextOutsideGlance('Brent')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: /Team leader:/ }))
+    await waitFor(() => expect(screen.getByText(/Brent covering for Mat this turn/)).toBeInTheDocument())
   })
 
   it('does not say covering when the person set is the rostered one', async () => {
@@ -1125,8 +1211,9 @@ describe('the rota and covering for somebody', () => {
       rostered: { email: 'mat@technomed.com.au', firstName: 'Mat' }
     })
     show()
-    await waitFor(() => expect(screen.getByText(/covering for Mat/)).toBeInTheDocument())
+    await waitFor(() => expect(byTextOutsideGlance('Brent')).toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: /Team leader:/ }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Their whole turn' }))
     await waitFor(() =>
       expect(screen.getByText('Back to the roster — Mat')).toBeInTheDocument())
   })
@@ -1205,8 +1292,8 @@ describe('a booking with two systems supplied differently', () => {
     show()
     await waitFor(() => expect(screen.getByText('Loane')).toBeInTheDocument())
     const card = screen.getByText('Loane').closest('div')
-    expect(card.textContent).toMatch(/Mariner \(Distributor Loan\)/)
-    expect(card.textContent).toMatch(/E4 Global PLIF \(Consignment\)/)
+    expect(card.textContent).toMatch(/Mariner · Distributor Loan/)
+    expect(card.textContent).toMatch(/E4 Global PLIF · Cons/)
   })
 
   it('says when the kit is one of ours off the office shelf', async () => {
@@ -1224,7 +1311,7 @@ describe('a booking with two systems supplied differently', () => {
     show()
     await waitFor(() => expect(screen.getByText('Quintrell')).toBeInTheDocument())
     const card = screen.getByText('Quintrell').closest('div')
-    expect(card.textContent).toMatch(/Shoreline \(TM Loan\)/)
+    expect(card.textContent).toMatch(/Shoreline · TM Loan/)
   })
 
   it('does not read as though both are on loan', async () => {
@@ -1250,7 +1337,7 @@ describe('a booking with two systems supplied differently', () => {
     const card = screen.getByText('Hollis').closest('div')
     // One system, one answer — still one line, and the answer is bracketed
     // and attached to the system it belongs to like everywhere else.
-    expect(card.textContent).toMatch(/Diplomat \(Consignment\)/i)
+    expect(card.textContent).toMatch(/Diplomat · Cons/i)
   })
 })
 
@@ -1281,7 +1368,7 @@ describe('a supply on every booking', () => {
   it('works out a supply nobody recorded', async () => {
     // Lonestar is consigned at RHH, so it is on the shelf.
     events = [booking('KT Lonestar')]
-    expect(await cardFor('Bannister')).toMatch(/\(Consignment\?\)/)
+    expect(await cardFor('Bannister')).toMatch(/· Cons\?/)
   })
 
   it('marks a worked-out answer as one', async () => {
@@ -1290,25 +1377,25 @@ describe('a supply on every booking', () => {
     events = [booking('KT Lonestar')]
     const card = await cardFor('Bannister')
     expect(card).toContain('?')
-    expect(card).not.toMatch(/\(Consignment\)/)
+    expect(card).not.toMatch(/· Cons(?!\?)/)
   })
 
   it('leaves a recorded answer unmarked', async () => {
     events = [booking('KT Lonestar (Consignment)')]
     const card = await cardFor('Bannister')
-    expect(card).toMatch(/\(Consignment\)/)
+    expect(card).toMatch(/· Cons(?!\?)/)
     expect(card).not.toMatch(/Consignment\?/)
   })
 
-  it('knows a Calvary Mariner case needs a distributor set', async () => {
+  it('knows a Calvary Reform case (RHH only) needs a distributor set', async () => {
     // Which is what Loane and O'Brien both actually have.
-    events = [booking('Mariner', 'CLV', 'Loane')]
-    expect(await cardFor('Loane')).toMatch(/\(Distributor Loan\?\)/)
+    events = [booking('Reform Cervical', 'CLV', 'Loane')]
+    expect(await cardFor('Loane')).toMatch(/· Distributor Loan\?/)
   })
 
   it('knows the Athlet kit is one we move ourselves', async () => {
     events = [booking('Athlet', 'CLV', 'Quintrell')]
-    expect(await cardFor('Quintrell')).toMatch(/\(RHH Loan\?\)/)
+    expect(await cardFor('Quintrell')).toMatch(/· RHH Loan\?/)
   })
 
   it('asks outright where it cannot work it out', async () => {
@@ -1500,81 +1587,199 @@ describe('project tasks that fall due', () => {
     })
   }
 
-  it('puts what is due today on today', async () => {
+  // Brent, 17 Nov 2026: "only show things that are related to kit movements in
+  // that space. Things that are projects should stay in the my to do list."
+  it('keeps project items off the Cases page — they live in My To Do', async () => {
     withWorklist()
     show()
-    await waitFor(() =>
-      expect(screen.getByText(/Get the Athlet tray back from RHH/)).toBeInTheDocument())
+    await waitFor(() => expect(global.fetch).toHaveBeenCalled())
+    await new Promise(r => setTimeout(r, 50))
+    expect(screen.queryByText(/Get the Athlet tray back from RHH/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Chase the Globus paperwork/)).not.toBeInTheDocument()
+  })
+})
+
+
+// ─── Turns run Friday to Thursday (Brent, 5 Nov 2026) ────────────────────────
+// "The handover happens on Friday to the new team leader so that the team
+// leader can get their head around cases for the following week." A Monday to
+// Friday week on screen spans two turns, so each day's chip asks its own.
+describe('the Friday handover', () => {
+  const brent = { email: 'brenton@technomed.com.au', name: 'Brenton Lovering', firstName: 'Brent', source: 'set',
+    rostered: { email: 'mat@technomed.com.au', firstName: 'Mat' }, turn: '2026-09-18', ends: '2026-09-24' }
+  const ben = { email: 'ben@technomed.com.au', name: 'Ben Cassidy', firstName: 'Ben', source: 'roster',
+    rostered: { email: 'ben@technomed.com.au', firstName: 'Ben' }, turn: '2026-09-25', ends: '2026-10-01' }
+  const byDay = {
+    '2026-09-21': { ...brent, turnLeader: brent }, '2026-09-22': { ...brent, turnLeader: brent },
+    '2026-09-23': { ...brent, turnLeader: brent }, '2026-09-24': { ...brent, turnLeader: brent },
+    '2026-09-25': { ...ben, turnLeader: ben }
+  }
+  beforeEach(() => {
+    global.fetch = vi.fn(async (url, opts) => {
+      if (String(url).includes('action=leader')) {
+        if (opts?.method === 'POST') return { ok: true, json: async () => ({ ok: true }) }
+        return { ok: true, json: async () => ({ ok: true, week: '2026-09-21', byDay, days: {}, leader: brent, source: 'set', rostered: brent.rostered }) }
+      }
+      return { ok: true, json: async () => ({ events, syncedAt: '2026-09-21T02:00:00.000Z' }) }
+    })
   })
 
-  it('brings the overdue one along, because it is still due', async () => {
-    // A task due on Friday does not stop being due because it is Monday, and
-    // a list that quietly drops it is a list that helped you forget.
-    withWorklist()
+  it('says the turn runs Friday to Thursday, and saves a whole turn from the day tapped', async () => {
     show()
-    await waitFor(() =>
-      expect(screen.getByText(/Chase the Globus paperwork/)).toBeInTheDocument())
-    expect(screen.getByText(/Chase the Globus paperwork/).textContent)
-      .toMatch(/overdue/)
-  })
-
-  it('leaves a later one for its own day', async () => {
-    withWorklist()
-    show()
-    await waitFor(() =>
-      expect(screen.getByText(/Get the Athlet tray back/)).toBeInTheDocument())
-    expect(screen.queryByText(/Book the Calvary in-service/)).not.toBeInTheDocument()
-  })
-
-  it('keeps what is already done on its day, ticked rather than gone', async () => {
-    // "We don't want them disappearing."
-    withWorklist()
-    show()
-    await waitFor(() =>
-      expect(screen.getByText(/Get the Athlet tray back/)).toBeInTheDocument())
-    expect(screen.getByLabelText('Already handled — done — open')).toBeInTheDocument()
-  })
-
-  it('names who has it, so the day view says whose job it is', async () => {
-    withWorklist()
-    show()
-    await waitFor(() =>
-      expect(screen.getByText(/Get the Athlet tray back/).textContent)
-        .toMatch(/Ben Cassidy/))
-  })
-
-  it('opens one, then ticks it off without leaving the week', async () => {
-    // The point of putting these here is clearing them without changing tab —
-    // and a tap opens it first, so a stray tap ticks nothing.
-    withWorklist()
-    show()
-    const row = await waitFor(() =>
-      screen.getByLabelText('Get the Athlet tray back from RHH — open'))
-    fireEvent.click(row)
-    expect(global.fetch.mock.calls.filter(c => String(c[0]).includes('action=task'))).toHaveLength(0)
-    fireEvent.click(await screen.findByRole('button', { name: 'Mark as done' }))
+    await waitFor(() => expect(screen.getByLabelText(/Team leader: Brent\. Change\./)).toBeInTheDocument())
+    fireEvent.click(screen.getByLabelText(/Team leader: Brent\. Change\./))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Their whole turn' }))
+    expect(screen.getByText(/Fri 18 Sep to Thu 24 Sep/)).toBeInTheDocument()
+    fireEvent.click(byTextOutsideGlance(/^Aimee/))
     await waitFor(() => {
-      const calls = global.fetch.mock.calls.filter(c => String(c[0]).includes('action=task'))
-      expect(calls.length).toBeGreaterThan(0)
-      expect(JSON.parse(calls[0][1].body)).toMatchObject({ id: 'w1', done: true })
+      const post = global.fetch.mock.calls.find(([u, o]) => String(u).includes('action=leader') && o?.method === 'POST')
+      expect(JSON.parse(post[1].body)).toEqual({ email: 'aimee@technomed.com.au', from: '2026-09-21' })
     })
   })
+})
 
-  it('still draws the week when the worklist will not load', async () => {
-    // A missing to-do list is a smaller problem than a blank screen on the
-    // morning of a list.
-    global.fetch = vi.fn(async url => {
-      if (String(url).includes('action=board')) throw new Error('Upstash is down')
-      if (String(url).includes('/api/guides')) {
-        return { ok: true, json: async () => ({ guides: [], coming: [] }) }
-      }
-      return {
-        ok: true,
-        json: async () => ({ events, syncedAt: '2026-09-21T02:00:00.000Z' }),
-        text: async () => ''
-      }
-    })
+// ─── Never another week's plan (Brent, 6 Nov 2026) ──────────────────────────
+// "The portal says nothing booked when there is." Stepping a week kept drawing
+// the previous week's plan until the new one arrived, so every day read
+// "Nothing booked" on a slow connection — and for good if the fetch failed.
+describe('the week on screen is the week drawn', () => {
+  it('says Loading, not Nothing booked, while another week fetches', async () => {
     show()
     await waitFor(() => expect(screen.getByText('Mardon')).toBeInTheDocument())
+    global.fetch = vi.fn(() => new Promise(() => {}))
+    fireEvent.click(screen.getByLabelText(/next week/i))
+    await waitFor(() => expect(screen.getByText('Loading…')).toBeInTheDocument())
+    expect(screen.queryByText('Mardon')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Nothing booked/)).not.toBeInTheDocument()
+  })
+
+  it('says it could not load, rather than that nothing is booked', async () => {
+    show()
+    await waitFor(() => expect(screen.getByText('Mardon')).toBeInTheDocument())
+    global.fetch = vi.fn(async () => { throw new Error('offline') })
+    fireEvent.click(screen.getByLabelText(/next week/i))
+    await waitFor(() => expect(screen.getByText(/could not be loaded/)).toBeInTheDocument())
+    expect(screen.queryByText(/Nothing booked/)).not.toBeInTheDocument()
+  })
+})
+
+// ─── The band (Brent, 6 Nov 2026): Header A on desktop, C on a phone ────────
+describe('the top band', () => {
+  it('carries the logo, and no glance line repeating the day and the leader', async () => {
+    // Brent, 25 Nov 2026: "The Team leader is written twice. The date is
+    // written twice." The strip says the day, the line under it the leader.
+    show()
+    await waitFor(() => expect(screen.getByText('Mardon')).toBeInTheDocument())
+    expect(screen.getByAltText(/TechnoMed/)).toBeInTheDocument()
+    expect(document.querySelector('[data-glance]')).toBeNull()
+    expect(document.querySelector('[data-leading-tile]')).toBeNull()
+    expect(screen.queryByText(/^Today 21 Sep$/)).not.toBeInTheDocument()
+  })
+})
+
+describe('the band, as revised (Brent, 6 Nov 2026)', () => {
+  it('has no Mine button', async () => {
+    show()
+    await waitFor(() => expect(screen.getByText('Mardon')).toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: 'Mine' })).not.toBeInTheDocument()
+  })
+  it('shows just the tile mark on a phone', async () => {
+    show()
+    await waitFor(() => expect(screen.getByText('Mardon')).toBeInTheDocument())
+    expect(screen.getByAltText('TechnoMed').getAttribute('src')).toBe('/logo-mark.png')
+  })
+})
+
+describe('ETBS without a list place (Brent, 9 Nov 2026)', () => {
+  it('draws the card with the ETBS tag instead of crashing the Cases tab', async () => {
+    events = [ev('e1', 'Testcase MARINER MIS - Dubey',
+      'Surgeon: Dubey\nPatient: Testcase\nHospital: RHH\nProcedure: T8-T11 MIS Pedicle Screw Fixation\n'
+      + 'Kit: Mariner MIS (Consignment)\n\nETBS: Yes', { colorId: '8' })]
+    show()
+    await waitFor(() => expect(screen.getByText('Testcase')).toBeInTheDocument())
+    expect(document.querySelector('[data-etbs]')).not.toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+})
+
+describe('only kit jobs on the Cases page (Brent, 17 Nov 2026)', () => {
+  it('keeps a move, a tray back, a restock and a dispatch; drops a free-text job', async () => {
+    const { kitJobs } = await import('./CaseWeek.jsx')
+    const jobs = kitJobs([
+      { id: 'a', kind: 'move', thing: 'Diplomat' },
+      { id: 'b', kind: 'return' },
+      { id: 'c', kind: 'restock' },
+      { id: 'd', suggested: true, kind: 'dispatch' },
+      { id: 'e', kind: 'other', what: 'Ring the CSSD' },
+      { id: 'f', kind: 'move', done: true }
+    ])
+    expect(jobs.map(j => j.id)).toEqual(['a', 'b', 'c', 'd'])
+  })
+  // Brent, 25 Nov 2026: an ongoing project naming a kit is not a Cases job.
+  it('drops a "something else" job that names a kit but moves nothing', async () => {
+    const { kitJobs } = await import('./CaseWeek.jsx')
+    const jobs = kitJobs([
+      { id: 'p', kind: 'other', thing: 'Look at new drill guide and reengineering the fixed drill' },
+      { id: 'q', kind: 'other', thing: 'Take the fixed drill to RHH' },
+      { id: 'r', kind: 'other', thing: 'Get the Diplomat tray back from Calvary' }
+    ])
+    expect(jobs.map(j => j.id)).toEqual(['q', 'r'])
+  })
+})
+
+describe('a two-stage case (Brent, 27 Nov 2026)', () => {
+  const staged = () => ev('s1', 'Testa MARINER MIS - Gupta',
+    'Surgeon: Gupta\nPatient: Testa\nHospital: RHH\n'
+    + 'Procedure: Stage 2: L5/S1 MIS Pedicle Screw Fixation\nKit: Mariner MIS (Consignment)\n\n'
+    + 'LHC ALIF Stage 1 then Mariner back up stage 2', { colorId: '3' })
+
+  it('shows both stages on the day card, the other company\'s greyed', async () => {
+    events = [staged()]
+    show()
+    await waitFor(() => expect(screen.getByText('Testa')).toBeInTheDocument())
+    const rows = document.querySelectorAll('[data-case-stages] [data-stage]')
+    expect([...rows].map(r => [r.dataset.stage, r.dataset.stageOurs])).toEqual([['1', 'no'], ['2', 'yes']])
+    expect(rows[0].textContent).toMatch(/Life Healthcare, not us/)
+    expect(rows[1].textContent).toMatch(/L5\/S1 .*Pedicle Screw Fixation/)
+  })
+
+  it('shows the same stages in the week view', async () => {
+    events = [staged()]
+    show()
+    fireEvent.click(await waitFor(() => screen.getByRole('tab', { name: 'Week' })))
+    await waitFor(() => expect(screen.getByText('Testa')).toBeInTheDocument())
+    const rows = document.querySelectorAll('[data-case-stages] [data-stage]')
+    expect([...rows].map(r => r.dataset.stageOurs)).toEqual(['no', 'yes'])
+  })
+
+  it('knows Forza is consigned at RHH', async () => {
+    events = [ev('f1', 'Drewe FIREBIRD - JPW', 'Surgeon: JPW\nPatient: Drewe\nHospital: RHH\n'
+      + 'Procedure: L4/5 PLIF\nKit: Firebird (Consignment) / Forza', { colorId: '3' })]
+    show()
+    await waitFor(() => expect(screen.getByText('Drewe')).toBeInTheDocument())
+    expect(screen.queryByText(/supply\?/)).not.toBeInTheDocument()
+  })
+})
+
+describe('who is on call at the weekend (Brent, 5 Dec 2026)', () => {
+  it('shows the on-call chip on a Saturday with nothing booked', async () => {
+    vi.setSystemTime(new Date('2026-09-26T02:00:00.000Z')) // Saturday, midday Hobart
+    events = [{
+      id: 'oc1', summary: 'Mat on Call 5:00pm Fri - 7:30am Mon', description: '',
+      colorId: '8', start: { date: '2026-09-25' }, end: { date: '2026-09-29' }
+    }]
+    show()
+    await waitFor(() => expect(document.querySelector('[data-on-call-chip]')?.textContent).toMatch(/On call: Mat/))
+  })
+
+  it('shows it on the Lists view too (Brent, 7 Dec 2026)', async () => {
+    vi.setSystemTime(new Date('2026-09-26T02:00:00.000Z')) // Saturday, midday Hobart
+    events = [{
+      id: 'oc1', summary: 'Mat on Call 5:00pm Fri - 7:30am Mon', description: '',
+      colorId: '8', start: { date: '2026-09-25' }, end: { date: '2026-09-28' }
+    }]
+    show()
+    fireEvent.click(await waitFor(() => screen.getByRole('tab', { name: 'Lists' })))
+    await waitFor(() => expect(document.querySelector('[data-lists-on-call] [data-on-call-chip]')?.textContent).toMatch(/On call: Mat/))
   })
 })

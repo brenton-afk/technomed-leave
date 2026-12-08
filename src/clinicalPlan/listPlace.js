@@ -229,12 +229,16 @@ const COUNTS = {
  */
 const PROCEDURES = [
   [/\bmicro\s*disc(?:ectom(?:y|ies))?\b/i, 'Microdiscectomy'],
+  // Brent, 1 Dec 2026: "1. transphenoidal" was read as an unnamed case.
+  [/\btrans\s*-?\s*sphen\w*|\bpituitar(?:y|ies)\b/i, 'Transphenoidal'],
   [/\bcrani(?:o|os|s|otom(?:y|ies)|ectom(?:y|ies))?\b/i, 'Craniotomy'],
   [/\bdisc(?:ectom(?:y|ies)|s)?\b/i, 'Discectomy'],
   [/\blami(?:nectom(?:y|ies)|s)?\b/i, 'Laminectomy'],
   [/\bdecompress(?:ion|ions)?\b/i, 'Decompression'],
   [/\bacdf?s?\b/i, 'ACDF'],
-  [/\b[pta]lifs?\b/i, 'Interbody fusion'],
+  [/\bplifs?\b/i, 'PLIF'],
+  [/\btlifs?\b/i, 'TLIF'],
+  [/\balifs?\b/i, 'ALIF'],
   [/\bfusions?\b/i, 'Fusion'],
   [/\bshunts?\b/i, 'Shunt'],
   [/\bbiops(?:y|ies)\b/i, 'Biopsy'],
@@ -266,6 +270,12 @@ export function casesAhead(text) {
   const said = String(text || '').trim().replace(LEAD_IN, '')
   if (!said) return []
 
+  // A numbered running order — "1. transphenoidal, 2. PLIF, 3. ACDF, 4.
+  // Discectomy" — is one case per number, never "2 PLIFs, 3 ACDFs" (Brent,
+  // 1 Dec 2026: the discectomy before Thani's case was lost that way).
+  const numbered = numberedCases(said)
+  if (numbered.length) return numbered
+
   const out = []
   // "two cranis and a discectomy" → ["two cranis", "a discectomy"]. Also
   // handles "2 cranis, 1 disc" and "a crani then a lami".
@@ -281,13 +291,107 @@ export function casesAhead(text) {
     if (count < 1 || count > 10) continue
 
     const found = PROCEDURES.find(([pattern]) => pattern.test(part))
-    // A count with no procedure on it is still a case somebody has to wait
-    // for; it just has no name yet.
-    const named = found ? found[1] : (digits || (word && COUNTS[word[1].toLowerCase()])
-      ? 'Case'
-      : null)
+    const counted = digits || (word && COUNTS[word[1].toLowerCase()])
+    // Counted but not a procedure on the list above: the words as the team
+    // typed them, not the word "Case". "After a VNS battery change" is a VNS
+    // battery change — "the list view also needs to show what the other cases
+    // are, not just the word 'case'" (Brent, 2 Nov 2026). Only a bare count
+    // ("two cases", "3") still has nothing better to say than "Case".
+    const asTyped = counted && part.replace(/^(\d{1,2}|[a-z]+)\s*(?:x\s*)?/i, '').trim()
+    const plain = asTyped && !/^(?:cases?|lists?|others?|more)?$/i.test(asTyped)
+    const named = found && found[1] !== 'Case'
+      ? found[1]
+      : plain
+        ? asTyped.charAt(0).toUpperCase() + asTyped.slice(1)
+        : (found || counted ? 'Case' : null)
     if (!named) continue
     for (let i = 0; i < count; i++) out.push(named)
   }
   return out
+}
+
+/**
+ * Another surgeon's whole list, as told on one of our bookings: "following
+ * after Ankush's list … 1. transphenoidal, 2. PLIF, 3. ACDF, 4. Discectomy"
+ * → { who: 'Ankush', cases: ['Transphenoidal', 'PLIF', 'ACDF', 'Discectomy'] }.
+ * Only a numbered list counts — that is the hospital's running order.
+ */
+export function toldListOf(text) {
+  const who = listBefore(text)
+  if (!who) return null
+  const cases = numberedCases(String(text || '').replace(LEAD_IN, ''))
+  return cases.length ? { who, cases } : null
+}
+
+/** "1. x, 2. y" or "1) x 2) y" → one name per numbered item, in order. */
+function numberedCases(said) {
+  const items = [...said.matchAll(/(?:^|[\s,;(])(\d{1,2})\s*[.)]\s+([^,;]+?)(?=\s*(?:[,;]|\band\b|\bthen\b|\s\d{1,2}\s*[.)]\s|$))/gi)]
+  if (items.length < 2) return []
+  return items.map(([, , what]) => {
+    const part = what.trim()
+    const found = PROCEDURES.find(([pattern]) => pattern.test(part))
+    if (found && found[1] !== 'Case') return found[1]
+    return part.charAt(0).toUpperCase() + part.slice(1)
+  })
+}
+
+/** Whose list runs before ours, when the words say ("after Ankush's list …"). */
+export function listBefore(text) {
+  const hit = /\b([A-Z][a-z]+(?:[-'’][A-Za-z]+)?)[’']s\s+list\b/.exec(String(text || ''))
+  return hit ? hit[1] : ''
+}
+
+/**
+ * Making room on a list (Brent, 8 Nov 2026: "If it put the add-on 1st then
+ * other cases need to move automatically into 2nd and 3rd place").
+ *
+ * `target` is the case just placed ({ position, session }); `others` are the
+ * other cases on the same surgeon's list at the same hospital that day
+ * ({ id, position, session }). Returns the moves — [{ id, position }] — that
+ * push whoever holds the place down one, and whoever that lands on down one
+ * more, stopping at the first gap. A morning place never moves an afternoon
+ * case; a case with no session recorded is treated as on the same list.
+ */
+/**
+ * A case already on the list moving from one place to another (Brent, 9 Nov
+ * 2026: two cases, 1st and 2nd; the 1st set to 2nd should bring the other up
+ * to 1st, not push it to 3rd). Only the cases between the old place and the
+ * new one move, each one place towards the gap the case left — so a place
+ * held by somebody else's case (a gap in our numbers) is never filled or
+ * taken. Without a usable old place it is a new arrival: makeRoomFor.
+ */
+export function moveWithinList(target, from, others = []) {
+  const to = Number(target?.position)
+  const was = Number(from)
+  if (!Number.isInteger(was) || was < 1) return makeRoomFor(target, others)
+  if (!Number.isInteger(to) || to < 1 || to === was) return []
+  const sameList = others
+    .filter(o => Number.isInteger(Number(o?.position)) && Number(o.position) >= 1)
+    .filter(o => !target.session || !o.session || o.session === target.session)
+  if (to > was) {
+    return sameList
+      .filter(o => o.position > was && o.position <= to)
+      .map(o => ({ id: o.id, position: o.position - 1 }))
+  }
+  return sameList
+    .filter(o => o.position >= to && o.position < was)
+    .map(o => ({ id: o.id, position: o.position + 1 }))
+}
+
+export function makeRoomFor(target, others = []) {
+  const at = Number(target?.position)
+  if (!Number.isInteger(at) || at < 1) return []
+  const sameList = others
+    .filter(o => Number.isInteger(Number(o?.position)) && Number(o.position) >= 1)
+    .filter(o => !target.session || !o.session || o.session === target.session)
+    .sort((a, b) => a.position - b.position)
+  const moves = []
+  let next = at
+  for (const o of sameList) {
+    if (o.position < next) continue
+    if (o.position > next) break
+    next += 1
+    moves.push({ id: o.id, position: next })
+  }
+  return moves
 }

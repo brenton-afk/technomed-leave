@@ -215,6 +215,16 @@ describe('navigation on a kit line', () => {
     }
   })
 
+  // Brent, 11 Nov 2026: "'Spinal' is not a system" — Edit booking offered
+  // supply buttons for it, left over from "Spinal Brainlab".
+  it('does not take a bare "Spinal" for a system', () => {
+    expect(isNavigationOnly('Spinal')).toBe(true)
+    expect(isNavigationOnly('Cranial')).toBe(true)
+    expect(systemsToSupply({ kit: 'Diplomat (Consignment) + Cascadia (Consignment) + Spinal + BRAINLAB AIRO & CURVE' }))
+      .toEqual(['Diplomat', 'Cascadia'])
+    expect(isNavigationOnly('Reform Cervical')).toBe(false)
+  })
+
   it('keeps a system that merely happens to use navigation', () => {
     // AIRO_SIGNALS matches Mariner on purpose — a Mariner case needs a badge —
     // so testing for navigation alone would throw the system away with it.
@@ -369,4 +379,94 @@ describe('both cards say the same things', () => {
     /implantQuestion\(surgicalCase\)/)
   both('says a booking is waiting on its name', /patientLabel\(surgicalCase\)/)
   both('leaves navigation out of the supply line', /suppliesFor\(surgicalCase\)/)
+})
+
+// "If the booking comes through for ACDFs with JPW, the portal can assume it
+// is Lonestar … two consignment Lonestar kits at Calvary so no loan set
+// required." — Brent, 2 Nov 2026.
+describe('the kit assumed for a booking that names none', async () => {
+  const { assumedKit } = await import('./deduceKit.js')
+  const { loanNeed } = await import('./inventory.js')
+
+  it('is Lonestar, from the shelf, for a JPW ACDF at either hospital', () => {
+    expect(assumedKit({ surgeon: 'JPW', procedure: 'C5/6 ACDF', hospital: 'CLV', kit: '' }))
+      .toMatchObject({ kit: 'Lonestar (Consignment)', supply: 'Consignment' })
+    expect(assumedKit({ surgeon: 'JPW', procedure: 'C5/6 + C6/7 ACDF', hospital: 'RHH', kit: '' }))
+      .toMatchObject({ kit: 'Lonestar (Consignment)' })
+  })
+
+  it('says no loan set is needed at Calvary', () => {
+    expect(loanNeed('Lonestar', 'CLV').reason).toMatch(/Two consignment Lonestar kits at CLV — no loan set needed/)
+  })
+
+  it('assumes nothing when a kit is named, the operation is another, or nothing is recorded', () => {
+    expect(assumedKit({ surgeon: 'JPW', procedure: 'C5/6 ACDF', hospital: 'CLV', kit: 'CYLOX' })).toBeNull()
+    expect(assumedKit({ surgeon: 'JPW', procedure: 'L5/S1 PLIF', hospital: 'CLV', kit: '' })).toBeNull()
+    expect(assumedKit({ surgeon: 'Dubey', procedure: 'C5/6 ACDF', hospital: 'CLV', kit: '' })).toBeNull()
+  })
+})
+
+import { assumedKit as assumeFromRules } from './deduceKit.js'
+describe('an RHH cervical week assumes the usual kit (Brent, 6 Nov 2026)', () => {
+  const kitFor = (surgeon, procedure) => assumeFromRules({ surgeon, procedure, hospital: 'Royal Hobart Hospital', kit: '' })?.system || null
+  it('reads each booking as the surgeon would kit it', () => {
+    expect(kitFor('Fowler', 'C4-C7 laminectomy + C3-C7 posterior screw fixation')).toBe('Reform Cervical')
+    expect(kitFor('Fowler', 'C4/5 ACDF')).toBe('Dakota')
+    expect(kitFor('JPW', 'C3/4, C4/5 + C5/6 ACDF')).toBe('Lonestar')
+    expect(kitFor('Fowler', 'C5/6 + C6/7 ACDF')).toBe('Dakota')
+    expect(kitFor('Atallah', 'C3-C6 laminectomy, decompression & lateral mass fusion')).toBe('Reform Cervical')
+  })
+  it('still asks when the rules give more than one kit, or none', () => {
+    expect(kitFor('Gupta', 'L4/5 PLIF')).toBe(null)
+    expect(kitFor('Fowler', 'Craniotomy')).toBe(null)
+  })
+  it('a hand-entered booking can leave it to its own ticks', () => {
+    expect(assumeFromRules({ surgeon: 'Fowler', procedure: 'C4/5 ACDF', hospital: 'RHH', kit: '', fromRules: false })).toBe(null)
+  })
+})
+
+import { resolveKit as resolveKitLine } from './systems.js'
+describe('KT is the distributor, not a system (Brent, 6 Nov 2026)', () => {
+  it('drops KT from a kit line', () => {
+    expect(resolveKitLine('KT')).toBe('')
+    expect(resolveKitLine('KT Medical')).toBe('')
+    expect(resolveKitLine('KT Lonestar')).toBe('Lonestar')
+    expect(resolveKitLine('Lonestar (KT)')).toBe('Lonestar')
+    expect(resolveKitLine('Forza XP + Firebird (KT)')).toBe('Forza XP + Firebird')
+  })
+  it('so a JPW ACDF that only said KT is Lonestar', () => {
+    const kit = resolveKitLine('KT')
+    expect(assumeFromRules({ surgeon: 'JPW', procedure: 'C4/5 ACDF', hospital: 'RHH', kit })?.system).toBe('Lonestar')
+  })
+})
+
+import { tmLoanDispatches, dispatchTask } from './dispatch.js'
+describe('two Lonestar cases at RHH on one day (Brent, 6 Nov 2026)', () => {
+  it('the second is a Calvary Loan', () => {
+    expect(assumeFromRules({ surgeon: 'JPW', procedure: 'C4/5 ACDF', hospital: 'RHH', kit: '', nth: 1 }).supply).toBe('Consignment')
+    expect(assumeFromRules({ surgeon: 'JPW', procedure: 'C4/5 ACDF', hospital: 'RHH', kit: '', nth: 2 }).supply).toBe('Calvary Loan')
+  })
+  it('and the week shows the transfer from Calvary the working day before', () => {
+    const cases = [
+      { id: 'a', date: '2026-11-10', start: '08:00', hospital: 'RHH', surgeon: 'JPW', supplies: [{ system: 'Lonestar', supply: 'Consignment' }] },
+      { id: 'b', date: '2026-11-10', start: '10:00', hospital: 'RHH', surgeon: 'JPW', supplies: [{ system: 'Lonestar', supply: 'Calvary Loan' }] }
+    ]
+    const out = tmLoanDispatches(cases)
+    expect(out).toHaveLength(1)
+    expect(out[0]).toMatchObject({ kind: 'transfer', date: '2026-11-09', from: 'Calvary', to: 'RHH', system: 'Lonestar' })
+    expect(dispatchTask(out[0]).what).toBe('Transfer the Lonestar kit from Calvary to RHH')
+  })
+  it('a Monday case borrows on the Friday before', () => {
+    const out = tmLoanDispatches([{ id: 'c', date: '2026-11-16', hospital: 'RHH', surgeon: 'JPW', supplies: [{ system: 'Lonestar', supply: 'Calvary Loan' }] }])
+    expect(out[0].date).toBe('2026-11-13')
+  })
+})
+
+describe('two cases both written as Consignment, one set on the shelf', () => {
+  it('still shows the transfer', () => {
+    const cases = ['a', 'b'].map((id, i) => ({ id, date: '2026-11-10', start: `0${8 + i}:00`, hospital: 'RHH', surgeon: 'JPW', supplies: [{ system: 'Lonestar', supply: 'Consignment' }] }))
+    const out = tmLoanDispatches(cases)
+    expect(out).toHaveLength(1)
+    expect(out[0]).toMatchObject({ kind: 'transfer', caseId: 'b', from: 'Calvary' })
+  })
 })

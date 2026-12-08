@@ -1,10 +1,10 @@
-import React from 'react'
-import { Page, Header, Body, NavCard, SectionLabel, Banner } from '../design/Shell.jsx'
-import { colour, text, space } from '../design/tokens.js'
-import { mayOpenTimesheets } from '../staffConfig.js'
+import React, { useEffect, useState } from 'react'
+import { Page, Header, Body, NavCard, NavGroup, IconTile, SectionLabel, Banner } from '../design/Shell.jsx'
+import { STAFF } from '../staffConfig.js'
+import { colour, text, space, radius, border } from '../design/tokens.js'
 import {
   IconKit, IconStock, IconFolder, IconTasks,
-  IconClock, IconLeave, IconPayslip, IconLock, IconFile, IconLogout, IconAdmin, IconChart
+  IconClock, IconLeave, IconPayslip, IconLock, IconFile, IconLogout, IconAdmin, IconChart, IconChat, IconAlert, IconWallet
 } from '../design/icons.jsx'
 
 // ─── Section hubs ─────────────────────────────────────────────────────────────
@@ -13,118 +13,120 @@ import {
 // makes an app feel cluttered.
 
 export function KitHub({ user, onNavigate }) {
+  // Kit is kit (Brent, 12 Nov 2026): Projects and Team leader moved to their
+  // own homes. Resources came back here on 21 Nov 2026 (Brent).
   return (
     <Page>
-      <Header eyebrow="Kit and reference" title="Kit" subtitle="What's where, and everything you need before a list" />
+      <Header eyebrow="Kit" title="Kit" subtitle="What's where, and what to bring" />
       <Body>
-        <SectionLabel style={{ marginTop: 0 }}>Kit and stock</SectionLabel>
-        <NavCard icon={IconKit} label="Kit Room" tone="accent"
-          detail="What's where, across both hospitals"
-          onClick={() => onNavigate({ tab: 'kit', sub: 'kitroom' })} />
-        <NavCard icon={IconStock} label="Stock take"
-          detail="Not set up yet"
-          onClick={() => onNavigate({ tab: 'kit', sub: 'stock' })} />
-
-        <SectionLabel>Reference</SectionLabel>
-        <NavCard icon={IconFolder} label="Theatre guides"
-          detail="Field references for the systems we carry"
-          onClick={() => onNavigate({ tab: 'kit', sub: 'guides' })} />
-        <NavCard icon={IconFolder} label="Resources"
-          detail="Surgical templates, techniques, implant codes"
-          onClick={() => onNavigate({ tab: 'kit', sub: 'resources' })} />
-
-        <SectionLabel>Team</SectionLabel>
-        {/* Messages used to be here. It has its own tab now — a conversation is
-            not something anybody goes looking for in a kit menu. */}
-        <NavCard icon={IconTasks} label="Projects & actions"
-          detail="Meeting notes and the shared worklist"
-          onClick={() => onNavigate({ tab: 'kit', sub: 'projects' })} />
+        <NavGroup first>
+          <NavCard icon={IconKit} label="Kit Room" tint="teal"
+            detail="What's where, across both hospitals"
+            onClick={() => onNavigate({ tab: 'kit', sub: 'kitroom' })} />
+          <NavCard icon={IconStock} label="Stock take" tint="amber"
+            detail="Not set up yet"
+            onClick={() => onNavigate({ tab: 'kit', sub: 'stock' })} />
+          <NavCard icon={IconFolder} label="Theatre guides" tint="ocean"
+            detail="Field references and surgeon preference cards"
+            onClick={() => onNavigate({ tab: 'kit', sub: 'guides' })} />
+          <NavCard icon={IconFile} label="Resources" tint="grape"
+            detail="ARTG, surgical techniques, rebate codes and tray lists per system"
+            onClick={() => onNavigate({ tab: 'kit', sub: 'resources' })} />
+        </NavGroup>
       </Body>
     </Page>
   )
 }
 
-export function MeHub({ user, onNavigate, onLogout, treasury = false }) {
+// ─── Me (face lift, Brent 12 Nov 2026: "I don't like the blue band at the top
+// with all the buttons … build some style into the whole portal, like we did
+// with the front cases page") ────────────────────────────────────────────────
+// The band carries who you are — your initials, name and role over the logo's
+// tiles. The three things people open most sit under it as tiles; the rest is
+// grouped into settings-style lists instead of a stack of separate boxes.
+
+const initialsOf = name => String(name || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') || '·'
+
+function Avatar({ name }) {
+  return (
+    <span aria-hidden="true" style={{
+      width: 56, height: 56, borderRadius: radius.pill, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
+      background: 'linear-gradient(145deg, #22b39b 0%, #0f7566 100%)', color: 'white', ...text('title'),
+      boxShadow: '0 0 0 3px rgba(255,255,255,0.16), 0 4px 14px rgba(0,0,0,0.3)'
+    }}>{initialsOf(name)}</span>
+  )
+}
+
+function QuickTile({ icon, tint, label, badge, onClick }) {
+  return (
+    <button type="button" onClick={onClick} data-quick-tile={label} style={{
+      position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: space.sm,
+      padding: space.md, background: colour.surface, border: border.hairline, borderRadius: radius.card,
+      boxShadow: '0 1px 2px rgba(4,39,70,0.04), 0 4px 14px rgba(4,39,70,0.05)', textAlign: 'left', minWidth: 0
+    }}>
+      <IconTile icon={icon} tint={tint} size={40} />
+      <span style={{ ...text('bodyStrong'), color: colour.ink }}>{label}</span>
+      {badge > 0 && (
+        <span style={{ ...text('micro'), position: 'absolute', top: 10, right: 10, background: colour.danger, color: 'white', borderRadius: radius.pill, padding: '3px 8px' }}>
+          {badge > 9 ? '9+' : badge}
+        </span>
+      )}
+    </button>
+  )
+}
+
+export function MeHub({ user, onNavigate, onLogout }) {
+  // Me is personal only since 1 Dec 2026 (Brent, option B of the mock-ups):
+  // your pay, your leave, your account. Events, policies, incidents and Admin
+  // moved to the Office tab; Messages is gone ("we aren't using it"); patient
+  // history and filed usage sheets went to Scan.
   const hasTimesheets = user?.staff?.hasTimesheets === true
-  // An admin can open it without being on it — to check it, or to sit with
-  // somebody who is stuck. Filing one is a separate question and still theirs
-  // alone; see mayOpenTimesheets.
-  const canOpen = mayOpenTimesheets(user?.staff)
+  const me = STAFF.find(s => s.email === user?.email)
+  const role = [user?.staff?.role || me?.role, me?.division].filter(Boolean).join(' · ') || 'Staff'
+  const go = target => () => onNavigate(target)
+
+  const first = hasTimesheets
+    ? { icon: IconClock, tint: 'ocean', label: 'Timesheet', to: { tab: 'me', sub: 'timesheets' } }
+    : { icon: IconPayslip, tint: 'slate', label: 'Payslips', to: { tab: 'me', sub: 'payslips' } }
 
   return (
     <Page>
-      <Header
-        eyebrow={user?.staff?.role || 'Staff'}
-        title={user?.name || 'You'}
-        subtitle={user?.email}
-      />
+      <Header lead={<Avatar name={user?.name} />} eyebrow={role} title={user?.name || 'You'} subtitle={user?.email} />
       <Body>
-        {/* Admin moved off the bottom bar to make room for Messages. Five is
-            the limit a bottom bar stays scannable at; an admin is one of two
-            people and knows where to look, while Messages is for all nine
-            several times a day. First card here, so it is no further away
-            than a tab was. */}
-        {(user?.isAdmin || treasury) && (
-          <>
-            <SectionLabel style={{ marginTop: 0 }}>Administration</SectionLabel>
-            {user?.isAdmin && (
-              <NavCard icon={IconAdmin} label="Admin portal" tone="accent"
-                detail="Staff, PINs, approvals and system status"
-                onClick={() => onNavigate({ tab: 'admin', sub: null })} />
-            )}
-            {/* Only when the server has said this person may see it — it
-                answers 404 for everyone not on TREASURY_USERS, admins included. */}
-            {treasury && (
-              <NavCard icon={IconChart} label="Treasury" tone="accent"
-                detail="Private · cash, ATO, Bitcoin and the trust"
-                onClick={() => onNavigate({ tab: 'me', sub: 'treasury' })} />
-            )}
-            <SectionLabel>Pay and time</SectionLabel>
-          </>
-        )}
-        {!user?.isAdmin && !treasury && <SectionLabel style={{ marginTop: 0 }}>Pay and time</SectionLabel>}
-        <NavCard icon={IconClock} label="Timesheets" tone="accent"
-          detail={hasTimesheets
-            ? 'Fortnightly hours for payroll'
-            : canOpen ? 'Not yours to file — open it to check it' : 'Not required for your role'}
-          disabled={!canOpen}
-          onClick={() => onNavigate({ tab: 'me', sub: 'timesheets' })} />
-        <NavCard icon={IconLeave} label="Leave"
-          detail="Apply for annual, personal or TOIL"
-          onClick={() => onNavigate({ tab: 'me', sub: 'leave' })} />
-        <NavCard icon={IconPayslip} label="Payslips"
-          detail="Not set up yet"
-          onClick={() => onNavigate({ tab: 'me', sub: 'payslips' })} />
+        <div data-quick-tiles style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: space.sm, marginBottom: space.lg, maxWidth: 560 }}>
+          <QuickTile icon={first.icon} tint={first.tint} label={first.label} onClick={go(first.to)} />
+          <QuickTile icon={IconLeave} tint="grape" label="My leave" onClick={go({ tab: 'me', sub: 'myleave' })} />
+          <QuickTile icon={IconLeave} tint="teal" label="Apply" onClick={go({ tab: 'me', sub: 'leave' })} />
+        </div>
 
-        <SectionLabel>Your files</SectionLabel>
-        {/* Listed first because it answers the question people actually have.
-            The folder tree below is filed by surgeon and then by month, which
-            is the right way to file and the wrong way to look something up. */}
-        <NavCard icon={IconFile} label="Patient history"
-          detail="Every case filed under a surname, whichever surgeon"
-          onClick={() => onNavigate({ tab: 'me', sub: 'patient' })} />
-        <NavCard icon={IconFile} label="Filed usage sheets"
-          detail="Everything saved to Dropbox from a scan"
-          onClick={() => onNavigate({ tab: 'me', sub: 'usagefiles' })} />
+        <NavGroup label="Pay and leave" first>
+          {/* Only for the people who file one (Brent, 12 Nov 2026). */}
+          {hasTimesheets && (
+            <NavCard icon={IconClock} label="Timesheets" tint="ocean"
+              detail="Fortnightly hours for payroll" onClick={go({ tab: 'me', sub: 'timesheets' })} />
+          )}
+          {/* Your leave coming up, from the portal and the Staff Leave calendar (Toni, 26 Nov 2026). */}
+          <NavCard icon={IconLeave} label="My leave" tint="grape"
+            detail="Your leave coming up — requested and approved" onClick={go({ tab: 'me', sub: 'myleave' })} />
+          <NavCard icon={IconLeave} label="Apply for leave" tint="grape"
+            detail="Annual, personal or TOIL" onClick={go({ tab: 'me', sub: 'leave' })} />
+          {/* The weekend roster and swaps (Brent, 5 Dec 2026). */}
+          <NavCard icon={IconClock} label="On-call swaps" tint="teal"
+            detail="The weekend roster — swap or ask for cover" onClick={go({ tab: 'me', sub: 'oncall' })} />
+          <NavCard icon={IconPayslip} label="Payslips" tint="slate"
+            detail="Not set up yet" onClick={go({ tab: 'me', sub: 'payslips' })} />
+        </NavGroup>
 
-        <SectionLabel>Account</SectionLabel>
-        {/* In settings, where somebody looks for a setting. It used to be a
-            banner inside Messages that appeared when the state warranted one,
-            so finding it meant opening the chat and hoping. */}
-        <NavCard icon={IconLock} label="Notifications"
-          detail="Messages on your phone, on or off"
-          onClick={() => onNavigate({ tab: 'me', sub: 'notifications' })} />
-        <NavCard icon={IconLock} label="Sign-in & Face ID"
-          detail="Manage this device"
-          onClick={() => onNavigate({ tab: 'me', sub: 'security' })} />
-        <NavCard icon={IconLogout} label="Log out"
-          detail={user?.email}
-          onClick={onLogout} />
+        <NavGroup label="Account">
+          <NavCard icon={IconLock} label="Sign-in & Face ID" tint="navy"
+            detail="Manage this device" onClick={go({ tab: 'me', sub: 'security' })} />
+          <NavCard icon={IconLock} label="Notifications" tint="slate"
+            detail="Alerts on your phone, on or off" onClick={go({ tab: 'me', sub: 'notifications' })} />
+          <NavCard icon={IconLogout} label="Log out" tint="rose"
+            detail={user?.email} onClick={onLogout} />
+        </NavGroup>
 
-        {/* Which version this phone is running. It was only on the sign-in
-            screen, which nobody sees once signed in for 30 days — so "am I on
-            the new version?" had no answer on a phone. Tapping it reloads past
-            any saved copy. */}
+        {/* Which version this phone is running; tapping reloads past any saved copy. */}
         <button type="button" onClick={() => { window.location.href = `/?r=${Date.now()}` }}
           style={{ display: 'block', width: '100%', marginTop: space.lg, background: 'none', border: 'none',
             cursor: 'pointer', textAlign: 'center', ...text('micro'), color: colour.inkFaint }}>
@@ -133,6 +135,97 @@ export function MeHub({ user, onNavigate, onLogout, treasury = false }) {
             day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Australia/Hobart' })}`}
           {' · tap to refresh'}
         </button>
+      </Body>
+    </Page>
+  )
+}
+
+/**
+ * The Office tab (Brent, 1 Dec 2026, option B): what belongs to the business
+ * rather than to you. Policies, incidents and events for everyone; Admin's
+ * sections for admins, each one tap away; Treasury for whoever the server says.
+ */
+export function OfficeHub({ user, onNavigate, treasury = false, events = false }) {
+  const go = target => () => onNavigate(target)
+  const admin = user?.isAdmin === true
+  const [pendingLeave, setPendingLeave] = useState(0)
+  const [extras, setExtras] = useState({ commissions: false, stock: false })
+  useEffect(() => {
+    if (!admin) return
+    const headers = { Authorization: `Bearer ${user?.token || ''}` }
+    fetch('/api/admin/applications', { headers })
+      .then(r => r.json()).then(d => setPendingLeave(Array.isArray(d?.pending) ? d.pending.length : 0)).catch(() => {})
+    // Commissions and the stock preview only when the server says so (Brent alone).
+    fetch('/api/xero/info?action=commission-access', { headers })
+      .then(async r => {
+        if (!r?.ok) return
+        const j = await r.json().catch(() => ({}))
+        setExtras({ commissions: true, stock: Boolean(j?.stock) })
+      }).catch(() => {})
+  }, [admin, user?.token])
+  const section = id => go({ tab: 'admin', sub: id })
+
+  return (
+    <Page>
+      <Header eyebrow="TechnoMed" title="Office" />
+      <Body>
+        <NavGroup label="For everyone" first>
+          {/* Meetings, their own section (Brent, 7 Dec 2026): the next agenda,
+              the live meeting, every meeting held and its actions. */}
+          <NavCard icon={IconChat} label="Meetings" tint="ocean"
+            detail="Next agenda, start the meeting, past meetings and their actions" onClick={go({ tab: 'office', sub: 'meetings' })} />
+          {/* Policies and procedures from Dropbox (Brent, 1 Dec 2026). */}
+          <NavCard icon={IconFile} label="Policies & procedures" tint="navy"
+            detail="Leave, WHS, accounts, EAP and more — read on your phone" onClick={go({ tab: 'office', sub: 'policies' })} />
+          {/* Broken implants and instruments, kit problems, near misses (Brent, 1 Dec 2026). */}
+          <NavCard icon={IconAlert} label="Incidents" tint="rose"
+            detail="Report an incident — written up for the distributor" onClick={go({ tab: 'office', sub: 'incidents' })} />
+          {/* Dinners, in-services and RSVPs (Brent, 25 Nov 2026). */}
+          {events && (
+            <NavCard icon={IconChat} label="Events" tint="teal"
+              detail="Invitations, RSVPs, dietary and coffee orders, check-in" onClick={go({ tab: 'office', sub: 'events' })} />
+          )}
+        </NavGroup>
+
+        {admin && (
+          <div data-office-admin>
+            <NavGroup label="Admin · approvals">
+              <NavCard icon={IconLeave} tint="grape" label="Leave" detail="Applications to approve, decline, amend or cancel"
+                badge={pendingLeave || undefined} onClick={section('leave')} />
+              <NavCard icon={IconClock} tint="ocean" label="Timesheets" detail="Approve, try a timesheet as someone, check Xero setup" onClick={section('timesheets')} />
+              <NavCard icon={IconClock} tint="teal" label="TOIL" detail="Balances and the ledger" onClick={section('toil')} />
+            </NavGroup>
+            <NavGroup label="Admin · money">
+              <NavCard icon={IconWallet} tint="amber" label="Invoices & quotes" detail="POs, self-funding quotes, supplier quotes, sales reports" onClick={section('invoices')} />
+              <NavCard icon={IconFile} tint="navy" label="Brainlab invoice" detail="Each month's AIRO and navigation cases" onClick={section('brainlab')} />
+              <NavCard icon={IconFile} tint="teal" label="Price lists" detail="Every distributor's prices and rebate codes" onClick={section('prices')} />
+              <NavCard icon={IconChart} tint="slate" label="Usage checks" detail="What the portal has learned to expect on a usage" onClick={section('learning')} />
+              {extras.commissions && (
+                <NavCard icon={IconChart} tint="navy" label="Commissions" detail="Worked out from Xero before the 1st" onClick={section('commissions')} />
+              )}
+            </NavGroup>
+            <NavGroup label="Admin · products">
+              <NavCard icon={IconStock} tint="sky" label="Labels" detail="Implant labels — edit and print on the Epson" onClick={section('labels')} />
+              {extras.stock && (
+                <NavCard icon={IconStock} tint="teal" label="Stock on hand (preview)" detail="The stock mock-ups to try — only you see this" onClick={section('stock')} />
+              )}
+            </NavGroup>
+            <NavGroup label="Admin · email and system">
+              <NavCard icon={IconChat} tint="sky" label="Supplier notices" detail="Who is told about bookings and loan sets" onClick={section('notices')} />
+              <NavCard icon={IconFile} tint="slate" label="Sent email" detail="Every email the portal has sent" onClick={section('email')} />
+              <NavCard icon={IconLock} tint="rose" label="Staff PINs" detail="Reset a PIN" onClick={section('pins')} />
+              <NavCard icon={IconAdmin} tint="navy" label="System" detail="Xero, Dropbox and connections" onClick={section('system')} />
+            </NavGroup>
+          </div>
+        )}
+
+        {/* Only when the server has said this person may see it. */}
+        {treasury && (
+          <NavGroup label="Private">
+            <NavCard icon={IconChart} label="Treasury" tint="amber"
+              detail="Private · cash, ATO, Bitcoin and the trust" onClick={go({ tab: 'office', sub: 'treasury' })} />
+          </NavGroup>
+        )}
       </Body>
     </Page>
   )

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   inventoryFor, loanNeed, kitArrivalBy, isRush, INVENTORY, dayShortfall, suggestSupply
 } from './inventory.js'
-import { systemsInKit, resolveE4Product, resolveKit, findSystems } from './systems.js'
+import { systemsInKit, resolveE4Product, resolveKit, findSystems, LOAN_SETS } from './systems.js'
 
 // The inventory is dictated knowledge — it lives in people's heads and nowhere
 // else — so these tests are really a written record of what was said, in a form
@@ -18,11 +18,13 @@ describe('where the sets are', () => {
     ['Diplomat', 'CLV', 'none'],     // three consigned
     ['Diplomat', 'RHH', 'none'],     // one consigned
     ['Mariner', 'RHH', 'none'],      // one consigned
-    ['Mariner', 'CLV', 'order'],     // none at Calvary — this one needs a loan
+    ['Mariner', 'CLV', 'none'],      // one Mariner MIS at Calvary (21 Nov 2026)
+    ['Mariner MIS', 'CLV', 'none'],
+    ['Mariner Open', 'CLV', 'ask'],   // only MIS at Calvary — borrow RHH's Open tray, or a loan?
     ['Reform Cervical', 'RHH', 'none'],
     ['Reform Cervical', 'CLV', 'order'],   // RHH only, so Calvary must request
-    ['Global BMD ALIF', 'CLV', 'none'],
-    ['Global BMD ALIF', 'RHH', 'order'],   // Calvary only
+    ['Catenary ALIF', 'CLV', 'none'],
+    ['Catenary ALIF', 'RHH', 'order'],   // Calvary only
     ['MOBIS', 'CLV', 'none'],
     ['MOBIS', 'RHH', 'order'],
     ['Ascot', 'CLV', 'none'],
@@ -33,11 +35,11 @@ describe('where the sets are', () => {
     expect(loanNeed(system, hospital).need).toBe(expected)
   })
 
-  it('knows CYLOX is not consigned yet', () => {
-    // Two loan sets, close to being consigned to Calvary but not yet — so a
-    // CYLOX case still needs a set organised either way.
-    expect(loanNeed('CYLOX', 'CLV').need).toBe('order')
-    expect(loanNeed('CYLOX', 'RHH').need).toBe('order')
+  it('knows CYLOX is consigned at Calvary — two sets (Brent, 11 Nov 2026)', () => {
+    expect(loanNeed('CYLOX', 'CLV')).toMatchObject({ need: 'none', reason: '2 consigned at CLV.' })
+    expect(loanNeed('CYLOX', 'Calvary Lenah Valley').need).toBe('none')
+    // Nothing kept at RHH, so a case there still needs a set organised.
+    expect(loanNeed('CYLOX', 'RHH').need).not.toBe('none')
   })
 
   it('says "check where it is" for a kit that travels', () => {
@@ -104,7 +106,7 @@ describe('sets that are not ours', () => {
   it('says the same for Orthofix Firebird and Forza XP', () => {
     // Peters-Willke cases: we help at RHH, mostly not at Calvary.
     for (const system of ['Orthofix Firebird', 'Forza XP']) {
-      expect(loanNeed(system, 'CLV').reason, system).toMatch(/not us/)
+      expect(loanNeed(system, 'CLV').reason, system).toMatch(/KT Medical cover these unless they ask us to|not us/)
     }
   })
 
@@ -196,9 +198,9 @@ describe('two cases, one kit, same day', () => {
   })
 
   it('asks for a loan when there is nothing to borrow', () => {
-    // Calvary holds no Mariner, so a second one at RHH cannot be covered by
-    // moving a set across.
-    const short = dayShortfall('Mariner', 'RHH', 2)
+    // Calvary holds only a Mariner MIS, so a second Mariner Open at RHH cannot
+    // be covered by moving a set across.
+    const short = dayShortfall('Mariner Open', 'RHH', 2)
     expect(short.from).toBeNull()
     expect(short.reason).toMatch(/loan set has to be requested/)
   })
@@ -236,8 +238,8 @@ describe('the names a system is written under', () => {
   })
 
   it('does the same for the ALIF cage', () => {
-    for (const written of ['Global BMD ALIF', 'E4 Global ALIF']) {
-      expect(systemsInKit(written), written).toContain('Global BMD ALIF')
+    for (const written of ['Catenary ALIF', 'Global BMD ALIF', 'E4 Global ALIF']) {
+      expect(systemsInKit(written), written).toContain('Catenary ALIF')
     }
   })
 
@@ -275,7 +277,7 @@ describe('what Thani writes', () => {
 
   it('does not override a product that was named outright', () => {
     expect(resolveE4Product('E4 Dakota', 'L4/5 PLIF')).toBeNull()
-    expect(resolveE4Product('Global BMD ALIF', 'L5/S1 PLIF')).toBeNull()
+    expect(resolveE4Product('Catenary ALIF', 'L5/S1 PLIF')).toBeNull()
   })
 })
 
@@ -390,11 +392,12 @@ describe('working out the supply from what is where', () => {
     expect(suggestSupply('Diplomat', 'CLV')).toBe('Consignment')
   })
 
-  it('calls a Calvary Mariner case a distributor loan', () => {
-    // Not "there is one at RHH, go and get it". Mariner is consigned at RHH
-    // and a Calvary case still gets a distributor set — which is exactly what
-    // Loane and O'Brien both have.
-    expect(suggestSupply('Mariner', 'CLV')).toBe('Distributor Loan')
+  it('calls a Calvary Mariner Open case a distributor loan, and MIS consignment', () => {
+    // Not "there is one at RHH, go and get it". Calvary holds one Mariner MIS
+    // (21 Nov 2026); an Open case there still gets a distributor set.
+    expect(suggestSupply('Mariner Open', 'CLV')).toBeNull()
+    expect(suggestSupply('Mariner MIS', 'CLV')).toBe('Consignment')
+    expect(suggestSupply('Mariner', 'CLV')).toBe('Consignment')
   })
 
   it('calls the office loan kits ours', () => {
@@ -463,9 +466,17 @@ describe('working out the supply from what is where', () => {
 // repeating, and both were repeated. So it is a test now rather than a comment.
 describe('every kit the inventory knows', () => {
   it('can be found by the reader that looks for kit in a booking', () => {
+    // TechnoMed's own kits (tmKit) are read by LOAN_SETS instead — kit a rep
+    // brings, never mistaken for the implant system — so they are held to
+    // that reader, under the same rule.
     const unfindable = INVENTORY
+      .filter(item => !item.tmKit)
       .map(item => item.system)
       .filter(system => !findSystems(system).length)
+    const tmUnfindable = INVENTORY.filter(item => item.tmKit)
+      .flatMap(item => [item.system, ...(item.aka || [])])
+      .filter(label => !LOAN_SETS.some(set => set.test.test(label)))
+    expect(tmUnfindable, 'TechnoMed kits the loan-set reader cannot see').toEqual([])
     expect(unfindable, 'in the inventory but invisible to findSystems').toEqual([])
   })
 
@@ -478,10 +489,52 @@ describe('every kit the inventory knows', () => {
     //
     // Case is not part of it. The inventory shouts MOBIS and the detector says
     // Mobis; inventoryFor is case-insensitive, so that costs nothing.
-    for (const item of INVENTORY) {
+    for (const item of INVENTORY.filter(i => !i.tmKit)) {
       const found = findSystems(item.system).map(f => f.name)
       const roundTrips = found.some(name => inventoryFor(name)?.system === item.system)
       expect(roundTrips, `${item.system} → ${found.join(', ') || 'nothing'}`).toBe(true)
     }
+  })
+})
+
+// "Need to add TM REMOVAL KIT as an option in kits in PORTAL" — Toni, 3 Nov.
+describe("TechnoMed's own kits", () => {
+  it('are offered as buttons, consigned at Calvary and a TM loan at RHH', async () => {
+    const { SYSTEM_BUTTONS } = await import('./inventory.js')
+    expect(SYSTEM_BUTTONS).toEqual(expect.arrayContaining(['TM Screw Removal', 'TM Locking Distractor']))
+    expect(suggestSupply('TM Screw Removal', 'CLV')).toBe('Consignment')
+    expect(suggestSupply('TM Screw Removal', 'RHH')).toBe('TM Loan')
+    expect(loanNeed('TM Screw Removal', 'RHH').need).toBe('move')
+  })
+  it('are known by the names the team writes', () => {
+    expect(inventoryFor('TM REMOVALS')?.system).toBe('TM Screw Removal')
+    expect(inventoryFor('TM Removal Tray')?.system).toBe('TM Screw Removal')
+  })
+  it('are never read as the implant system on a booking', () => {
+    expect(systemsInKit('Diplomat (Consignment) + TM REMOVALS')).toEqual(['Diplomat'])
+  })
+})
+
+import { suggestSupplyOnDay } from './inventory.js'
+describe('a second case on the day (Toni, 4 Nov 2026)', () => {
+  it('takes the office loan kit once the shelf set is used', () => {
+    expect(suggestSupplyOnDay('Dakota', 'CLV', 1)).toBe('Consignment')
+    expect(suggestSupplyOnDay('Dakota', 'CLV', 2)).toBe('TM Loan')
+    expect(suggestSupplyOnDay('Dakota', 'CLV', 3)).toBe('RHH Loan')
+  })
+})
+
+describe('the Mariner Open add-on tray at RHH (Brent, 21 Nov 2026)', () => {
+  it('a Mariner Open case at Calvary asks: borrow the RHH tray, or a loan?', async () => {
+    const { loanNeed, suggestSupply } = await import('./inventory.js')
+    const v = loanNeed('Mariner Open', 'CLV')
+    expect(v.need).toBe('ask')
+    expect(v.reason).toMatch(/RHH has a Mariner Open add-on tray — borrow it \(RHH Loan\)/)
+    expect(suggestSupply('Mariner Open', 'CLV')).toBeNull()
+  })
+  it('at RHH it is on the shelf, and an MIS at Calvary is not asked', async () => {
+    const { loanNeed } = await import('./inventory.js')
+    expect(loanNeed('Mariner Open', 'RHH').need).toBe('none')
+    expect(loanNeed('Mariner MIS', 'CLV').need).toBe('none')
   })
 })

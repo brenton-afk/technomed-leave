@@ -67,6 +67,16 @@ export const IconMe = p => (
   </Svg>
 )
 
+// A building: the Office tab (policies, incidents, events, admin — Brent, 1 Dec 2026).
+export const IconOffice = p => (
+  <Svg {...p}>
+    <path d="M5 20.5V5.5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v15" />
+    <path d="M15 9.5h3a1 1 0 0 1 1 1v10" />
+    <path d="M3.5 20.5h17" />
+    <path d="M8.5 8h3M8.5 11.5h3M8.5 15h3" />
+  </Svg>
+)
+
 // Sliders rather than a gear: a gear's teeth turn to mush at 24px.
 export const IconAdmin = p => (
   <Svg {...p}>
@@ -228,5 +238,22 @@ export const IconWallet = p => (
     <path d="M3.5 10h17" />
     <path d="M6 6.5l9.5-3 1 3" />
     <circle cx="16.5" cy="14.5" r="1.1" fill="currentColor" stroke="none" />
+  </Svg>
+)
+
+// Two sheets, the front one offset: "copy" in every app the team uses.
+export const IconCopy = p => (
+  <Svg {...p}>
+    <rect x="9" y="9" width="11" height="11" rx="2" />
+    <path d="M5 15V6a2 2 0 0 1 2-2h9" />
+  </Svg>
+)
+
+// Out of the box: the share sheet.
+export const IconShare = p => (
+  <Svg {...p}>
+    <path d="M12 3v12" />
+    <path d="M7 8l5-5 5 5" />
+    <path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" />
   </Svg>
 )

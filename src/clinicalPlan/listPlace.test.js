@@ -240,3 +240,97 @@ describe('the words somebody chose', () => {
     expect(parseListPlace(/^List:\s*(.*)$/m.exec(written)[1])).toEqual(place)
   })
 })
+
+describe('cases in front, as the team wrote them', () => {
+  it('keeps an operation it does not know by name, rather than calling it "Case"', async () => {
+    const { casesAhead } = await import('./listPlace.js')
+    expect(casesAhead('After a VNS Battery Change')).toEqual(['VNS Battery Change'])
+    expect(casesAhead('after two cranis and a discectomy')).toEqual(['Craniotomy', 'Craniotomy', 'Discectomy'])
+    expect(casesAhead('after 2 cases')).toEqual(['Case', 'Case'])
+    expect(casesAhead('after a spine case')).toEqual(['Spine case'])
+  })
+})
+
+describe('making room on a list (Brent, 8 Nov 2026)', () => {
+  it('a case added 1st pushes the 1st and 2nd down to 2nd and 3rd', async () => {
+    const { makeRoomFor } = await import('./listPlace.js')
+    expect(makeRoomFor({ position: 1, session: 'morning' }, [
+      { id: 'nettlefold', position: 1, session: 'morning' },
+      { id: 'chandler', position: 2, session: 'morning' }
+    ])).toEqual([{ id: 'nettlefold', position: 2 }, { id: 'chandler', position: 3 }])
+  })
+
+  it('stops at the first gap, and leaves cases ahead alone', async () => {
+    const { makeRoomFor } = await import('./listPlace.js')
+    expect(makeRoomFor({ position: 2 }, [
+      { id: 'a', position: 1 }, { id: 'b', position: 2 }, { id: 'c', position: 4 }
+    ])).toEqual([{ id: 'b', position: 3 }])
+  })
+
+  it('moves nothing when the place is free, and never crosses morning and afternoon', async () => {
+    const { makeRoomFor } = await import('./listPlace.js')
+    expect(makeRoomFor({ position: 3 }, [{ id: 'a', position: 1 }, { id: 'b', position: 2 }])).toEqual([])
+    expect(makeRoomFor({ position: 1, session: 'morning' }, [{ id: 'pm', position: 1, session: 'afternoon' }])).toEqual([])
+    expect(makeRoomFor({}, [{ id: 'a', position: 1 }])).toEqual([])
+  })
+})
+
+// Brent, 9 Nov 2026: two cases, 1st and 2nd; setting the 1st to 2nd pushed
+// the other to 3rd. A case moving within its own list takes the others
+// with it towards the gap it leaves. Invented ids.
+describe('moving a case within its own list', async () => {
+  const { moveWithinList } = await import('./listPlace.js')
+  it('two cases swap: 1st to 2nd brings the 2nd up to 1st', () => {
+    expect(moveWithinList({ position: 2 }, 1, [{ id: 'b', position: 2 }])).toEqual([{ id: 'b', position: 1 }])
+  })
+  it('later: everyone between closes up; earlier: everyone between goes down one', () => {
+    const others = [{ id: 'b', position: 2 }, { id: 'c', position: 3 }, { id: 'd', position: 4 }]
+    expect(moveWithinList({ position: 3 }, 1, others)).toEqual([{ id: 'b', position: 1 }, { id: 'c', position: 2 }])
+    expect(moveWithinList({ position: 1 }, 4, [{ id: 'a', position: 1 }, { id: 'b', position: 2 }, { id: 'c', position: 3 }]))
+      .toEqual([{ id: 'a', position: 2 }, { id: 'b', position: 3 }, { id: 'c', position: 4 }])
+  })
+  it('a place held by a case not ours is left alone', () => {
+    // We are 1st and 4th; places 2 and 3 are someone else's. Moving ours from 1st to 3rd moves nobody of ours.
+    expect(moveWithinList({ position: 3 }, 1, [{ id: 'd', position: 4 }])).toEqual([])
+  })
+  it('another session is untouched, and no old place means a new arrival', () => {
+    expect(moveWithinList({ position: 2, session: 'morning' }, 1, [{ id: 'pm', position: 2, session: 'afternoon' }])).toEqual([])
+    expect(moveWithinList({ position: 1 }, undefined, [{ id: 'a', position: 1 }, { id: 'b', position: 2 }]))
+      .toEqual([{ id: 'a', position: 2 }, { id: 'b', position: 3 }])
+  })
+})
+
+describe('a numbered running order (Brent, 1 Dec 2026)', () => {
+  it('reads one case per number, not counts', async () => {
+    const { casesAhead, listBefore } = await import('./listPlace.js')
+    const words = 'Following after Ankush’s list is finished which is 1. transphenoidal, 2. PLIF, 3. ACDF, 4. Discectomy'
+    expect(casesAhead(words)).toEqual(['Transphenoidal', 'PLIF', 'ACDF', 'Discectomy'])
+    expect(listBefore(words)).toBe('Ankush')
+    expect(casesAhead('after 1) crani 2) lami')).toEqual(['Craniotomy', 'Laminectomy'])
+    expect(casesAhead('after a PLIF')).toEqual(['PLIF'])
+  })
+
+  it('shows another surgeon’s list ahead of a case that is 1st on its own', async () => {
+    const { parseListPlace } = await import('./listPlace.js')
+    const { rowsFor } = await import('../pages/cases/ListOrder.jsx')
+    const listPlace = parseListPlace('1st · afternoon · from Approx 4.30pm · Following after Ankush’s list is finished which is 1. transphenoidal, 2. PLIF, 3. ACDF, 4. Discectomy')
+    const rows = rowsFor([{ id: 'b', listPlace }])
+    expect(rows.filter(r => r.ahead).map(r => r.what)).toEqual(['Transphenoidal', 'PLIF', 'ACDF', 'Discectomy'])
+    expect(rows.find(r => r.before).what).toBe("Ankush's list first")
+    expect(rows.at(-1).at).toBe(1)
+  })
+})
+
+describe("another surgeon's list told on our booking (Brent, 1 Dec 2026)", () => {
+  it("shows the cases after ours on that surgeon's list", async () => {
+    const { parseListPlace } = await import('./listPlace.js')
+    const { rowsFor, toldLists } = await import('../pages/cases/ListOrder.jsx')
+    const berwick = { id: 'b', surgeon: 'Thani', listPlace: parseListPlace('1st · afternoon · Following after Ankush’s list is finished which is 1. transphenoidal, 2. PLIF, 3. ACDF, 4. Discectomy') }
+    const ball = { id: 'ba', surgeon: 'Gupta', listPlace: parseListPlace('2nd') }
+    const mck = { id: 'mk', surgeon: 'Gupta', listPlace: parseListPlace('3rd') }
+    const told = toldLists([berwick, ball, mck])
+    expect(told.Gupta).toEqual(['Transphenoidal', 'PLIF', 'ACDF', 'Discectomy'])
+    const rows = rowsFor([ball, mck], { told: told.Gupta })
+    expect(rows.map(r => r.surgicalCase?.id || `${r.at}:${r.what}`)).toEqual(['1:Transphenoidal', 'ba', 'mk', '4:Discectomy'])
+  })
+})

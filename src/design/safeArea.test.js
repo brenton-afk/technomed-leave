@@ -24,12 +24,9 @@ describe('the viewport', () => {
     expect(viewport).toContain('viewport-fit=cover')
   })
 
-  it('does not block pinch-zoom', () => {
-    // This app is used to read case detail and handwritten forms. `maximum-scale`
-    // and `user-scalable=no` were removed with the viewport fix rather than
-    // carried along by habit.
-    expect(viewport).not.toMatch(/maximum-scale/)
-    expect(viewport).not.toMatch(/user-scalable\s*=\s*no/)
+  it('holds the page at 1:1, pinch kept only where it is needed', () => {
+    // Brent, 6 Nov 2026: the page kept not holding its size. See lockZoom.js.
+    expect(viewport).toMatch(/maximum-scale=1/)
   })
 })
 
@@ -60,7 +57,9 @@ describe('the app shell', () => {
   const app = read('src/App.jsx')
 
   it('keeps the tab bar above the home indicator', () => {
-    expect(app).toMatch(/paddingBottom: 'env\(safe-area-inset-bottom/)
+    // Through --tm-bottom-inset, which only a short iOS viewport turns off
+    // (src/appHeight.js); everywhere else it is the inset itself.
+    expect(app).toMatch(/paddingBottom: 'var\(--tm-bottom-inset, env\(safe-area-inset-bottom/)
   })
 
   // There was a test here asserting the content reserved `76px + inset` of
@@ -75,14 +74,14 @@ describe('the app shell', () => {
 })
 
 describe('every screen with its own navy header', () => {
-  // Two screens predate the design system and draw their own. Both hardcoded a
+  // Screens that predate the design system and draw their own. They hardcoded a
   // 56px top padding, which is one particular iPhone's status bar: too much on a
-  // desktop, too little on the newest phones.
-  const bespoke = ['src/pages/UsageScan.jsx', 'src/pages/admin/AdminPortal.jsx']
-
-  it.each(bespoke)('%s uses the inset rather than a fixed guess', file => {
-    const source = read(file)
-    expect(source).toMatch(/env\(safe-area-inset-top/)
+  // desktop, too little on the newest phones. UsageScan left this list on
+  // 6 Nov 2026 — it now uses Shell's Header, which carries the inset itself.
+  // AdminPortal left on 15 Nov 2026 — it is a hub on Shell's Header now.
+  it('Admin uses the shared Header, which carries the inset', () => {
+    const source = read('src/pages/admin/AdminPortal.jsx')
+    expect(source).toMatch(/<Header /)
     expect(source, 'a hardcoded status-bar height').not.toMatch(/paddingTop\s*:\s*56\b/)
   })
 })
@@ -97,9 +96,11 @@ describe('full-screen overlays', () => {
     expect(camera).toMatch(/env\(safe-area-inset-top/)
   })
 
-  it('the timesheet bar sits above a tab bar that has grown', () => {
+  it('the timesheet total bar is sticky in the page, never fixed over the grid (15 Nov 2026)', () => {
+    // A fixed bar guessed the tab bar's height and sat over the leave row.
     const timesheets = read('src/pages/Timesheets.jsx')
-    expect(timesheets).toMatch(/bottom: 'calc\(70px \+ env\(safe-area-inset-bottom/)
+    expect(timesheets).toMatch(/data-total-bar style=\{\{ position: 'sticky', bottom: 0/)
+    expect(timesheets).not.toMatch(/bottom: 'calc\(70px/)
   })
 })
 
@@ -108,7 +109,10 @@ describe('no screen is left out', () => {
   // screen" is not something a test can infer. Anything added to src/pages that
   // draws its own has to be accounted for here deliberately.
   const HANDLED = new Set([
-    'UsageScan.jsx', 'PinScreen.jsx', 'admin/AdminPortal.jsx', 'scan/CameraSheet.jsx'
+    'UsageScan.jsx', 'PinScreen.jsx', 'admin/AdminPortal.jsx', 'scan/CameraSheet.jsx',
+    // A guest's invitation page, outside the signed-in shell: its white top
+    // bar pads itself below the clock.
+    'events/GuestPage.jsx'
   ])
   // Drawn inside another screen's frame, so the frame's insets already apply.
   const INSIDE_ANOTHER = new Set([
@@ -116,22 +120,32 @@ describe('no screen is left out', () => {
     // The project screens. All three are drawn inside Projects.jsx, which has
     // the Header and the page ground — the board and the list are sections of
     // it, and the task sheet is handed a fixed, inset backdrop by its caller.
-    'projects/ProjectList.jsx', 'projects/ProjectBoard.jsx', 'projects/TaskSheet.jsx',
+    'projects/ProjectList.jsx', 'projects/ProjectBoard.jsx', 'projects/TaskSheet.jsx', 'projects/Workspace.jsx', 'projects/MyToDo.jsx',
     // A sheet over everything, with its own fixed backdrop.
     'voice/VoiceSheet.jsx',
     // A section of the kit sheet, which owns the backdrop.
-    'kit/TrayList.jsx', 'kit/EditableTray.jsx',
+    'kit/TrayList.jsx', 'kit/moveParts.jsx', 'kit/EditableTray.jsx', 'kit/KitDocs.jsx', 'kit/FromDropbox.jsx', 'kit/AttachAgreements.jsx',
     // Part of the auto-add card and the booking sheets.
-    'cases/KitPicker.jsx',
+    'cases/KitPicker.jsx', 'cases/BrainlabBilling.jsx',
+    // The set-aside list inside the bookings Inbox sheet.
+    'cases/SetAsideEmails.jsx',
+    'cases/LoanTrail.jsx',
+    'cases/KitAfterCase.jsx', 'cases/OutriggerOptOut.jsx', 'cases/InSituPicker.jsx', 'cases/SelfFundingQuote.jsx',
+    // A section of the usage screen after filing.
+    'scan/RegistrarText.jsx', 'scan/AmendUsage.jsx', 'scan/BoostForm.jsx', 'scan/CaseFiles.jsx',
+    // The Scan tab's wrapper and its Usage | Resupply switch: drawn inside
+    // UsageScan's or ResupplyScan's header.
+    'ScanTab.jsx', 'scan/ScanKind.jsx', 'scan/ScanPages.jsx',
+   
     // Full-bleed on purpose, like the PIN screen it stands in for.
     'LockScreen.jsx',
     'admin/StaffPins.jsx', 'admin/SystemStatus.jsx', 'admin/TimesheetApprovals.jsx',
-    'admin/EmailLog.jsx', 'admin/ToilLedger.jsx', 'admin/NoticeSettings.jsx',
+    'admin/EmailLog.jsx', 'admin/ToilLedger.jsx', 'admin/NoticeSettings.jsx', 'admin/Invoices.jsx', 'admin/Commissions.jsx', 'admin/PriceLists.jsx', 'admin/UsageLearning.jsx', 'admin/PrepareQuote.jsx', 'admin/BrainlabInvoice.jsx', 'admin/AmendLeave.jsx',
     // Chooses between two screens and renders its switcher inside whichever
     // one's Header is showing. It draws no chrome of its own to inset.
     'Cases.jsx',
     // A panel inside the New booking sheet, which already carries the insets.
-    'cases/DictateBooking.jsx',
+    'cases/DictateBooking.jsx', 'cases/PasteMessage.jsx', 'cases/InSitu.jsx',
     // The calendar inside the leave form, which has the Header above it.
     'leave/DateRange.jsx',
     // A strip inside the Cases header, which carries the insets itself.
@@ -141,6 +155,13 @@ describe('no screen is left out', () => {
     // Cards, tables and fields shared by the Treasury screens, each of which
     // has its own Header.
     'treasury/ui.jsx',
+    // Suggested to-dos, drawn in the body of the Projects page under its Header.
+    'projects/Suggested.jsx',
+    // The microphone in the quick-add, inside the Projects page.
+    // Photos and their wash, drawn inside the Events pages' own photo heroes,
+    // which carry env(safe-area-inset-top) themselves.
+    'events/photos.jsx',
+    'projects/VoiceTask.jsx', 'projects/MeetingReport.jsx', 'projects/Agenda.jsx', 'projects/SavedAgendas.jsx', 'projects/LiveMeeting.jsx',
   ])
 
   it('accounts for every screen that does not use the shared header', () => {

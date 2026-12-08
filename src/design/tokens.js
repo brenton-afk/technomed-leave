@@ -41,7 +41,33 @@ export const colour = {
   successSoft: '#e8f4f2'
 }
 
+// Where a kit lives, told apart at a glance in the kit room (Brent, 2 Nov
+// 2026): Calvary pale blue to go with its logo, RHH pale red, the TechnoMed
+// office the brand's own teal. Kept apart from `colour` on purpose — these
+// name places, they are not warnings, and RHH's red must never be read as an
+// error, nor danger's red reused for a hospital.
+export const site = {
+  CLV: { soft: '#edf4fc', line: '#bcd4ee', ink: '#1d5a9e', name: 'Calvary' },
+  RHH: { soft: '#fcf0ef', line: '#efc3be', ink: '#a3271d', name: 'RHH' },
+  office: { soft: '#e8f4f2', line: '#b5ddd5', ink: '#0f7566', name: 'TM office / Warehouse' }
+}
+
 // Closed set. `size` is px, `line` is a unitless line-height.
+// Who's where (Brent, 25 Nov 2026): a ring and a wash per status. Away and
+// Leave share the leave colour on purpose — "that flags it in the same way
+// for the team".
+export const statusTint = {
+  theatre: { ring: '#189a85', soft: '#e8f4f2', ink: '#0f7566' },
+  office: { ring: '#3b78c2', soft: '#e1ecf8', ink: '#24548f' },
+  wfh: { ring: '#5b8fd1', soft: '#e8f0fa', ink: '#2f5f9a' },
+  training: { ring: '#d98a3a', soft: '#fcebd9', ink: '#94500f' },
+  away: { ring: '#8e24aa', soft: '#f3e5f7', ink: '#6a1b80' },
+  leave: { ring: '#8e24aa', soft: '#f3e5f7', ink: '#6a1b80' },
+  notworking: { ring: '#7b8794', soft: '#eef1f4', ink: '#4b5865' },
+  boysweek: { ring: '#c2862f', soft: '#fbf1e1', ink: '#8a5a12' },
+  none: { ring: '#d3dae4', soft: '#f6f8fa', ink: '#93a1ad' }
+}
+
 export const type = {
   display: { size: 25, line: 1.18, weight: 700, spacing: '-0.4px' },
   title: { size: 19, line: 1.25, weight: 700, spacing: '-0.2px' },
@@ -102,5 +128,27 @@ export function card(extra = {}) {
     border: border.hairline,
     borderRadius: radius.card,
     ...extra
+  }
+}
+
+// ─── Button faces, direction A (Brent, 12 Nov 2026: "Go with A") ────────────
+// The one look for a button across the portal: primary a teal with a soft
+// light on top and a shadow under it; secondary white, raised a hair; navy
+// for a chosen chip or the main action on a dark-on-light control. Spread
+// into a button's style after its size and type.
+export const face = {
+  primary: {
+    background: `linear-gradient(180deg, #1fae97 0%, ${colour.accent} 55%, ${colour.accentDeep} 100%)`,
+    color: '#ffffff', border: '1px solid transparent',
+    boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.22), 0 2px 8px rgba(15,117,102,0.28)'
+  },
+  secondary: {
+    background: colour.surface, color: colour.navy, border: `1px solid ${colour.line}`,
+    boxShadow: '0 1px 2px rgba(4,39,70,0.06)'
+  },
+  navy: {
+    background: `linear-gradient(180deg, ${colour.navySoft} 0%, ${colour.navy} 100%)`,
+    color: '#ffffff', border: '1px solid transparent',
+    boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.14), 0 2px 6px rgba(4,39,70,0.22)'
   }
 }

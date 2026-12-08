@@ -77,12 +77,13 @@ describe('the names already written down', () => {
     // on the home screen, and who gets the summary email. All three compared
     // on the exact name, so all three would have dropped his old items.
     const check = [
-      ['pages/Projects.jsx', __dirname],
-      ['pages/PromptBanner.jsx', __dirname]
+      ['pages/Projects.jsx', __dirname]
     ]
     for (const [file, root] of check) {
-      expect(readFileSync(join(root, file), 'utf8'), file).toMatch(/isSameStaff\(/)
+      expect(readFileSync(join(root, file), 'utf8'), file).toMatch(/isSameStaff\(|isAssignedTo\(/)
     }
+    // isAssignedTo (projects/model.js) matches every person on a task with isSameStaff.
+    expect(readFileSync(join(__dirname, 'projects', 'model.js'), 'utf8')).toMatch(/isSameStaff\(n, staff\)/)
     const agent = readFileSync(join(__dirname, '..', 'api', 'meetings', 'agent.js'), 'utf8')
     expect(agent).toMatch(/isSameStaff\(it\.assignee, staff\)/)
   })

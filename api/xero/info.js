@@ -1,9 +1,21 @@
-import { requireAdmin } from '../_auth.js'
+import { requireAdmin, requireSession } from '../_auth.js'
+import { mayPreviewStock } from '../_stockPreview.js'
+import { brainlabMonth, decide, draftBrainlabInvoice } from '../_brainlabMonth.js'
+import { mayUseCommissions, getRules, saveRules, getRun, listRuns, runCommissions, approveRun } from '../_commissions.js'
+import { nextSalesMonth, paymentDateFor, calcDateFor } from '../../src/commissions/schedule.js'
+import { todayStr } from '../../src/clinicalPlan/week.js'
+import { listSupplierQuotes, readSupplierQuote, saveSupplierPo, dismissSupplierQuote } from '../_supplierPos.js'
 import {
   getXeroConnectionStatus, getXeroToken, findEmployee,
   listEmployees, listLeaveTypes
 } from '../_xeroClient.js'
 import { readXero } from '../_xeroResponse.js'
+import { quoteTemplates, findContacts, listItems, salesInvoicesSince, createDraftInvoice, createDraftQuote } from '../_xeroAccounting.js'
+import { listPurchaseOrders, readPurchaseOrder, invoicedByPo, splitOrders } from '../_purchaseOrders.js'
+import { autoInvoice, autoRecords, retryPo } from '../_poAuto.js'
+import { accountsAudit } from '../_remittances.js'
+import { listQuoteRequests } from '../_quoteRequests.js'
+import { autoQuotes, quoteRecords, forgetQuoteRequest, planQuote, draftQuoteFromPlan, saveQuoteReply, sendQuoteReply, sendQuoteToRequester } from '../_quoteAuto.js'
 import { STAFF } from '../../src/staffConfig.js'
 import { getTimesheetDraft, registeredDeviceCount } from '../_redis.js'
 import { pushConfigured, pushFault } from '../_push.js'
@@ -20,6 +32,33 @@ export default async function handler(req, res) {
   const action = req.query.action || 'status'
 
   try {
+    // ── Stock on hand preview (Brent only, 22 Nov 2026) ──
+    // The stock-on-hand mock-ups as working screens with sample data, for
+    // Brent to try before anything is built. Everyone else: a plain 404.
+    if (action === 'stock-preview-access') {
+      const session = await requireSession(req, res)
+      if (!session) return
+      if (!mayPreviewStock(session.email)) return res.status(404).json({ error: 'Not found' })
+      return res.status(200).json({ ok: true })
+    }
+
+    // ── Commissions (Brent only, 15 Nov 2026) ──
+    // Anyone not on COMMISSION_USERS gets a plain 404, as if there were none.
+    if (String(action).startsWith('commission')) {
+      const session = await requireSession(req, res)
+      if (!session) return
+      if (!mayUseCommissions(session.email)) return res.status(404).json({ error: 'Not found' })
+      return await handleCommissions(action, req, res, session)
+    }
+
+    // ── Invoices and quotes (Admin → Invoices) ──
+    // Admin only, every one. Reading accounts@ and writing drafts into Xero.
+    if (INVOICE_ACTIONS.has(action)) {
+      const session = await requireAdmin(req, res)
+      if (!session) return
+      return await handleInvoices(action, req, res, session)
+    }
+
     if (action === 'status') {
       return res.status(200).json(await getXeroConnectionStatus())
     }
@@ -243,5 +282,126 @@ export default async function handler(req, res) {
   } catch (err) {
     if (action === 'status') return res.status(200).json({ connected: false, error: err.message })
     return res.status(500).json({ error: err.message })
+  }
+}
+
+const INVOICE_ACTIONS = new Set(['supplier-quotes', 'supplier-quote-read', 'supplier-po-save', 'supplier-quote-dismiss', 'quote-auto', 'quote-retry', 'quote-plan', 'quote-draft', 'quote-reply-save', 'quote-reply', 'quote-send', 'quote-requests', 'quote-templates', 'accounts-audit', 'po-list', 'po-read', 'po-auto', 'po-retry', 'sales-lookup', 'invoice-create', 'quote-create', 'brainlab-month', 'brainlab-decide', 'brainlab-invoice'])
+
+async function handleInvoices(action, req, res, session) {
+  const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {})
+  try {
+    if (action === 'quote-requests') {
+      const found = await listQuoteRequests()
+      const records = await quoteRecords(found.requests.map(r => r.id)).catch(() => ({}))
+      for (const r of found.requests) if (records[r.id]) r.auto = records[r.id]
+      return res.status(200).json(found)
+    }
+    // Purchase orders TO suppliers, from their quotes (Brent, 9 Nov 2026) — see api/_supplierPos.js.
+    if (action === 'supplier-quotes') return res.status(200).json(await listSupplierQuotes())
+    if (action === 'supplier-quote-read') {
+      const id = String(req.query.id || '')
+      if (!/^[A-Za-z0-9_-]{6,}$/.test(id)) return res.status(400).json({ error: 'Which email?' })
+      return res.status(200).json(await readSupplierQuote(String(req.query.mailbox || ''), id))
+    }
+    if (action === 'quote-templates') return res.status(200).json({ templates: await quoteTemplates() })
+    if (action === 'accounts-audit') return res.status(200).json(await accountsAudit())
+    if (action === 'po-list') {
+      const orders = await listPurchaseOrders()
+      // One read of Xero's sales invoices from two months before the oldest
+      // PO, then each PO is matched by number. Only a PO Xero has no invoice
+      // for is offered; if Xero cannot be asked, none is (splitOrders).
+      const times = orders.map(o => Date.parse(o.receivedAt)).filter(Number.isFinite)
+      const from = new Date((times.length ? Math.min(...times) : Date.now() - 120 * 864e5) - 60 * 864e5)
+      const since = from.toISOString().slice(0, 10)
+      let invoiced = null
+      let xero = 'ok'
+      try { invoiced = invoicedByPo(await salesInvoicesSince(since)) } catch (err) {
+        xero = err.code === 'permission' ? 'permission' : 'error'
+        console.error('po-list: Xero check failed', err.message)
+      }
+      const split = splitOrders(orders, invoiced)
+      // What the automation did with each: drafted, or held and why.
+      const auto = await autoRecords([...split.outstanding, ...split.invoiced].map(o => o.poNumber)).catch(() => ({}))
+      for (const o of [...split.outstanding, ...split.invoiced]) if (auto[o.poNumber]) o.auto = auto[o.poNumber]
+      return res.status(200).json({ ...split, xero, since })
+    }
+    if (action === 'po-read') {
+      const id = String(req.query.id || '')
+      if (!/^[A-Za-z0-9_-]{6,}$/.test(id)) return res.status(400).json({ error: 'Which email?' })
+      return res.status(200).json({ order: await readPurchaseOrder(id) })
+    }
+    if (action === 'sales-lookup') {
+      const [contacts, items] = await Promise.all([findContacts(String(req.query.q || '')), listItems()])
+      return res.status(200).json({ contacts: contacts.slice(0, 50), items })
+    }
+    // ── The Brainlab invoice from the bookings (Brent, 22 Nov 2026) ──
+    if (action === 'brainlab-month') return res.status(200).json(await brainlabMonth(String(req.query.month || '')))
+    if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+    if (action === 'brainlab-decide') {
+      const change = {}
+      if ('attended' in body) change.attended = body.attended
+      if ('kind' in body) change.kind = body.kind
+      await decide(String(body.month || ''), String(body.id || ''), change, session.email)
+      return res.status(200).json(await brainlabMonth(String(body.month || '')))
+    }
+    if (action === 'brainlab-invoice') return res.status(200).json(await draftBrainlabInvoice(String(body.month || ''), session.email))
+    if (action === 'quote-auto') return res.status(200).json(await autoQuotes({ by: session.email, first: String(body.first || '') }))
+    if (action === 'quote-retry') {
+      const id = String(body.id || '')
+      if (!/^[A-Za-z0-9_-]{6,}$/.test(id)) return res.status(400).json({ error: 'Which request?' })
+      await forgetQuoteRequest(id)
+      // Read it again now, this request alone, so the screen shows the answer.
+      return res.status(200).json({ ok: true, ...(await autoQuotes({ by: session.email, first: id, max: 1 })) })
+    }
+    // Prepare a quote by hand, and reply to the requester (Brent, 8 Dec 2026).
+    if (['quote-plan', 'quote-draft', 'quote-reply-save', 'quote-reply', 'quote-send'].includes(action)) {
+      const id = String(body.id || '')
+      if (!/^[A-Za-z0-9_-]{6,}$/.test(id)) return res.status(400).json({ error: 'Which request?' })
+      if (action === 'quote-plan') return res.status(200).json(await planQuote(id, { instruction: String(body.instruction || '') }))
+      if (action === 'quote-draft') return res.status(200).json(await draftQuoteFromPlan(id, body, session.email))
+      if (action === 'quote-reply-save') return res.status(200).json({ record: await saveQuoteReply(id, body.text) })
+      if (action === 'quote-send') return res.status(200).json({ record: await sendQuoteToRequester(id, body.text, session.email) })
+      return res.status(200).json({ record: await sendQuoteReply(id, body.text, session.email) })
+    }
+    if (action === 'po-auto') return res.status(200).json(await autoInvoice({ by: session.email }))
+    if (action === 'po-retry') {
+      const po = String(body.po || '').toUpperCase()
+      if (!/^[A-Z0-9]{5,20}$/.test(po)) return res.status(400).json({ error: 'Which PO?' })
+      await retryPo(po)
+      return res.status(200).json({ ok: true })
+    }
+    if (action === 'supplier-po-save') return res.status(200).json(await saveSupplierPo({ ...body, by: session.email }))
+    if (action === 'supplier-quote-dismiss') return res.status(200).json(await dismissSupplierQuote(body.messageId, session.email))
+    if (action === 'invoice-create') return res.status(200).json({ invoice: await createDraftInvoice(body) })
+    if (action === 'quote-create') return res.status(200).json({ quote: await createDraftQuote(body) })
+  } catch (err) {
+    const code = err.code === 'permission' ? 403 : (err.code === 'duplicate' || err.code === 'billed' || err.code === 'not-sent' || err.code === 'busy') ? 409 : err.code === 'missing' ? 404 : 400
+    return res.status(code).json({ error: err.message, code: err.code || null, existing: err.existing || null })
+  }
+}
+
+async function handleCommissions(action, req, res, session) {
+  const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {})
+  try {
+    if (action === 'commission-access') return res.status(200).json({ ok: true, stock: mayPreviewStock(session.email) })
+    if (action === 'commission-runs') {
+      const next = nextSalesMonth(todayStr())
+      return res.status(200).json({ runs: await listRuns(), next: { salesMonth: next, paymentDate: paymentDateFor(next), calcDate: calcDateFor(next) } })
+    }
+    if (action === 'commission-run') {
+      const month = String(req.query.month || body.month || '')
+      if (req.method === 'POST') return res.status(200).json({ run: await runCommissions(month, { by: session.email }) })
+      return res.status(200).json({ run: await getRun(month) })
+    }
+    if (action === 'commission-approve' && req.method === 'POST') {
+      return res.status(200).json({ run: await approveRun(String(body.month || ''), { by: session.email }) })
+    }
+    if (action === 'commission-rules') {
+      if (req.method === 'PUT') return res.status(200).json({ rules: await saveRules(body.rules, session.email) })
+      return res.status(200).json({ rules: await getRules() })
+    }
+    return res.status(404).json({ error: 'Not found' })
+  } catch (err) {
+    return res.status(err.status || 500).json({ error: err.message })
   }
 }

@@ -1,6 +1,7 @@
 import React from 'react'
 import { colour, text, space, radius } from '../../design/tokens.js'
-import { bySession, casesAhead } from '../../clinicalPlan/listPlace.js'
+import { bySession, casesAhead, listBefore, toldListOf } from '../../clinicalPlan/listPlace.js'
+import { normaliseSurgeon } from '../../clinicalPlan/parse.js'
 import { accentForCase } from '../../clinicalPlan/theme.js'
 import { weekdayName } from '../../clinicalPlan/week.js'
 
@@ -63,10 +64,16 @@ function startsAt(cases) {
  * a theatre list is a sequence, and "two cranis and a discectomy" is three
  * places in it.
  *
- * Where the words name exactly as many cases as the gap, they fill it. Where
- * they do not — unrecognised prose, or a count that disagrees with the
- * position the hospital gave — it falls back to saying how many. A list with a
- * name invented onto it is worse than one that admits what it does not know.
+ * Every case the team was told about is listed by name (Brent, 6 Nov 2026:
+ * "if the portal knows what the cases are before our case, you need to list
+ * the cases individually, not just '2 cases not ours' … it could be 2
+ * craniotomy cases, or 2 carpal tunnels, with wildly different timing").
+ * Where the words name as many cases as the gap, each takes its numbered
+ * place. Where they name fewer, the named ones are numbered and the rest is
+ * counted; where they name more than the hospital's number allows, they are
+ * listed unnumbered — the type is still worth seeing, the order is not ours
+ * to invent. Words nothing recognises are shown as typed beside the count.
+ * The words come from the List line, else a note starting "After …".
  *
  * It also works the other way round. A case with no position whose notes say
  * what is ahead of it has a position: three cases in front makes us fourth.
@@ -74,13 +81,30 @@ function startsAt(cases) {
  *
  * A case nobody has rung about at all keeps its order and gets no number.
  */
-function rowsFor(cases) {
+const AFTER_NOTE = /^\s*(?:we\s+are\s+)?(?:after|behind|following)\s+\S/i
+
+export function aheadWords(surgicalCase) {
+  const said = surgicalCase?.listPlace?.ahead
+  if (said) return said
+  const notes = Array.isArray(surgicalCase?.notes) ? surgicalCase.notes : []
+  const hit = notes.map(n => typeof n === 'string' ? n : n?.text).find(line => AFTER_NOTE.test(line || ''))
+  return hit || ''
+}
+
+export function rowsFor(cases, { told = [] } = {}) {
   const ordered = bySession(cases)
   const rows = []
   let last = 0
 
   for (const surgicalCase of ordered) {
-    const named = casesAhead(surgicalCase.listPlace?.ahead)
+    const words = aheadWords(surgicalCase)
+    const own = casesAhead(words)
+    // Nothing said on this booking about what is ahead, but another booking
+    // was told this list's running order: use that for the gap.
+    const place = surgicalCase.listPlace?.position
+    const named = own.length || !place || !told.length
+      ? own
+      : told.slice(last, place - 1).filter(Boolean)
     // The hospital's number where there is one; otherwise what the words imply,
     // and only for the first of ours — after that the count is relative to a
     // place already established.
@@ -88,20 +112,62 @@ function rowsFor(cases) {
       || (named.length && last === 0 ? named.length + 1 : null)
 
     const gap = at ? at - last - 1 : 0
+    // First on our surgeon's list, but after another surgeon's list in the
+    // same theatre (Brent, 1 Dec 2026: Berwick 1st for Thani "following after
+    // Ankush's list … 1. transphenoidal, 2. PLIF, 3. ACDF, 4. Discectomy").
+    // Those cases are not on this list's numbers, so they are shown ahead of
+    // it, unnumbered, under whose list they are.
+    if (gap === 0 && last === 0 && named.length && !(surgicalCase.listPlace?.position > 1)) {
+      const who = listBefore(words)
+      rows.push({ before: true, what: who ? `${who}'s list first` : 'Before this list', key: `before-${surgicalCase.id}` })
+      named.forEach((what, i) => rows.push({
+        ahead: true, at: null, n: i + 1, what, key: `ahead-before-${surgicalCase.id}-${i}`
+      }))
+    }
     if (gap > 0) {
-      if (named.length === gap) {
+      if (named.length > gap) {
+        named.forEach((what, i) => rows.push({
+          ahead: true, at: null, what, key: `ahead-${at}-${i}`
+        }))
+      } else {
         named.forEach((what, i) => rows.push({
           ahead: true, at: last + 1 + i, what, key: `ahead-${at}-${i}`
         }))
-      } else {
-        rows.push({ gap: true, count: gap, key: `gap-${at}` })
+        const rest = gap - named.length
+        if (rest > 0) {
+          rows.push({
+            gap: true, count: rest, more: named.length > 0,
+            said: named.length ? '' : words, key: `gap-${at}`
+          })
+        }
       }
     }
 
     if (at) last = at
     rows.push({ surgicalCase, at, key: surgicalCase.id })
   }
+  // The rest of this list as another booking was told it (Brent, 1 Dec 2026:
+  // "4. Discectomy" at the end of Ankush's list sets when Nova's starts).
+  // Our own cases keep their places; a told case is added only past our last.
+  for (let at = last + 1; at <= told.length; at++) {
+    rows.push({ ahead: true, after: true, at, what: told[at - 1], key: `told-${at}` })
+  }
   return rows
+}
+
+/**
+ * Every surgeon's running order that one of the day's bookings was told, by
+ * surgeon: { Gupta: ['Transphenoidal', 'PLIF', 'ACDF', 'Discectomy'] }.
+ */
+export function toldLists(cases = []) {
+  const out = {}
+  for (const surgicalCase of cases) {
+    const told = toldListOf(aheadWords(surgicalCase))
+    if (!told) continue
+    const key = normaliseSurgeon(told.who, { near: false }) || told.who
+    if (!out[key] || told.cases.length > out[key].length) out[key] = told.cases
+  }
+  return out
 }
 
 /** What is going in, short enough for a line. */
@@ -113,7 +179,7 @@ function kitLine(surgicalCase) {
   return surgicalCase.system || null
 }
 
-function TheatreList({ surgeon, cases }) {
+function TheatreList({ surgeon, cases, told }) {
   const session = sessionOf(cases)
   const from = startsAt(cases)
   const accent = accentForCase(cases[0])
@@ -131,7 +197,11 @@ function TheatreList({ surgeon, cases }) {
         </span>
       </div>
 
-      {rowsFor(cases).map(row => row.ahead ? (
+      {rowsFor(cases, { told }).map(row => row.before ? (
+        <div key={row.key} data-list-before style={{
+          ...text('micro'), color: colour.inkFaint, padding: '4px 0 0', textTransform: 'uppercase', letterSpacing: '0.04em'
+        }}>{row.what}</div>
+      ) : row.ahead ? (
         // A case in front of ours, named from what the team was told. Numbered
         // like the rest — it holds a real place on the hospital's list — and
         // set in the faint italic so it reads as somebody else's at a glance.
@@ -139,7 +209,7 @@ function TheatreList({ surgeon, cases }) {
           display: 'flex', gap: space.sm, padding: '3px 0',
           ...text('caption'), color: colour.inkFainter, fontStyle: 'italic'
         }}>
-          <span style={{ width: 18, flexShrink: 0, textAlign: 'right' }}>{row.at}</span>
+          <span style={{ width: 18, flexShrink: 0, textAlign: 'right' }}>{row.at || (row.n ? `${row.n}.` : '·')}</span>
           <span>{row.what}</span>
         </div>
       ) : row.gap ? (
@@ -149,7 +219,10 @@ function TheatreList({ surgeon, cases }) {
         }}>
           <span style={{ width: 18, flexShrink: 0, textAlign: 'right' }}>·</span>
           <span>
-            {row.count === 1 ? 'one case' : `${row.count} cases`} not ours
+            {row.more
+              ? `${row.count === 1 ? 'one more' : `${row.count} more`} not ours`
+              : `${row.count === 1 ? 'one case' : `${row.count} cases`} not ours`}
+            {row.said ? ` — ${row.said}` : ''}
           </span>
         </div>
       ) : (
@@ -178,6 +251,15 @@ function TheatreList({ surgeon, cases }) {
                 {' '}{row.surgicalCase.operation}
               </span>
             )}
+            {/* Who is going: the rep recorded on the case, or, until then,
+                who the team leader allocated. */}
+            {(row.surgicalCase.rep || row.surgicalCase.planned?.length > 0) && (
+              <span style={{ ...text('caption'), display: 'block', color: colour.accentDeep, lineHeight: 1.35 }}>
+                {row.surgicalCase.rep
+                  ? <>Rep: <strong>{row.surgicalCase.rep}</strong></>
+                  : <>Planned: <strong>{row.surgicalCase.planned.join(' + ')}</strong></>}
+              </span>
+            )}
             {kitLine(row.surgicalCase) && (
               <span style={{
                 ...text('micro'), textTransform: 'none', letterSpacing: 0,
@@ -203,6 +285,7 @@ function shortHospital(name) {
 
 /** One hospital's lists for one day. */
 function HospitalLists({ hospital, cases }) {
+  const told = toldLists(cases)
   const bySurgeon = new Map()
   for (const surgicalCase of cases) {
     const who = surgicalCase.surgeon || 'Unnamed surgeon'
@@ -217,7 +300,8 @@ function HospitalLists({ hospital, cases }) {
         color: colour.inkFaint, marginBottom: 6
       }}>{shortHospital(hospital)}</div>
       {[...bySurgeon.entries()].map(([surgeon, theirs]) => (
-        <TheatreList key={surgeon} surgeon={surgeon} cases={theirs} />
+        <TheatreList key={surgeon} surgeon={surgeon} cases={theirs}
+          told={told[normaliseSurgeon(surgeon, { near: false }) || surgeon] || []} />
       ))}
     </div>
   )

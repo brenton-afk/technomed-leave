@@ -220,6 +220,316 @@ describe('DCA logging', () => {
   })
 })
 
+describe('holdings', () => {
+  it('refuses an amount no entity could hold — a decimal point read the wrong way', async () => {
+    const t = await unlocked()
+    const r = await call({ action: 'holdings-save', method: 'POST', token: t, body: { holdings: { smsf: { exchangeSats: 420005325 * 1e8 } } } })
+    expect(r.statusCode).toBe(400)
+    expect(r.body.error).toMatch(/SMSF/)
+    const ok = await call({ action: 'holdings-save', method: 'POST', token: t, body: { holdings: { smsf: { exchangeSats: 420005325, costAud: '$1,000' } } } })
+    expect(ok.body.holdings.smsf).toEqual({ exchangeSats: 420005325, coldSats: 0, costAud: 1000, amberAud: 0 })
+  })
+})
+
+describe('Amber cash per entity', () => {
+  it('saves each entity\'s cash; the DCA entity\'s is the DCA screen\'s figure', async () => {
+    const t = await unlocked()
+    await call({ action: 'settings-save', method: 'POST', token: t, body: { settings: { amberCash: 5000, dcaEntity: 'company' } } })
+    await call({ action: 'holdings-save', method: 'POST', token: t, body: { holdings: {
+      company: { exchangeSats: 1, amberAud: 6000 }, smsf: { coldSats: 2, amberAud: '$1,436.70' }
+    } } })
+    expect((await tget('settings')).amberCash).toBe(6000)
+    expect((await tget('holdings')).smsf.amberAud).toBe(1436.7)
+    const h = await call({ action: 'holdings', token: t })
+    expect(h.body.view.total.amberAud).toBeCloseTo(7436.7)
+    // A save that does not mention Amber cash leaves it alone.
+    await call({ action: 'holdings-save', method: 'POST', token: t, body: { holdings: { smsf: { coldSats: 3 } } } })
+    expect((await tget('holdings')).smsf.amberAud).toBe(1436.7)
+  })
+})
+
+describe('correcting a logged buy', () => {
+  it('moves holdings and Amber cash with the correction, not just the log', async () => {
+    const t = await unlocked()
+    await call({ action: 'settings-save', method: 'POST', token: t, body: { settings: { amberCash: 10000, dcaEntity: 'company' } } })
+    const logged = await call({ action: 'dca-log', method: 'POST', token: t, body: { aud: 2000, sats: 2000000 } })
+    expect(logged.body.entry).toMatchObject({ aud: 2000, sats: 2000000, priceAud: 100000, entity: 'company' })
+    expect((await tget('settings')).amberCash).toBe(8000)
+
+    // Actually bought 1,500 worth, for the SMSF.
+    const id = logged.body.entry.id
+    const r = await call({ action: 'dca-edit', method: 'POST', token: t, body: { id, date: logged.body.entry.date, aud: '1,500', sats: '1400000', entity: 'smsf' } })
+    expect(r.body.entry).toMatchObject({ aud: 1500, sats: 1400000, entity: 'smsf', id })
+    const h = await tget('holdings')
+    expect(h.company).toMatchObject({ exchangeSats: 0, costAud: 0 })
+    expect(h.smsf).toMatchObject({ exchangeSats: 1400000, costAud: 1500 })
+    expect((await tget('settings')).amberCash).toBe(8500)
+    expect(await tget('dca')).toHaveLength(1)
+  })
+
+  it('a past buy entered by hand stays in the log only, and does not block this week', async () => {
+    const t = await unlocked()
+    await call({ action: 'settings-save', method: 'POST', token: t, body: { settings: { amberCash: 1000 } } })
+    const today = (await call({ action: 'dca', token: t })).body.today
+    await call({ action: 'dca-entry', method: 'POST', token: t, body: { date: today, aud: 300, sats: 300000, entity: 'personal' } })
+    expect(await tget('holdings')).toBe(null)
+    expect((await call({ action: 'dca', token: t })).body.loggedThisWeek).toBe(null)
+    const r = await call({ action: 'dca-log', method: 'POST', token: t, body: { aud: 100, sats: 100000 } })
+    expect(r.statusCode).toBe(200)
+  })
+})
+
+describe('snapshots can be corrected and deleted', () => {
+  it('edits figures, clears a blank one, and deletes', async () => {
+    const t = await unlocked()
+    const snap = await call({ action: 'snapshot-now', method: 'POST', token: t })
+    const month = snap.body.snapshot.month
+    const r = await call({ action: 'snapshot-save', method: 'POST', token: t, body: { snapshot: { month, cash: '$12,000', totalBtc: '1,5', amberCash: '' } } })
+    expect(r.body.list[0]).toMatchObject({ month, cash: 12000, totalSats: 150_000_000, amberCash: null })
+    const d = await call({ action: 'snapshot-delete', method: 'POST', token: t, body: { month } })
+    expect(d.body.list).toEqual([])
+  })
+})
+
+describe('the Amber import', () => {
+  const CSV = [
+    'datetime_hobart,type,status,aud_amount,btc_amount,price_aud_per_btc,fee_aud',
+    '2026-10-01 09:00:00,buy_on_deposit,settled,5000,0.05,100000,10',
+    '2026-10-02 15:03:00,buy_recurring,settled,150,0.0015,100000,0.3',
+    '2026-10-03 10:00:00,send_to_cold_storage,settled,,0.04,,',
+    '2026-10-04 10:00:00,buy,pending,999,0.009,111000,1'
+  ].join('\n')
+
+  it('previews, imports, feeds TechnoMed\'s BTC on Amber, and re-imports without doubling', async () => {
+    const t = await unlocked()
+    await call({ action: 'holdings-save', method: 'POST', token: t, body: { holdings: { company: { exchangeSats: 123, coldSats: 400_000_000 } } } })
+    const p = await call({ action: 'amber-preview', method: 'POST', token: t, body: { csv: CSV } })
+    expect(p.body).toMatchObject({ added: 3, skippedCount: 1, file: { purchases: 2, invested: 5150, boughtSats: 5_150_000, sentSats: 4_000_000 } })
+    expect(await tget('amber')).toBe(null)
+
+    const c = await call({ action: 'amber-commit', method: 'POST', token: t, body: { csv: CSV } })
+    expect(c.body.added).toBe(3)
+    expect((await call({ action: 'amber-commit', method: 'POST', token: t, body: { csv: CSV } })).body.added).toBe(0)
+
+    const h = await call({ action: 'holdings', token: t })
+    const company = h.body.view.rows.find(r => r.id === 'company')
+    expect(company).toMatchObject({ exchangeSats: 1_150_000, coldSats: 400_000_000 })
+    expect(h.body.amberFed.entity).toBe('company')
+
+    const r = await call({ action: 'purchases', token: t })
+    expect(r.body.totals).toMatchObject({ purchases: 2, atAmberSats: 1_150_000 })
+    expect(JSON.stringify(await tget('amber'))).not.toMatch(/pending/)
+  })
+
+  it('once imported, buys are not also recorded by hand on the DCA screen', async () => {
+    const t = await unlocked()
+    await call({ action: 'amber-commit', method: 'POST', token: t, body: { csv: CSV } })
+    const r = await call({ action: 'dca-log', method: 'POST', token: t, body: { aud: 100, sats: 1000 } })
+    expect(r.statusCode).toBe(400)
+    expect(r.body.error).toMatch(/Amber import/)
+  })
+
+  it('refuses a file that is not an Amber export', async () => {
+    const t = await unlocked()
+    const r = await call({ action: 'amber-preview', method: 'POST', token: t, body: { csv: 'a,b\n1,2' } })
+    expect(r.statusCode).toBe(400)
+  })
+
+  it('a transfer in is kept apart from purchases', async () => {
+    const t = await unlocked()
+    const r = await call({ action: 'transfer-save', method: 'POST', token: t, body: { transfer: { date: '2026-10-04', btc: '1,5', valueAud: '150000', from: 'Family trust' } } })
+    expect(r.body.list[0]).toMatchObject({ sats: 150_000_000, priceAud: 100000, valueAud: 150000, from: 'Family trust' })
+    expect((await call({ action: 'purchases', token: t })).body.transfers).toHaveLength(1)
+  })
+})
+
+describe('the transfer form, as the phone sends it', () => {
+  it('saves a new transfer typed in by hand', async () => {
+    const t = await unlocked()
+    const r = await call({ action: 'transfer-save', method: 'POST', token: t, body: { transfer: {
+      date: '2026-10-04', btc: '1.71283228', priceAud: '122227.48', valueAud: '209361', from: 'Family trust', note: ''
+    } } })
+    expect(r.statusCode).toBe(200)
+    expect(r.body.list[0]).toMatchObject({ sats: 171283228, priceAud: 122227.48, valueAud: 209361 })
+  })
+
+  it('saves an edit of one already there, with the fields the form carries back', async () => {
+    const t = await unlocked()
+    const first = await call({ action: 'transfer-save', method: 'POST', token: t, body: { transfer: { date: '2026-10-04', btc: '1.7', valueAud: '200000' } } })
+    const saved = first.body.list[0]
+    const r = await call({ action: 'transfer-save', method: 'POST', token: t, body: { transfer: {
+      ...saved, btc: '1.71283228', priceAud: '122227.48', valueAud: '209361', from: 'Family trust', note: 'In specie'
+    } } })
+    expect(r.statusCode).toBe(200)
+    expect(r.body.list).toHaveLength(1)
+    expect(r.body.list[0]).toMatchObject({ id: saved.id, sats: 171283228, valueAud: 209361 })
+  })
+
+  it('a value typed with a $ and commas', async () => {
+    const t = await unlocked()
+    const r = await call({ action: 'transfer-save', method: 'POST', token: t, body: { transfer: { date: '2026-10-04', btc: '1.71283228', priceAud: '$122,227.48', valueAud: '$209,361' } } })
+    expect(r.statusCode).toBe(200)
+  })
+})
+
+describe('SelfWealth cash reports', () => {
+  // Invented report pieces, positioned as the phone sends them.
+  const piece = (y, x, s) => ({ p: 1, x, y, s })
+  const report = [
+    piece(720, 164, 'Opening Balance'), piece(720, 514, '$100.00'),
+    piece(690, 60, '2 July 2025 23:30:01'), piece(690, 164, 'Order 1: Buy 10 MSTY @ US$5.00'), piece(690, 455, '$50.00'), piece(690, 513, '$50.00'),
+    piece(660, 60, '8 July 2025 00:00:00'), piece(660, 164, '10 MSTY CASHDIV @ USD 1.00'), piece(660, 384, '$10.00'), piece(660, 513, '$60.00'),
+    piece(630, 164, 'Closing Balance at end of day 30 June 2026'), piece(630, 513, '$60.00')
+  ]
+
+  it('previews, imports once, and builds holdings and income', async () => {
+    const t = await unlocked()
+    const p = await call({ action: 'sw-preview', method: 'POST', token: t, body: { items: report } })
+    expect(p.body).toMatchObject({ reconciles: true, rows: 2, added: 2, currency: 'USD' })
+    await call({ action: 'sw-commit', method: 'POST', token: t, body: { items: report } })
+    expect((await call({ action: 'sw-commit', method: 'POST', token: t, body: { items: report } })).body.added).toBe(0)
+    await call({ action: 'inv-price-save', method: 'POST', token: t, body: { ticker: 'msty', price: '6' } })
+    const inv = await call({ action: 'investments', token: t })
+    expect(inv.body.holdings[0]).toMatchObject({ ticker: 'MSTY', units: 10, costUsd: 50 })
+    expect(inv.body.income[0]).toMatchObject({ fy: 'FY26', gross: 10, net: 10 })
+    expect(inv.body.prices.MSTY.price).toBe(6)
+    expect(inv.body.cash).toEqual({ usd: 60, at: '2025-07-08', aud: null, audAt: null })
+  })
+
+  // An invented annual statement: 100 XYZ held at the start, 50 bought, then 1-for-5.
+  const at = (y, cells) => cells.map((s, i) => ({ p: 1, x: 20 + i * 36, y, s }))
+  const annual = [
+    ...at(760, ['USA Detailed Holdings Summary - Period 1 July 2024 - 30 June 2025']),
+    ...at(740, ['Holdings Valuation as at 1 July 2024']),
+    ...at(720, ['XYZ', 'Xyz Income Fund', '100', '10.00', '1,000.00']),
+    ...at(700, ['Contracts between 1 July 2024 and 30 June 2025']),
+    ...at(680, ['3 Jul 2024', '5 Jul 2024', 'C100', 'BUY', 'XYZ', 'Xyz Income Fund', '50', '12.00', 'USD', '1', '600.00', '9.50', '0.00', '0.00', '609.50']),
+    ...at(660, ['Scrip Movement']),
+    ...at(640, ['1 Dec 2024', 'XYZ', 'Consolidation', 'Out', '-150']),
+    ...at(620, ['1 Dec 2024', 'XYZ', 'Consolidation', 'In', '30']),
+    ...at(600, ['Holdings Valuation as at 30 June 2025']),
+    ...at(580, ['XYZ', 'Xyz Income Fund', '30', '50.00', '1,500.00'])
+  ]
+
+  it('imports an annual statement, checks it, and replaces it on a second import', async () => {
+    const t = await unlocked()
+    const p = await call({ action: 'sw-preview', method: 'POST', token: t, body: { items: annual } })
+    expect(p.body).toMatchObject({ type: 'annual', market: 'USA', from: '2024-07-01', to: '2025-06-30', replaces: false })
+    expect(p.body.consolidations[0]).toMatchObject({ ticker: 'XYZ', ratio: 5 })
+    expect(p.body.checks.every(c => c.matches)).toBe(true)
+    await call({ action: 'sw-commit', method: 'POST', token: t, body: { items: annual } })
+    expect((await call({ action: 'sw-preview', method: 'POST', token: t, body: { items: annual } })).body.replaces).toBe(true)
+    await call({ action: 'sw-commit', method: 'POST', token: t, body: { items: annual } })
+    // A hand-typed consolidation for a holding the statements cover is set aside.
+    await call({ action: 'inv-action-save', method: 'POST', token: t, body: { action: { ticker: 'XYZ', date: '2024-12-02', ratio: 4 } } })
+    const inv = await call({ action: 'investments', token: t })
+    expect((await tget('selfwealth')).annuals).toHaveLength(1)
+    expect(inv.body.holdings.find(h => h.ticker === 'XYZ')).toMatchObject({ units: 30, currency: 'USD' })
+    expect(inv.body.checks.every(c => c.matches)).toBe(true)
+    expect(inv.body.autoOpenings[0]).toMatchObject({ ticker: 'XYZ', units: 100, costUnknown: true })
+    expect(inv.body.ignored.actions).toHaveLength(1)
+    expect(inv.body.prices.XYZ).toMatchObject({ price: 50, source: 'statement' })
+    expect(inv.body.statements).toEqual([expect.objectContaining({ market: 'USA', from: '2024-07-01' })])
+  })
+
+  it('refuses a report that does not add up', async () => {
+    const t = await unlocked()
+    const broken = report.map(i => (i.s === '$60.00' && i.y === 630 ? { ...i, s: '$61.00' } : i))
+    const r = await call({ action: 'sw-commit', method: 'POST', token: t, body: { items: broken } })
+    expect(r.statusCode).toBe(400)
+    expect(await tget('selfwealth')).toBe(null)
+  })
+
+  it('takes a holding SelfWealth does not report, in A$, alongside the statements', async () => {
+    const t = await unlocked()
+    await call({ action: 'sw-commit', method: 'POST', token: t, body: { items: annual } })
+    await call({ action: 'inv-opening-save', method: 'POST', token: t, body: { opening: { ticker: 'silver-oz', units: '50', costUsd: '$2,500', currency: 'AUD', date: '2026-08-01' } } })
+    await call({ action: 'inv-price-save', method: 'POST', token: t, body: { ticker: 'SILVER-OZ', price: '60' } })
+    const inv = await call({ action: 'investments', token: t })
+    expect(inv.body.holdings.find(h => h.ticker === 'SILVER-OZ')).toMatchObject({ units: 50, costUsd: 2500, currency: 'AUD' })
+    expect(inv.body.prices['SILVER-OZ']).toMatchObject({ price: 60, source: 'typed' })
+    expect(inv.body.ignored.openings).toEqual([])
+  })
+
+  it('keeps a US$ and an A$ cash report for the same year apart', async () => {
+    const t = await unlocked()
+    const aud = report.map(i => (i.s === 'Order 1: Buy 10 MSTY @ US$5.00' ? { ...i, s: 'Order 9: Buy 10 GLD @ $5.00' } : i.s === '10 MSTY CASHDIV @ USD 1.00' ? { ...i, s: 'Order 9: Brokerage BUY GLD' } : i))
+    await call({ action: 'sw-commit', method: 'POST', token: t, body: { items: report } })
+    await call({ action: 'sw-commit', method: 'POST', token: t, body: { items: aud } })
+    const inv = await call({ action: 'investments', token: t })
+    expect(inv.body.reports.map(r => r.currency).sort()).toEqual(['AUD', 'USD'])
+    expect(inv.body.holdings.find(h => h.ticker === 'GLD')).toMatchObject({ units: 10, currency: 'AUD' })
+  })
+
+  it('keeps opening positions and consolidations, one of each per ticker and date', async () => {
+    const t = await unlocked()
+    await call({ action: 'inv-opening-save', method: 'POST', token: t, body: { opening: { ticker: 'msty', units: '3,999', costUsd: '$1,000' } } })
+    await call({ action: 'inv-action-save', method: 'POST', token: t, body: { action: { ticker: 'MSTY', date: '2025-12-15', ratio: 5 } } })
+    const bad = await call({ action: 'inv-action-save', method: 'POST', token: t, body: { action: { ticker: 'MSTY', date: '2025-12-15', ratio: 1 } } })
+    expect(bad.statusCode).toBe(400)
+    expect(await tget('invopenings')).toEqual([expect.objectContaining({ ticker: 'MSTY', units: 3999, costUsd: 1000 })])
+    expect(await tget('invactions')).toEqual([expect.objectContaining({ ticker: 'MSTY', ratio: 5 })])
+  })
+})
+
+describe('return of capital', () => {
+  it('is worked out on the investments, with its share saved per year', async () => {
+    const t = await unlocked()
+    const piece = (y, x, s) => ({ p: 1, x, y, s })
+    const report = [
+      piece(720, 164, 'Opening Balance'), piece(720, 514, '$100.00'),
+      piece(690, 60, '2 July 2025 23:30:01'), piece(690, 164, 'Order 1: Buy 10 MSTY @ US$5.00'), piece(690, 455, '$50.00'), piece(690, 513, '$50.00'),
+      piece(660, 60, '8 Aug 2025 00:00:00'), piece(660, 164, '10 MSTY CASHDIV @ USD 1.00'), piece(660, 384, '$10.00'), piece(660, 513, '$60.00'),
+      piece(630, 164, 'Closing Balance at end of day 30 June 2026'), piece(630, 513, '$60.00')
+    ]
+    await call({ action: 'sw-commit', method: 'POST', token: t, body: { items: report } })
+    const bad = await call({ action: 'roc-save', method: 'POST', token: t, body: { roc: { years: { 2025: 140 } } } })
+    expect(bad.statusCode).toBe(400)
+    await call({ action: 'roc-save', method: 'POST', token: t, body: { roc: { years: { 2025: '50' }, final: ['2025'], overrides: { '2025-08-08': '80' } } } })
+    const inv = await call({ action: 'investments', token: t })
+    const [r] = inv.body.roc
+    expect(inv.body.rocCfg).toMatchObject({ years: { 2025: 50 }, final: ['2025'], overrides: { '2025-08-08': 80 } })
+    expect(r.payments[0]).toMatchObject({ pct: 80, basis: 'payment' })
+    expect(r.totals.parcels).toBe(1)
+  })
+
+  it('drops the shares the first version saved as defaults, and keeps what was typed', async () => {
+    const t = await unlocked()
+    const { tset } = await import('./_treasuryStore.js')
+    await tset('settings', { roc: { tickers: ['MSTY'], years: { 2025: 100, 2026: 97, 2027: 60 }, overrides: {}, final: [] } })
+    const inv = await call({ action: 'investments', token: t })
+    expect(inv.body.rocCfg.years).toEqual({ 2027: 60 })
+    await tset('settings', { roc: { tickers: ['MSTY'], years: { 2026: 97 }, overrides: {}, final: ['2026'] } })
+    expect((await call({ action: 'investments', token: t })).body.rocCfg.years).toEqual({ 2026: 97 })
+  })
+})
+
+describe('buys brought in from the old tracker', () => {
+  it('are history: removing one does not touch holdings or Amber cash', async () => {
+    const t = await unlocked()
+    await call({ action: 'settings-save', method: 'POST', token: t, body: { settings: { amberCash: 1000 } } })
+    await call({ action: 'holdings-save', method: 'POST', token: t, body: { holdings: { company: { coldSats: 500_000_000, costAud: 50000 } } } })
+    await call({ action: 'import-commit', method: 'POST', token: t, body: { json: { dca: { log: [{ a: 200, b: 0.002, d: '2026-10-30' }] } } } })
+    const [entry] = await tget('dca')
+    expect(entry.manual).toBe(true)
+    await call({ action: 'dca-delete', method: 'POST', token: t, body: { id: entry.id } })
+    expect((await tget('holdings')).company).toMatchObject({ coldSats: 500_000_000, costAud: 50000 })
+    expect((await tget('settings')).amberCash).toBe(1000)
+  })
+
+  it('even ones imported before they were marked', async () => {
+    const t = await unlocked()
+    await call({ action: 'settings-save', method: 'POST', token: t, body: { settings: { amberCash: 1000 } } })
+    await call({ action: 'holdings-save', method: 'POST', token: t, body: { holdings: { company: { exchangeSats: 1000, costAud: 500 } } } })
+    // The shape the first importer wrote: no `manual`, no `multiplier`.
+    const { tset } = await import('./_treasuryStore.js')
+    await tset('dca', [{ id: 'old1', date: '2026-10-30', week: '2026-10-26', aud: 200, sats: 1000, priceAud: 1, entity: 'company', note: '' }])
+    await call({ action: 'dca-delete', method: 'POST', token: t, body: { id: 'old1' } })
+    expect((await tget('holdings')).company.exchangeSats).toBe(1000)
+    expect((await tget('settings')).amberCash).toBe(1000)
+  })
+})
+
 describe('import', () => {
   const FILE = {
     ato: [{ label: 'BAS Q1', amount: '1,234.00', due: '28/10/2026', status: 'due' }],
@@ -233,7 +543,7 @@ describe('import', () => {
     const t = await unlocked()
     const p = await call({ action: 'import-preview', method: 'POST', token: t, body: { json: FILE } })
     expect(p.body.counts).toMatchObject({ ato: 1, dca: 1, trust: 1 })
-    expect(p.body.report.unmapped.map(u => u.key)).toEqual(['todo'])
+    expect(p.body.report.unmapped.map(u => u.key)).toEqual(['todo', 'inv'])
     expect(await tget('ato')).toBe(null)
     await call({ action: 'import-commit', method: 'POST', token: t, body: { json: FILE } })
     const second = await call({ action: 'import-commit', method: 'POST', token: t, body: { json: FILE } })

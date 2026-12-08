@@ -19,6 +19,12 @@ import { todayStr } from './clinicalPlan/week.js'
 // the radio every minute.
 export const LIVE_POLL_MS = 60 * 1000
 
+// The week of bookings itself is checked more often (Brent, 1 Dec 2026: "I
+// need the changes to refresh faster"). Only the week: the leader, jobs and
+// unread badge stay on the minute tick. An unchanged week comes back as
+// `{unchanged}`, so a check is one small request and one Redis read.
+export const WEEK_POLL_MS = 15 * 1000
+
 /**
  * Calls `refresh` on a timer while the page is visible, and immediately whenever
  * it becomes visible or regains focus.
@@ -31,21 +37,54 @@ export const LIVE_POLL_MS = 60 * 1000
  * @param {() => void} refresh  called only when the page is visible
  * @param {Array} deps          as useEffect; `refresh` should be a useCallback
  */
-export function useLiveRefresh(refresh, deps = []) {
+export function useLiveRefresh(refresh, deps = [], { every } = {}) {
   useEffect(() => {
     const whenVisible = () => {
       if (document.visibilityState === 'visible') refresh()
     }
-    const timer = setInterval(whenVisible, LIVE_POLL_MS)
+    const stop = every ? onTick(every, whenVisible) : onLiveTick(whenVisible)
     document.addEventListener('visibilitychange', whenVisible)
     window.addEventListener('focus', whenVisible)
     return () => {
-      clearInterval(timer)
+      stop()
       document.removeEventListener('visibilitychange', whenVisible)
       window.removeEventListener('focus', whenVisible)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps)
+}
+
+// ─── One tick for everything (Brent, 11 Nov 2026: battery) ──────────────────
+// Each screen and badge used to keep its own minute timer, so an open portal
+// woke the phone's radio at five different moments a minute — the week, the
+// leader, carried-over jobs, unread messages. Every check now runs on one
+// shared timer, together, so the radio wakes once a minute and the requests
+// go out side by side on one connection. The timer exists only while
+// something is listening.
+const listeners = new Set()
+let sharedTimer = null
+
+/** Calls `fn` on its own timer of `ms`, shared by every listener of that period. */
+const fastTicks = new Map()
+function onTick(ms, fn) {
+  let t = fastTicks.get(ms)
+  if (!t) { t = { fns: new Set(), timer: null }; fastTicks.set(ms, t) }
+  t.fns.add(fn)
+  if (!t.timer) t.timer = setInterval(() => t.fns.forEach(f => f()), ms)
+  return () => {
+    t.fns.delete(fn)
+    if (!t.fns.size && t.timer) { clearInterval(t.timer); t.timer = null }
+  }
+}
+
+/** Calls `fn` on the shared minute tick. Returns the way to stop. */
+export function onLiveTick(fn) {
+  listeners.add(fn)
+  if (!sharedTimer) sharedTimer = setInterval(() => listeners.forEach(f => f()), LIVE_POLL_MS)
+  return () => {
+    listeners.delete(fn)
+    if (!listeners.size && sharedTimer) { clearInterval(sharedTimer); sharedTimer = null }
+  }
 }
 
 // ─── A clock that ticks ──────────────────────────────────────────────────────

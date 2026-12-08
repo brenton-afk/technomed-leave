@@ -333,7 +333,9 @@ describe('the outline over the camera', () => {
     // own chrome, and mixing the two made it look like a widget pasted onto a
     // video rather than the edge of the page itself.
     const { container } = render(<Outline view={VIEW} countdown={0} />)
-    const stroked = [...container.querySelectorAll('[stroke]')]
+    // The edge itself — outline and brackets. The blue mesh laid over the
+    // page is the field Brent asked for after seeing Google Drive's scanner.
+    const stroked = [...container.querySelectorAll('[stroke]:not([data-part="mesh"])')]
       .map(el => el.getAttribute('stroke'))
       .filter(v => v && v !== 'none')
     expect(stroked.length).toBeGreaterThan(0)
@@ -358,7 +360,7 @@ describe('the outline over the camera', () => {
 
   it('draws a bracket at each corner', async () => {
     const { container } = render(<Outline view={VIEW} countdown={0} />)
-    const path = container.querySelector('path[stroke]')
+    const path = container.querySelector('path[stroke="#fff"]')
     await waitFor(() => expect(path.getAttribute('d')).toBeTruthy())
     // Four corners, each an L of two segments.
     expect(path.getAttribute('d').match(/M /g)).toHaveLength(4)
@@ -478,7 +480,7 @@ describe('the viewfinder, as a scanner rather than a camera', () => {
 
   it('sweeps a band of light across the page', async () => {
     const { container } = draw()
-    const sweep = container.querySelector('.tm-scan-sweep')
+    const sweep = container.querySelector('.tm-scan-band')
     expect(sweep).toBeTruthy()
     // Clipped to the paper, or it would wash across the whole viewfinder.
     expect(sweep.closest('g').getAttribute('clip-path')).toBe('url(#page-only)')
@@ -761,7 +763,9 @@ describe('getting out', () => {
 // shutter had gone.
 describe('re-detecting at the shutter', () => {
   const source = readFileSync(join(__dirname, 'CameraSheet.jsx'), 'utf8')
-  const capture = source.slice(source.indexOf('const capture = useCallback'))
+  // The shutter and the HD photo share one review step, which is where the
+  // re-detection lives (Brent, 5 Nov 2026: the HD photo goes through it too).
+  const capture = source.slice(source.indexOf('const review = useCallback'))
   const body = capture.slice(0, capture.indexOf('\n  }, [])'))
 
   it('only accepts a reading that agrees with the one on screen', () => {
@@ -939,7 +943,7 @@ describe('after dragging a corner', () => {
     const onConfirm = vi.fn()
     drag({ onConfirm })
     fireEvent.click(screen.getByText('No — read it'))
-    expect(onConfirm).toHaveBeenCalledWith(expect.stringContaining('data:image'))
+    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ preview: expect.stringContaining('data:image') }))
   })
 
   it('offers the way forward before anything is touched, too', () => {
@@ -948,5 +952,111 @@ describe('after dragging a corner', () => {
         onConfirm={() => {}} onRetake={() => {}}
         onAddAnother={() => {}} onCancel={() => {}} />)
     expect(screen.getByText('No — read it')).toBeInTheDocument()
+  })
+})
+
+describe('the mesh over the page', () => {
+  // "The google drive scanner … had a mesh blue field that moves across the
+  // page that it's scanning." The grid is laid in the page's own perspective.
+  it('draws 3 columns and 5 rows of lines inside the quad, following its tilt', async () => {
+    const { meshPath } = await import('./CameraSheet.jsx')
+    const quad = [{ x: 10, y: 10 }, { x: 90, y: 20 }, { x: 80, y: 90 }, { x: 20, y: 80 }]
+    const d = meshPath(quad)
+    expect(d.match(/M /g)).toHaveLength(3 + 5)
+    // The middle column starts halfway along the top edge and ends halfway along the bottom.
+    expect(d).toContain('M 50,15 L 50,85')
+  })
+})
+
+// ─── Too few pixels to read a sticker (Bowes usage, 5 Nov 2026) ─────────────
+// Filed at about 100 dpi and unreadable. The review says so before filing.
+describe('a page captured with too little detail', () => {
+  const corners = [{ x: 0.12, y: 0.21 }, { x: 0.86, y: 0.21 }, { x: 0.86, y: 0.77 }, { x: 0.12, y: 0.77 }]
+  const base = {
+    preview: 'data:image/jpeg;base64,x', original: 'data:image/jpeg;base64,y',
+    originalWidth: 900, originalHeight: 1600, corners
+  }
+  const noop = () => {}
+  const show = detail => render(
+    <CropReview capture={{ ...base, detail }} cv={null} pageCount={0}
+      onConfirm={noop} onRetake={noop} onAddAnother={noop} onCancel={noop} />)
+
+  it('warns on a 1080-wide frame, before anything is filed', () => {
+    show({ width: 1080, height: 1920, method: 'best of 5', sharpness: 40 })
+    expect(screen.getByRole('alert')).toHaveTextContent(/Not enough detail to read the stickers/)
+    expect(screen.getByRole('alert')).toHaveTextContent(/Retake closer/)
+  })
+
+  it('says nothing on a 4K frame of the same framing', () => {
+    show({ width: 2160, height: 3840, method: 'best of 5', sharpness: 40 })
+    expect(document.querySelector('[data-low-detail]')).toBeNull()
+  })
+})
+
+describe('the way to full detail', () => {
+  it('offers the phone’s own camera from the low-detail warning', () => {
+    const onPhoneCamera = vi.fn()
+    render(
+      <CropReview capture={{
+        preview: 'data:image/jpeg;base64,x', original: 'data:image/jpeg;base64,y',
+        originalWidth: 900, originalHeight: 1600,
+        corners: [{ x: 0.12, y: 0.21 }, { x: 0.86, y: 0.21 }, { x: 0.86, y: 0.77 }, { x: 0.12, y: 0.77 }],
+        detail: { width: 1080, height: 1920, method: 'best of 5', sharpness: 40 }
+      }} cv={null} pageCount={0} onPhoneCamera={onPhoneCamera}
+        onConfirm={() => {}} onRetake={() => {}} onAddAnother={() => {}} onCancel={() => {}} />)
+    screen.getByRole('button', { name: 'Use the phone’s camera' }).click()
+    expect(onPhoneCamera).toHaveBeenCalled()
+  })
+})
+
+// Brent, 5 Nov 2026: "The resolution is crisp when the camera first previews,
+// but as soon as it captures the quality drops. This can't happen." The review
+// showed a 900-pixel, JPEG 0.7 copy stretched over a phone screen.
+describe('the photograph on the review screen', () => {
+  it('is big enough to stay sharp at a phone’s pixel density', async () => {
+    const src = (await import('node:fs')).readFileSync('src/pages/scan/CameraSheet.jsx', 'utf8')
+    const dim = Number(/const EDITOR_IMAGE_DIM = (\d+)/.exec(src)?.[1])
+    expect(dim).toBeGreaterThanOrEqual(2000)
+    expect(src).toMatch(/original: shrunk\.toDataURL\('image\/jpeg', 0\.88\)/)
+    expect(src).not.toMatch(/900 \/ Math\.max\(source\.width/)
+  })
+})
+
+
+// ─── HD: the phone's own camera (Brent, 5 Nov 2026) ─────────────────────────
+// "Pull out all the stops." The phone's camera app takes a real photograph;
+// the portal releases its own camera, opens the phone's, and sends the photo
+// through the same detection and review as a live capture.
+describe('HD photo with the phone’s camera', () => {
+  const source = readFileSync(join(__dirname, 'CameraSheet.jsx'), 'utf8')
+  it('opens the phone’s camera directly, not the photo library', () => {
+    expect(source).toMatch(/type="file" accept="image\/\*" capture="environment"/)
+  })
+  it('releases the portal’s camera first, so an Android camera app can open', () => {
+    const open = source.slice(source.indexOf('const openPhoneCamera'), source.indexOf('const backToLive'))
+    expect(open.indexOf('releaseCamera()')).toBeGreaterThan(-1)
+    expect(open.indexOf('releaseCamera()')).toBeLessThan(open.indexOf('.click()'))
+  })
+  it('sends the photo through the same review as a live capture', () => {
+    const from = source.slice(source.indexOf('const fromPhoto'))
+    expect(from.slice(0, 600)).toMatch(/await review\(canvas, 'phone camera'/)
+  })
+})
+
+describe('checking the detail before filing', () => {
+  it('opens the page at its own size, and closes again', () => {
+    render(
+      <CropReview capture={{
+        preview: 'data:image/jpeg;base64,x', original: 'data:image/jpeg;base64,y',
+        originalWidth: 900, originalHeight: 1200,
+        corners: [{ x: 0.1, y: 0.1 }, { x: 0.9, y: 0.1 }, { x: 0.9, y: 0.9 }, { x: 0.1, y: 0.9 }],
+        detail: { width: 3000, height: 4000, method: 'photo', sharpness: 900 }
+      }} cv={null} pageCount={0}
+        onConfirm={() => {}} onRetake={() => {}} onAddAnother={() => {}} onCancel={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Check the detail' }))
+    expect(screen.getByRole('dialog', { name: 'The page as it will be filed' })).toBeInTheDocument()
+    expect(screen.getByAltText('The page at full size').style.maxWidth).toBe('none')
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    expect(screen.queryByRole('dialog', { name: 'The page as it will be filed' })).toBeNull()
   })
 })

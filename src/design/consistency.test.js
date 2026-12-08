@@ -12,20 +12,21 @@ const PAGES_DIR = 'src/pages'
 
 // Screens migrated onto the design system. New screens should be added here.
 const MIGRATED = [
-  'KitRoom.jsx', 'kit/MoveSheet.jsx', 'kit/KitDetail.jsx', 'kit/TrayList.jsx', 'kit/EditableTray.jsx', 'cases/TaskSheet.jsx', 'cases/KitPicker.jsx', 'Projects.jsx', 'Timesheets.jsx',
-  'LeaveForm.jsx', 'LockScreen.jsx', 'PromptBanner.jsx', 'Hubs.jsx', 'FileBrowser.jsx',
+  'KitRoom.jsx', 'kit/MoveSheet.jsx', 'kit/OtherMoveSheet.jsx', 'kit/moveParts.jsx', 'kit/SayMove.jsx', 'cases/KitAfterCase.jsx', 'cases/OutriggerOptOut.jsx', 'cases/InSituPicker.jsx', 'cases/SelfFundingQuote.jsx', 'kit/RepairSheet.jsx', 'kit/SystemDetail.jsx', 'kit/AddTraySheet.jsx', 'kit/CourierNumbers.jsx', 'kit/KitSettings.jsx', 'kit/FillAgreements.jsx', 'kit/KitDetail.jsx', 'kit/TrayList.jsx', 'kit/EditableTray.jsx', 'kit/KitDocs.jsx', 'kit/FromDropbox.jsx', 'kit/AttachAgreements.jsx', 'cases/TaskSheet.jsx', 'cases/KitPicker.jsx', 'cases/BrainlabBilling.jsx', 'cases/LoanTrail.jsx', 'Projects.jsx', 'Timesheets.jsx',
+  'LeaveForm.jsx', 'leave/MyLeave.jsx', 'OnCall.jsx', 'incidents/Incidents.jsx', 'incidents/ReportIncident.jsx', 'Policies.jsx', 'meetings/Meetings.jsx', 'LockScreen.jsx', 'PromptBanner.jsx', 'Hubs.jsx', 'FileBrowser.jsx', 'Resources.jsx', 'RebateCodes.jsx',
   'Cases.jsx', 'TeamLeader.jsx', 'CaseWeek.jsx', 'cases/EditBooking.jsx', 'cases/NewBooking.jsx',
   'cases/NewTask.jsx', 'cases/ListOrder.jsx',
-  'cases/BookingQueue.jsx', 'cases/DictateBooking.jsx', 'cases/ListPlace.jsx',
-  'cases/TeamLeaderStrip.jsx', 'cases/CaseSearch.jsx', 'PreferenceCards.jsx', 'cases/NoticeSheet.jsx',
-  'projects/ProjectList.jsx', 'projects/ProjectBoard.jsx', 'projects/TaskSheet.jsx',
+  'cases/BookingQueue.jsx', 'cases/SetAsideEmails.jsx', 'cases/DictateBooking.jsx', 'cases/PasteMessage.jsx', 'cases/StatusSheet.jsx', 'cases/PlanDays.jsx', 'cases/WhosWhere.jsx', 'cases/TeamSheet.jsx', 'cases/BookingChooser.jsx', 'events/Events.jsx', 'events/EventPage.jsx', 'events/Contacts.jsx', 'events/GuestPage.jsx', 'events/photos.jsx', 'cases/InSitu.jsx', 'cases/ListPlace.jsx',
+  'cases/TeamLeaderStrip.jsx', 'cases/CaseSearch.jsx', 'PreferenceCards.jsx', 'cases/NoticeSheet.jsx', 'scan/RegistrarText.jsx', 'scan/AmendUsage.jsx', 'scan/BoostForm.jsx', 'scan/CaseFiles.jsx',
+  'ResupplyScan.jsx', 'ScanTab.jsx', 'scan/ScanKind.jsx', 'scan/ScanPages.jsx', 'scan/WrongKind.jsx',
+  'projects/ProjectList.jsx', 'projects/ProjectBoard.jsx', 'projects/TaskSheet.jsx', 'projects/Workspace.jsx', 'projects/MyToDo.jsx',
   'voice/VoiceSheet.jsx',
   'leave/DateRange.jsx',
   'TheatreGuides.jsx',
-  'Chat.jsx', 'PatientHistory.jsx', 'Notifications.jsx',
+  'Chat.jsx', 'PatientHistory.jsx', 'Notifications.jsx', 'projects/Suggested.jsx', 'projects/VoiceTask.jsx', 'projects/MeetingReport.jsx', 'projects/Agenda.jsx', 'projects/SavedAgendas.jsx', 'projects/LiveMeeting.jsx', 'projects/RecordingBar.jsx',
   'treasury/Treasury.jsx', 'treasury/ui.jsx', 'treasury/Home.jsx', 'treasury/Bitcoin.jsx',
   'treasury/Holdings.jsx', 'treasury/Dca.jsx', 'treasury/Cash.jsx', 'treasury/Trust.jsx',
-  'treasury/Snapshots.jsx', 'treasury/Settings.jsx', 'treasury/Bas.jsx'
+  'treasury/Snapshots.jsx', 'treasury/Settings.jsx', 'treasury/Purchases.jsx', 'treasury/Scenario.jsx', 'treasury/Investments.jsx', 'treasury/RocSection.jsx', 'treasury/Bas.jsx'
 ]
 
 // The clinical plan components deliberately replicate the emailed Word

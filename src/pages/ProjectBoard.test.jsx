@@ -4,6 +4,14 @@ import React from 'react'
 import Projects from './Projects.jsx'
 import { DEFAULT_COLUMNS } from '../projects/model.js'
 
+// A phone folds the filters and the counts behind one Filter button (Brent,
+// 6 Nov 2026: "way too busy"); these tests open it first.
+const openFilters = () => {
+  const b = screen.queryByRole('button', { name: /^Filter/ })
+  if (b && b.getAttribute('aria-expanded') !== 'true') fireEvent.click(b)
+}
+
+
 // ─── A true project page ─────────────────────────────────────────────────────
 // "Can you build the task/project section out to be more comprehensive. We want
 // it similar to monday.com as a true project page."
@@ -51,7 +59,7 @@ const reply = (url, init) => {
   if (at.includes('action=task')) {
     const body = init?.body ? JSON.parse(init.body) : {}
     const row = ITEMS.find(i => i.id === body.id)
-    return { ok: true, json: async () => ({ item: { ...row, ...body } }) }
+    return { ok: true, json: async () => ({ item: { ...row, ...body, ...(body.column === 'done' ? { status: 'done' } : {}) } }) }
   }
   if (at.includes('action=project') || at.includes('action=column')) {
     return { ok: true, json: async () => ({ project: PROJECT }) }
@@ -77,6 +85,9 @@ const widthOf = px => {
 
 beforeEach(() => {
   sent = []
+  try { localStorage.clear() } catch { /* none */ }
+  // A phone opens on the to-do list now; these tests are about the projects tab.
+  localStorage.setItem('tm_projects_view', JSON.stringify({ phoneTab: 'projects' }))
   widthOf(390)
   vi.useFakeTimers({ shouldAdvanceTime: true })
   vi.setSystemTime(new Date('2026-10-13T02:00:00.000Z'))
@@ -86,12 +97,12 @@ afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 
 const show = async () => {
   render(<Projects user={USER} onBack={() => {}} />)
-  await waitFor(() => expect(screen.getByText('Globus onboarding')).toBeInTheDocument())
+  await waitFor(() => expect(screen.getAllByText('Globus onboarding').length).toBeGreaterThan(0))
 }
 
 const openBoard = async () => {
   await show()
-  fireEvent.click(screen.getByText('Globus onboarding'))
+  fireEvent.click(screen.getByLabelText('Open the Globus onboarding board'))
   await waitFor(() => expect(screen.getByPlaceholderText('Add a task…')).toBeInTheDocument())
 }
 
@@ -100,8 +111,14 @@ describe('what the page opens on', () => {
     // It used to open on a Start recording button, every time anybody looked
     // at their to-do list.
     await show()
-    expect(screen.getByText('Globus onboarding')).toBeInTheDocument()
     expect(screen.queryByText('New meeting')).not.toBeInTheDocument()
+  })
+
+  it('opens on the List view, grouped by project (Brent, 4 Nov 2026)', async () => {
+    await show()
+    expect(screen.getByRole('tab', { name: 'List' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByText('Book the first case')).toBeInTheDocument()
+    expect(screen.getByText('Get the Athlet tray back from RHH')).toBeInTheDocument()
   })
 
   it('asks for the whole board in one request', async () => {
@@ -114,23 +131,19 @@ describe('what the page opens on', () => {
 
   it('says how far through each project is', async () => {
     await show()
-    expect(screen.getByText('1 / 2')).toBeInTheDocument()
+    expect(screen.getByText('1/2')).toBeInTheDocument()
   })
 
   it('always shows General, where everything else lives', async () => {
     // Every task written before projects existed is one of these. A board
     // without it would look empty to anybody who had been using the old list.
     await show()
-    expect(screen.getByText('General')).toBeInTheDocument()
+    expect(screen.getAllByText('General').length).toBeGreaterThan(0)
   })
 
-  it('names the owner and what is left', async () => {
-    // Scoped to the one row: General has one to do as well, and an unscoped
-    // match would pass whichever row it happened to find.
+  it('names who leads each project', async () => {
     await show()
-    const row = screen.getByText('Globus onboarding').closest('button')
-    expect(within(row).getByText('Toni Hoppitt')).toBeInTheDocument()
-    expect(within(row).getByText('1 to do')).toBeInTheDocument()
+    expect(screen.getByText(/Led by Toni/)).toBeInTheDocument()
   })
 })
 
@@ -248,40 +261,95 @@ describe('a task, opened', () => {
   })
 })
 
-describe('my own list, across everything', () => {
-  const openMine = async () => {
+describe('yours against everybody else’s (Brent, 4 Nov 2026)', () => {
+  it('marks my rows and counts what is mine', async () => {
     await show()
-    fireEvent.click(screen.getByRole('tab', { name: /Mine/ }))
-    await waitFor(() =>
-      expect(screen.getByText('Book the first case')).toBeInTheDocument())
-  }
-
-  it('gathers my tasks under the work they belong to', async () => {
-    // "Four things" is a to-do list; "four things from four different pieces
-    // of work" is one you can act on.
-    await openMine()
-    expect(screen.getByText('Book the first case')).toBeInTheDocument()
-    expect(screen.getByText('Get the Athlet tray back from RHH')).toBeInTheDocument()
+    const row = screen.getByText('Book the first case').closest('[data-mine]')
+    expect(row).toHaveAttribute('data-mine', 'true')
+    // The count of yours is on the desktop tab; a phone opens on My To Do instead.
+    expect(screen.getByRole('tab', { name: 'My To Do' })).toBeInTheDocument()
   })
 
-  it('leaves out what belongs to somebody else', async () => {
-    await openMine()
+  it('narrows to my tasks when asked, and remembers it', async () => {
+    await show()
+    openFilters(); fireEvent.click(screen.getByLabelText('Show done'))
+    expect(screen.getByText('Get Mat credentialled')).toBeInTheDocument()
+    openFilters(); fireEvent.click(screen.getByLabelText('Only my tasks'))
+    expect(screen.queryByText('Get Mat credentialled')).not.toBeInTheDocument()
+    expect(screen.getByText('Book the first case')).toBeInTheDocument()
+    expect(JSON.parse(localStorage.getItem('tm_projects_view')).onlyMine).toBe(true)
+  })
+
+  it('hides finished work until asked, so the list is what is left', async () => {
+    await show()
     expect(screen.queryByText('Get Mat credentialled')).not.toBeInTheDocument()
   })
 
   it('ticks a task off into whatever its board calls finished', async () => {
-    await openMine()
+    await show()
     fireEvent.click(screen.getByLabelText('Tick off Book the first case'))
     await waitFor(() => expect(
       sent.some(c => c.url.includes('action=task') && c.body?.column === 'done')).toBe(true))
   })
 
-  it('still offers Erin the whole board', async () => {
-    // Keeping track of what is being completed is half the point, and she
-    // cannot do it from four things that happen to be hers.
-    await openMine()
-    fireEvent.click(screen.getByText('Everyone · 3'))
-    expect(screen.getByText('Get Mat credentialled')).toBeInTheDocument()
+  it('moves a task on from its state chip', async () => {
+    await show()
+    const row = screen.getByText('Book the first case').closest('[data-mine]')
+    fireEvent.click(within(row).getByTitle('Move it on to the next column'))
+    await waitFor(() => expect(
+      sent.some(c => c.url.includes('action=task') && c.body?.column === 'in_progress')).toBe(true))
+  })
+
+  it('the numbers are filters: overdue shows only what is late', async () => {
+    await show()
+    openFilters(); fireEvent.click(screen.getByText('Overdue').closest('button'))
+    expect(screen.getByText('Book the first case')).toBeInTheDocument()
+    expect(screen.queryByText('Get the Athlet tray back from RHH')).not.toBeInTheDocument()
+  })
+
+  it('filters by division, from the project or the person', async () => {
+    await show()
+    // Both of Erin's are Operations by person; Globus has no division set.
+    openFilters()
+    fireEvent.click(screen.getByRole('button', { name: /^Spine$/ }))
+    expect(screen.queryByText('Book the first case')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /^Operations$/ }))
+    expect(screen.getByText('Book the first case')).toBeInTheDocument()
+  })
+
+  it('shows each person’s load in the People view', async () => {
+    await show()
+    fireEvent.click(screen.getByRole('tab', { name: 'People' }))
+    expect(screen.getAllByText('You').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Toni').length).toBeGreaterThan(0)
+    expect(screen.getByText(/General Manager · Operations/)).toBeInTheDocument()
+  })
+
+  it('adds a task in one line, “@Toni” giving it to Toni', async () => {
+    await show()
+    fireEvent.change(screen.getByLabelText('New task'), { target: { value: 'Chase the price list @Toni' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    await waitFor(() => {
+      const call = sent.find(c => c.url.includes('action=add-task'))
+      expect(call?.body?.task).toBe('Chase the price list')
+      expect(call?.body?.assignee).toBe('Toni Hoppitt')
+    })
+  })
+
+  it('adds to the project chosen on the rail (desktop sidebar)', async () => {
+    const was = window.matchMedia
+    window.matchMedia = q => ({ matches: true, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })
+    await show()
+    window.matchMedia = was
+    const globus = screen.getAllByTitle("Show only this project's tasks")
+      .find(b => within(b).queryByText('Globus onboarding'))
+    fireEvent.click(globus)
+    fireEvent.change(screen.getByLabelText('New task'), { target: { value: 'Book the in-service' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    await waitFor(() => {
+      const call = sent.find(c => c.url.includes('action=add-task'))
+      expect(call?.body?.projectId).toBe('prj-1')
+    })
   })
 })
 
@@ -300,8 +368,8 @@ describe('what it refuses to lose', () => {
       return { ok: true, json: async () => ({}) }
     })
     render(<Projects user={USER} onBack={() => {}} />)
-    await waitFor(() => expect(screen.getByText('Globus onboarding')).toBeInTheDocument())
-    fireEvent.click(screen.getByText('Globus onboarding'))
+    await waitFor(() => expect(screen.getByLabelText('Open the Globus onboarding board')).toBeInTheDocument())
+    fireEvent.click(screen.getByLabelText('Open the Globus onboarding board'))
     await waitFor(() =>
       expect(screen.getByPlaceholderText('Add a task…')).toBeInTheDocument())
     expect(screen.queryByText('Book the first case')).not.toBeInTheDocument()
@@ -323,7 +391,7 @@ describe('what it refuses to lose', () => {
     await openBoard()
     fireEvent.click(screen.getByLabelText('Back'))
     await waitFor(() =>
-      expect(screen.getByRole('tab', { name: /Projects/ })).toBeInTheDocument())
+      expect(screen.getByRole('tab', { name: /^Projects$/ })).toBeInTheDocument())
   })
 })
 
@@ -401,5 +469,32 @@ describe('the board on a desktop', () => {
     fireEvent.click(screen.getByLabelText(/Move Book the first case on to In progress/))
     await waitFor(() => expect(
       sent.some(c => c.url.includes('action=task') && c.body?.column === 'in_progress')).toBe(true))
+  })
+})
+
+// Brent, 12 Nov 2026: "filter the projects page by staff member as well as
+// distributor", and a ticked task no longer vanishes on the spot.
+describe('filters and ticking on the projects page', () => {
+  const wideScreen = async () => {
+    const was = window.matchMedia
+    window.matchMedia = q => ({ matches: true, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })
+    await show()
+    window.matchMedia = was
+  }
+  it('shows only one person\'s tasks, and only one distributor\'s', async () => {
+    await wideScreen()
+    expect(screen.getAllByText('Get the Athlet tray back from RHH').length).toBeGreaterThan(0)
+    fireEvent.change(screen.getByLabelText('Staff member'), { target: { value: 'Toni Hoppitt' } })
+    expect(screen.queryByText('Get the Athlet tray back from RHH')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Staff member'), { target: { value: '' } })
+    fireEvent.change(screen.getByLabelText('Distributor'), { target: { value: 'signus' } })
+    expect(screen.getAllByText('Get the Athlet tray back from RHH').length).toBeGreaterThan(0)
+    expect(screen.queryByText('Book the first case')).toBeNull()
+  })
+  it('keeps a ticked task on screen, ticked, so a wrong tap can be undone', async () => {
+    await wideScreen()
+    fireEvent.click(screen.getAllByLabelText('Tick off Book the first case')[0])
+    await waitFor(() => expect(screen.getAllByLabelText('Reopen Book the first case').length).toBeGreaterThan(0))
+    expect(screen.getAllByText('Book the first case').length).toBeGreaterThan(0)
   })
 })

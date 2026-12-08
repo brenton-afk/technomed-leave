@@ -1,5 +1,6 @@
 import PreferenceCards from './PreferenceCards.jsx'
 import React, { useState, useEffect, useCallback } from 'react'
+import { useBackLayer } from '../backButton.js'
 import { Page, Header, Body, SectionLabel, Banner, Overlay } from '../design/Shell.jsx'
 import { colour, text, space, radius } from '../design/tokens.js'
 
@@ -48,7 +49,8 @@ const DISTRIBUTOR_NAMES = {
 // somewhere visible, and dropping Spine from here made DIPLOMAT disappear from
 // the app entirely the moment it lost its tag. A guide in the wrong section is
 // a tidying job; a guide nobody can find is a guide that does not exist.
-const GROUP_ORDER = ['Spine', 'Navigation', 'Orthopaedics', 'Restricted']
+// TechnoMed is our own kits' guides (the Mariner Outrigger, 20 Nov 2026).
+const GROUP_ORDER = ['Spine', 'TechnoMed', 'Navigation', 'Orthopaedics', 'Restricted']
 
 /**
  * One guide, open full-screen over the list.
@@ -128,6 +130,7 @@ export function scrollTo(html, id) {
 }
 
 export function GuideView({ guide, user, onClose, focus }) {
+  useBackLayer(true, () => onClose?.()) // the phone's back button closes it
   // The surgeon preferences are editable data now (Task 18), not a page.
   if (guide?.slug === 'surgeon-preferences') {
     return <PreferenceCards user={user} focus={focus} onClose={onClose} />

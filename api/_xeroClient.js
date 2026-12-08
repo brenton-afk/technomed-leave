@@ -6,7 +6,7 @@ const XERO_API_BASE = 'https://api.xero.com/payroll.xro/1.0'
 
 // Fallback leave type IDs for the TechnoMed AU payroll org, used only if the
 // live LeaveTypes lookup fails. Prefer the lookup — IDs differ per org.
-const FALLBACK_LEAVE_TYPE_IDS = {
+export const FALLBACK_LEAVE_TYPE_IDS = {
   ANNUAL_LEAVE: '4b7fb322-1f51-4416-a512-07e9553a1149',
   SICK: 'caf18bdb-6c7f-4b5d-8ab3-233866b534bd'
 }
@@ -267,14 +267,39 @@ export async function leaveBalances(token, tenantId, employeeId) {
   }
 }
 
+// Payroll AU 1.0 has no /LeaveTypes endpoint — it answers 404 (29 Nov 2026:
+// Mat's TOIL taken "Xero /LeaveTypes failed (404)"; every lookup had been
+// falling back to FALLBACK_LEAVE_TYPE_IDS, which holds no TOIL). Leave types
+// come back from /PayItems beside the earnings rates. /LeaveTypes is tried
+// only if /PayItems carries none.
+export function leaveTypesFromPayItems(payload) {
+  const items = payload?.PayItems ?? payload
+  const types = items?.LeaveTypes ?? items?.leaveTypes
+  return Array.isArray(types) ? types : null
+}
+
 export async function listLeaveTypes(token, tenantId) {
-  const data = await xeroGet('/LeaveTypes', token, tenantId)
-  return data.LeaveTypes || []
+  let firstError = null
+  try {
+    const types = leaveTypesFromPayItems(await xeroGet('/PayItems', token, tenantId))
+    if (types) return types
+  } catch (err) { firstError = err }
+  try {
+    const data = await xeroGet('/LeaveTypes', token, tenantId)
+    return data.LeaveTypes || []
+  } catch (err) { throw firstError || err }
 }
 
 // Resolves an internal leave type to a Xero LeaveTypeID by matching on name,
 // so TOIL and any future type work without hardcoded UUIDs.
-export async function getLeaveTypeId(token, tenantId, leaveType) {
+// Xero's exact names (Claude in Chrome's audit, 15 Nov 2026). A loose match
+// found "Annual Leave PT" before "Annual Leave"; the exact name is tried first,
+// archived types never.
+export const LEAVE_TYPE_NAMES = { ANNUAL_LEAVE: 'Annual Leave', SICK: "Personal/Carer's Leave", TOIL: 'TOIL' }
+const plainName = n => String(n || '').toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[\u2013\u2014]/g, '-').replace(/\s+/g, ' ').trim()
+const isCurrent = t => (t?.CurrentRecord ?? t?.currentRecord) !== false
+
+export async function getLeaveTypeId(token, tenantId, leaveType, { exactName } = {}) {
   const pattern = LEAVE_TYPE_PATTERNS[leaveType]
   if (!pattern) throw new Error(`Unknown leave type "${leaveType}"`)
 
@@ -288,7 +313,12 @@ export async function getLeaveTypeId(token, tenantId, leaveType) {
     throw err
   }
 
-  const match = leaveTypes.find(lt => pattern.test(lt.Name || ''))
+  const current = leaveTypes.filter(isCurrent)
+  const wanted = plainName(exactName || LEAVE_TYPE_NAMES[leaveType])
+  const exact = current.find(lt => plainName(lt.Name) === wanted)
+  if (exact) return exact.LeaveTypeID
+  if (exactName) throw new Error(`No Xero leave type called "${exactName}"`)
+  const match = current.find(lt => pattern.test(lt.Name || ''))
   if (match) return match.LeaveTypeID
 
   const fallback = FALLBACK_LEAVE_TYPE_IDS[leaveType]
@@ -328,6 +358,7 @@ export async function overlappingXeroLeave(token, tenantId, employeeId, startDat
     .map(app => ({
       id: app.LeaveApplicationID,
       title: app.Title || '',
+      leaveTypeId: app.LeaveTypeID || null,
       start: fromXeroDate(app.StartDate),
       end: fromXeroDate(app.EndDate),
       hours: (app.LeavePeriods || []).reduce((s, p) => s + Number(p.NumberOfUnits || 0), 0)
@@ -347,10 +378,10 @@ export class XeroLeaveExists extends Error {
   }
 }
 
-export async function submitToXero({ name, startDate, endDate, leaveType, reason, hours }) {
+export async function submitToXero({ name, startDate, endDate, leaveType, leaveTypeName, reason, hours }) {
   const { token, tenantId } = await getXeroToken()
   const employee = await findEmployee(token, tenantId, name)
-  const leaveTypeId = await getLeaveTypeId(token, tenantId, leaveType)
+  const leaveTypeId = await getLeaveTypeId(token, tenantId, leaveType, { exactName: leaveTypeName })
 
   // Exact hours per pay period where the portal knows them. The dates sent are
   // the first and last day that carry hours, not the whole range asked for.
@@ -409,4 +440,53 @@ export async function submitToXero({ name, startDate, endDate, leaveType, reason
     leaveApplicationID: created?.LeaveApplicationID,
     employeeName: `${employee.FirstName} ${employee.LastName}`
   }
+}
+
+/**
+ * Changes leave already in Xero to new dates and hours (Brent, 11 Nov 2026:
+ * amending an approved application). The same LeaveApplicationID is sent back
+ * with the new dates and, always, the hours per pay period — an amendment is
+ * made in hours, so Xero is never left to spread them. Leave Xero holds on
+ * those dates other than this application stops it, as for a new one.
+ */
+export async function amendXeroLeave({ leaveApplicationID, name, leaveType, reason, hours }) {
+  if (!leaveApplicationID) throw new Error('This leave has no Xero record to change — send it to Xero instead')
+  if (!Array.isArray(hours) || !hours.length) throw new Error('An amendment needs the hours for each day')
+  const { token, tenantId } = await getXeroToken()
+  const employee = await findEmployee(token, tenantId, name)
+  const leaveTypeId = await getLeaveTypeId(token, tenantId, leaveType)
+  const periods = hoursByPayPeriod(hours)
+  const from = hours[0].date
+  const to = hours[hours.length - 1].date
+
+  let existing
+  try {
+    existing = (await overlappingXeroLeave(token, tenantId, employee.EmployeeID, from, to))
+      .filter(e => e.id !== leaveApplicationID)
+  } catch (err) {
+    throw Object.assign(new Error(`Not changed in Xero — could not check it for other leave on these dates (${err.message}).`), { code: 'unchecked' })
+  }
+  if (existing.length) throw new XeroLeaveExists(existing, `${employee.FirstName} ${employee.LastName}`)
+
+  const res = await fetch(`${XERO_API_BASE}/LeaveApplications`, {
+    method: 'POST',
+    headers: { ...xeroHeaders(token, tenantId), 'Content-Type': 'application/json' },
+    body: JSON.stringify([{
+      LeaveApplicationID: leaveApplicationID,
+      EmployeeID: employee.EmployeeID,
+      LeaveTypeID: leaveTypeId,
+      StartDate: xeroDate(from),
+      EndDate: xeroDate(to),
+      Title: `${name} - ${leaveType}`,
+      Description: reason || '',
+      LeavePeriods: periods.map(p => ({
+        PayPeriodStartDate: xeroDate(p.start),
+        PayPeriodEndDate: xeroDate(p.end),
+        NumberOfUnits: p.hours
+      }))
+    }])
+  })
+  const { ok, error } = await readXero(res, 'Xero leave amendment')
+  if (!ok) throw new Error(error)
+  return { leaveApplicationID, employeeName: `${employee.FirstName} ${employee.LastName}` }
 }

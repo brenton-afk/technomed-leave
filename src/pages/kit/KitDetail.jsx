@@ -1,16 +1,26 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { Overlay } from '../../design/Shell.jsx'
-import { colour, text, space, radius, border } from '../../design/tokens.js'
+import { colour, text, space, radius, border, face } from '../../design/tokens.js'
 import TrayList from './TrayList.jsx'
+import KitDocs from './KitDocs.jsx'
+import { useBackLayer } from '../../backButton.js'
 
 // ─── One kit: its trays, the stock-take, and editing ─────────────────────────
 // The stock-take lives here because it is done standing in front of the kit:
 // "It's here" if the list is right, or the place it really is if not.
 
-const PLACES = { office: 'TM office', CLV: 'Calvary', RHH: 'RHH' }
-const KINDS = { consignment: 'Consignment', floating: 'TM loan', technomed: 'TechnoMed' }
+const PLACES = { office: 'TM office / Warehouse', CLV: 'Calvary', RHH: 'RHH' }
+const KINDS = { consignment: 'Consignment', floating: 'TM loan', technomed: 'TechnoMed', loan: 'Distributor loan' }
 
-export default function KitDetail({ kit, canEdit, user, post, onClose, onChanged, onMove }) {
+export default function KitDetail({ kit, canEdit, canRemove = canEdit, user, post, onClose, onChanged, onMove, focus = '' }) {
+  useBackLayer(true, onClose) // the phone's back button closes it (src/backButton.js)
+  // A tile's "Tray list" or "Agreement" chip opens the kit at that part.
+  const trayRef = useRef(null)
+  const docsRef = useRef(null)
+  useEffect(() => {
+    const el = focus === 'trays' ? trayRef.current : focus === 'docs' ? docsRef.current : null
+    if (el) setTimeout(() => el.scrollIntoView({ block: 'start', behavior: 'smooth' }), 120)
+  }, [focus])
   const isNew = !kit.id
   const [editing, setEditing] = useState(isNew)
   const [draft, setDraft] = useState(isNew ? { name: '', system: '', distributor: '', kind: 'consignment', home: 'office', trays: [] } : null)
@@ -53,11 +63,11 @@ export default function KitDetail({ kit, canEdit, user, post, onClose, onChanged
   const field = { width: '100%', boxSizing: 'border-box', padding: '10px 12px', ...text('field'), border: border.hairline, borderRadius: radius.control, background: colour.surface, color: colour.ink }
   const label = { ...text('micro'), textTransform: 'uppercase', color: colour.inkFaint, margin: `${space.lg}px 0 ${space.sm}px` }
   const btn = (on) => ({ ...text('bodyStrong'), padding: `${space.sm + 2}px ${space.md}px`, borderRadius: radius.control, cursor: 'pointer',
-    border: on ? 'none' : border.hairline, background: on ? colour.accent : colour.surface, color: on ? 'white' : colour.ink })
+    ...(on ? face.primary : face.secondary) })
 
   return (
     <Overlay>
-      <div style={{ position: 'fixed', inset: 0, background: 'rgba(4,39,70,0.45)', zIndex: 3100, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
+      <div style={{ position: 'fixed', inset: 0, background: 'rgba(4,39,70,0.45)', zIndex: 3150, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
         <div role="dialog" aria-label={kit.name} className="tm-sheet" style={{
           background: colour.canvas, width: '100%', maxWidth: 520, borderRadius: `${radius.sheet}px ${radius.sheet}px 0 0`,
           display: 'flex', flexDirection: 'column'
@@ -114,21 +124,19 @@ export default function KitDetail({ kit, canEdit, user, post, onClose, onChanged
                   </>
                 )}
 
-                <div style={label}>Trays · {(kit.trays || []).length}</div>
-                {(kit.trays || []).length === 0 && (
-                  <div style={{ ...text('caption'), color: colour.inkFaint }}>No trays listed yet{canEdit ? ' — tap Edit to add them.' : '.'}</div>
+                {/* The plain list of tray names that was here is gone (Brent, 20 Nov
+                    2026): the trays below are the list — each one opens, edits,
+                    moves on its own and sends an instrument for repair. */}
+                {!isNew && (
+                  <div ref={trayRef} style={{ scrollMarginTop: 8 }}>
+                    <TrayList kit={kit} canEdit={canEdit} user={user} post={post} onSaved={onChanged} onMoveTray={tray => onMove?.(tray)} />
+                  </div>
                 )}
-                {(kit.trays || []).map(t => {
-                  const away = kit.away?.trays?.length && kit.away.trays.includes(t)
-                  return (
-                    <div key={t} style={{ display: 'flex', ...text('body'), color: colour.ink, padding: `${space.xs + 2}px 0`, borderBottom: border.hairlineSoft }}>
-                      <span style={{ flex: 1 }}>{t}</span>
-                      {kit.away?.trays?.length > 0 && <span style={{ ...text('caption'), color: away ? colour.warning : colour.inkFaint }}>{away ? `at ${PLACES[kit.at]}` : `at ${PLACES[kit.home]}`}</span>}
-                    </div>
-                  )
-                })}
-
-                {!isNew && <TrayList kit={kit} canEdit={canEdit} user={user} post={post} onSaved={onChanged} />}
+                {!isNew && (
+                  <div ref={docsRef} style={{ scrollMarginTop: 8 }}>
+                    <KitDocs kit={kit} user={user} post={post} onChanged={onChanged} />
+                  </div>
+                )}
               </>
             )}
 
@@ -173,7 +181,7 @@ export default function KitDetail({ kit, canEdit, user, post, onClose, onChanged
           </div>
 
           <div style={{ padding: space.md, borderTop: border.hairline, display: 'flex', gap: space.sm, flexWrap: 'wrap' }}>
-            {!editing && <button onClick={onMove} style={{ ...btn(true), flex: 2 }}>Move</button>}
+            {!editing && <button onClick={() => onMove?.()} style={{ ...btn(true), flex: 2 }}>Move</button>}
             {!editing && canEdit && <button onClick={startEdit} style={{ ...btn(false), flex: 1 }}>Edit</button>}
             {editing && (
               <>
@@ -187,7 +195,7 @@ export default function KitDetail({ kit, canEdit, user, post, onClose, onChanged
                   {busy ? 'Saving…' : 'Save'}
                 </button>
                 <button onClick={() => (isNew ? onClose() : setEditing(false))} style={{ ...btn(false), flex: 1 }}>Cancel</button>
-                {!isNew && <button disabled={busy} onClick={() => { if (window.confirm(`Remove ${kit.name} from the kit room?`)) run(async () => { await post('remove', { kitId: kit.id }); onClose() }) }}
+                {!isNew && canRemove && <button disabled={busy} onClick={() => { if (window.confirm(`Remove ${kit.name} from the kit room?`)) run(async () => { await post('remove', { kitId: kit.id }); onClose() }) }}
                   style={{ ...btn(false), flex: '1 0 100%', color: colour.danger }}>Remove this kit</button>}
               </>
             )}

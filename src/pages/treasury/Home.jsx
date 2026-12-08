@@ -3,7 +3,7 @@ import { Page, Header, Body, NavCard, SectionLabel, Banner } from '../../design/
 import { colour, text } from '../../design/tokens.js'
 import { IconChart, IconBitcoin, IconWallet, IconCalendar, IconFile, IconLock, IconClock, IconPayslip } from '../../design/icons.jsx'
 import { aud, usd, btc } from '../../treasury/logic.js'
-import { useTreasury, Figure, Grid, Problem, SmallButton, when } from './ui.jsx'
+import { useTreasury, Figure, Grid, Problem, SmallButton, when, PriceBar } from './ui.jsx'
 
 // ─── Treasury home ───────────────────────────────────────────────────────────
 // The headline numbers, each with where it came from and when, and the way
@@ -27,6 +27,7 @@ export default function TreasuryHome({ user, onBack, go, onLocked }) {
         subtitle={data ? 'Only you can see this. Each figure shows when it was last updated.' : 'Loading…'}
         right={<SmallButton onClick={() => reload({ refresh: '1' })} disabled={busy}>{busy ? 'Refreshing…' : 'Refresh now'}</SmallButton>} />
       <Body>
+        <PriceBar user={user} />
         <Problem>{error && 'Could not load the figures just now. Tap Refresh now, or try again shortly.'}</Problem>
         {data && !connected && (
           <Banner tone="warning" action={<SmallButton onClick={() => go('settings')}>Connect Xero</SmallButton>}>
@@ -76,6 +77,8 @@ export default function TreasuryHome({ user, onBack, go, onLocked }) {
             stale={data?.price?.stale} onClick={() => go('bitcoin')} />
           <Figure label="BTC held, all entities" value={btc(data?.holdings?.total?.sats)}
             sub={data?.holdings?.total?.value != null ? aud(data.holdings.total.value) : ''} onClick={() => go('holdings')} />
+          <Figure label="Amber cash, all entities" value={aud(data?.holdings?.total?.amberAud)}
+            sub="Waiting to buy BTC" onClick={() => go('holdings')} />
           <Figure label="This week's DCA buy" value={plan?.ready ? aud(plan.total) : '—'}
             sub={plan?.ready ? `×${plan.multiplier.toFixed(2)}${data.dca.loggedThisWeek ? ' · logged' : ''}` : (plan?.reason || '')}
             stale={plan?.stale} onClick={() => go('dca')} />
@@ -86,9 +89,11 @@ export default function TreasuryHome({ user, onBack, go, onLocked }) {
 
         <SectionLabel>Sections</SectionLabel>
         <NavCard icon={IconBitcoin} label="Bitcoin" detail="Cost bases, SOPR, MVRV and key levels" onClick={() => go('bitcoin')} />
-        <NavCard icon={IconWallet} label="Holdings" detail="BTC by entity and the purchase log" onClick={() => go('holdings')} />
+        <NavCard icon={IconWallet} label="Holdings and purchases" detail="BTC by entity, the purchase chart, transfers and the Amber import" onClick={() => go('holdings')} />
+        <NavCard icon={IconChart} label="What if" detail="Your BTC at a price and date, with weekly buying" onClick={() => go('scenario')} />
         <NavCard icon={IconChart} label="Dynamic DCA" detail="This week's buy and the settings behind it" onClick={() => go('dca')} />
         <NavCard icon={IconCalendar} label="ATO and cash" detail="Payment schedule and 13 weeks ahead" onClick={() => go('cash')} />
+        <NavCard icon={IconWallet} label="Trust investments" detail="SelfWealth holdings, distributions and tax withheld" onClick={() => go('investments')} />
         <NavCard icon={IconPayslip} label="BAS" detail="Each label worked out from Xero, with what to fix first" onClick={() => go('bas')} />
         <NavCard icon={IconFile} label="Family trust ledger" detail="Distributions, loans, transfers · CSV" onClick={() => go('trust')} />
         <NavCard icon={IconClock} label="Snapshots" detail="Month-end headline numbers" onClick={() => go('snapshots')} />

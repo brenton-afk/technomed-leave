@@ -8,6 +8,7 @@ const lists = new Map()
 vi.mock('./_redis.js', () => ({
   redis: vi.fn(async (cmd, ...args) => {
     if (cmd === 'get') return store.get(args[0]) ?? null
+    if (cmd === 'getdel') { const v = store.get(args[0]) ?? null; store.delete(args[0]); return v }
     if (cmd === 'mget') return args.map(k => store.get(k) ?? null)
     if (cmd === 'set') { store.set(args[0], args[1]); return 'OK' }
     if (cmd === 'del') { store.delete(args[0]); return 1 }
@@ -40,17 +41,28 @@ describe('who is told', () => {
     const email = draft()
     expect(email.to).toEqual(['rhhcsdloancoordinator@ths.tas.gov.au',
       'Sharon.Ashworth@calvarycare.org.au', 'TAS-LVH-Loansets@calvarycare.org.au'])
-    expect(email.cc).toEqual(['bookings@technomed.com.au', 'mat@technomed.com.au'])
+    // Brett, Julie and Toby on every Calvary ↔ RHH move (Brent, 23 Nov 2026).
+    expect(email.cc).toEqual(['Brett.Battersby@calvarycare.org.au', 'Julie.Robinson@calvarycare.org.au',
+      'tobias.long@ths.tas.gov.au', 'bookings@technomed.com.au', 'mat@technomed.com.au'])
     expect(email.text).toMatch(/^Hi Katelin, Sharon and Loans team,/)
+    expect(draft({ from: 'RHH', to: 'CLV' }).cc).toContain('tobias.long@ths.tas.gov.au')
   })
 
   it('tells only the receiving hospital when it leaves the office', () => {
     const email = draft({ from: 'office', to: 'CLV' })
     expect(email.to).toEqual(['Sharon.Ashworth@calvarycare.org.au', 'TAS-LVH-Loansets@calvarycare.org.au'])
+    // Not a hospital-to-hospital move: Brett, Julie and Toby are not copied.
+    expect(email.cc).not.toContain('Brett.Battersby@calvarycare.org.au')
   })
 
-  it('tells nobody when a kit goes to the office', () => {
-    expect(draft({ from: 'RHH', to: 'office' })).toBeNull()
+  it('tells the hospital it left when a kit comes back to the office (closing the loop)', () => {
+    const email = draft({ from: 'RHH', to: 'office', isReturn: true })
+    expect(email.text).toMatch(/is returning the Diplomat .* from the Royal Hobart Hospital to the TechnoMed office/)
+    expect(email.subject).toMatch(/kit return/)
+  })
+
+  it('tells nobody about an office-to-office move', () => {
+    expect(draft({ from: 'office', to: 'office' })).toBeNull()
   })
 })
 
@@ -97,7 +109,9 @@ describe('the kit list as Brent corrected it on 2 Nov', () => {
     ]
     store.set('kits:defs', JSON.stringify(old))
     const kits = await listKits()
-    expect(kits).toHaveLength(1)
+    expect(kits.map(k => k.id)).toEqual(['mariner-outrigger-clv', 'mariner-mis-clv', 'reform-e4-loan-clv'])
+    // The Mariner MIS set arrives with its seven trays (21 Nov 2026).
+    expect(kits[1].trays).toHaveLength(7)
     expect(kits[0]).toMatchObject({ id: 'mariner-outrigger-clv', kind: 'consignment', home: 'CLV', at: 'CLV', trays: ['Connectors'] })
     // A later edit is not undone by the correction running again.
     store.set('kits:defs', JSON.stringify([...kits.map(({ at, away, checkedAt, checkedBy, ...k }) => k), old[1]]))
@@ -147,14 +161,18 @@ describe('moving and returning', () => {
     await expect(confirmMove({ id: preview.id }, { email: 'someone@technomed.com.au' }, vi.fn())).rejects.toThrow(/Only the person/)
   })
 
-  it('returns a kit home without emailing anybody', async () => {
+  it('a return home emails both hospitals, closing the loop (Brent, 26 Nov 2026)', async () => {
     await saveKitSettings({ emailsOn: true }, 'Brent')
     const kit = (await listKits()).find(k => k.home === 'CLV' && k.system === 'Diplomat')
     const preview = await prepareMove({ kitId: kit.id, to: 'RHH', trays: kit.trays, today: '2026-11-03' }, BEN)
     await confirmMove({ id: preview.id, send: false }, BEN, vi.fn())
     const back = await prepareMove({ kitId: kit.id, to: 'CLV', trays: kit.trays, today: '2026-11-04' }, BEN)
     expect(back.isReturn).toBe(true)
-    expect(back.email).toBeNull()
+    expect(back.email.subject).toMatch(/kit return — Diplomat to Calvary/)
+    expect(back.email.text).toMatch(/is returning the Diplomat/)
+    expect(back.email.text).toMatch(/closes off the earlier transfer/)
+    // Both loans teams, as on the way out.
+    expect([...back.email.to].sort()).toEqual([...preview.email.to].sort())
     await returnKit(kit.id, BEN).catch(() => {})
     expect((await listKits()).find(k => k.id === kit.id).at).toBe('CLV')
   })
@@ -165,5 +183,13 @@ describe('moving and returning', () => {
     const now = (await listKits()).find(k => k.id === kit.id)
     expect(now.at).toBe('office')
     expect(now.checkedBy).toBe('Ben')
+  })
+})
+
+describe("TechnoMed's own kits in the first kit list", () => {
+  it('has one TM removal kit, at Calvary, as ours', async () => {
+    const { seedKits } = await import('./_kits.js')
+    const removal = seedKits().filter(k => /removal/i.test(k.system))
+    expect(removal).toEqual([expect.objectContaining({ system: 'TM Screw Removal', home: 'CLV', kind: 'technomed' })])
   })
 })

@@ -34,6 +34,13 @@ describe('reading a tray list', () => {
     ])
   })
 
+  it('carries each item\'s own picture, never the tray\'s photo and never twice', () => {
+    const out = cleanTrays({ trays: [{ name: 'CYLOX INST', photo: 1, lines: [
+      ['Q-1', 'INSERTER', 1, 'm', 2], ['Q-2', 'MALLET', 1, 'm'], ['Q-3', 'GUIDE', 1, 'm', 1], ['Q-4', 'TAMP', 1, 'm', 2], ['Q-5', 'RASP', 1, 'm', 3]
+    ] }] })
+    expect(out.trays[0].lines.map(l => l.photo)).toEqual([2, undefined, undefined, undefined, 3])
+  })
+
   it('carries which photo shows each tray — "the photo of the tray MUST come across"', () => {
     const out = cleanTrays({ trays: [
       { name: 'Tray 1', photo: 2, lines: [['X-1', 'AWL', 1, 'm']] },
@@ -58,6 +65,7 @@ vi.mock('./_redis.js', () => ({
     if (cmd === 'mget') return args.map(k => store.get(k) ?? null)
     if (cmd === 'lpush') { lists.set(args[0], [args[1], ...(lists.get(args[0]) || [])]); return 1 }
     if (cmd === 'ltrim' || cmd === 'del' || cmd === 'expire') return 1
+    if (cmd === 'set') return 'OK'
     if (cmd === 'lrange') return lists.get(args[0]) || []
     return null
   }),
@@ -79,6 +87,33 @@ describe('saving a tray list onto a kit', () => {
     expect((await listKits()).find(k => k.id === kit.id).trays).toEqual(['Tray 1 – Instruments', 'Tray 2 – Plates'])
   })
 
+  it('adds a second document\'s trays rather than replacing the first (Aimee, 4 Nov 2026)', async () => {
+    const { listKits, saveTrayList, getTrayList } = await import('./_kits.js')
+    const kit = (await listKits()).find(k => k.system === 'Shoreline' && k.home === 'RHH')
+    const tray = (name, code) => ({ name, lines: [{ code, description: 'ITEM', qty: 1, kind: 'instrument' }] })
+    await saveTrayList(kit.id, { trays: [tray('Torque', 'A-1')], source: { file: 'torque.pdf' }, mode: 'add' }, 'Aimee')
+    await saveTrayList(kit.id, { trays: [tray('Navigated', 'B-1')], source: { file: 'navigated.pdf' }, mode: 'add' }, 'Aimee')
+    let list = await getTrayList(kit.id)
+    expect(list.trays.map(t => t.name)).toEqual(['Torque', 'Navigated'])
+    expect(list.source.file).toBe('torque.pdf, navigated.pdf')
+    // The same document again replaces only its own tray.
+    await saveTrayList(kit.id, { trays: [{ ...tray('torque', 'A-2'), file: 'torque.pdf' }], source: { file: 'torque.pdf' }, mode: 'add' }, 'Aimee')
+    list = await getTrayList(kit.id)
+    expect(list.trays.map(t => [t.name, t.lines[0].code])).toEqual([['Navigated', 'B-1'], ['torque', 'A-2']])
+    expect((await listKits()).find(k => k.id === kit.id).trays).toEqual(['Navigated', 'torque'])
+    // Aimee, 11 Nov 2026: a different document whose tray reads the same name
+    // is kept beside it, numbered — never saved over it.
+    await saveTrayList(kit.id, { trays: [{ ...tray('Torque', 'A-3'), file: 'second.pdf' }], source: { file: 'second.pdf' }, mode: 'add' }, 'Aimee')
+    list = await getTrayList(kit.id)
+    expect(list.trays.map(t => [t.name, t.lines[0].code])).toEqual([['Navigated', 'B-1'], ['torque', 'A-2'], ['Torque (2)', 'A-3']])
+    // And two trays of one name in one upload are both kept.
+    await saveTrayList(kit.id, { trays: [{ ...tray('Tray 1', 'D-1'), file: 'x.pdf' }, { ...tray('Tray 1', 'D-2'), file: 'y.pdf' }], mode: 'add' }, 'Aimee')
+    expect((await getTrayList(kit.id)).trays.map(t => t.name).slice(-2)).toEqual(['Tray 1', 'Tray 1 (2)'])
+    // Replace still starts again.
+    await saveTrayList(kit.id, { trays: [tray('Only', 'C-1')], source: { file: 'c.pdf' } }, 'Aimee')
+    expect((await getTrayList(kit.id)).trays.map(t => t.name)).toEqual(['Only'])
+  })
+
   it('keeps a tray photo only from the photos folder', async () => {
     const { listKits, saveTrayList, getTrayList, isTrayPhotoPath } = await import('./_kits.js')
     const kit = (await listKits())[0]
@@ -90,6 +125,21 @@ describe('saving a tray list onto a kit', () => {
     expect(isTrayPhotoPath('/Tray Lists/Tray Photos/Kit/A.jpg')).toBe(true)
     expect(isTrayPhotoPath('/Tray Lists/Tray Photos/../ALL SURGEON USAGE/x.jpg')).toBe(false)
     expect(isTrayPhotoPath('/ALL SURGEON USAGE/x.jpg')).toBe(false)
+  })
+
+  it('keeps each item\'s picture, only from the photos folder, through an edit — "we need the photos"', async () => {
+    const { listKits, saveTrayList, getTrayList, editTrayList } = await import('./_kits.js')
+    const kit = (await listKits())[0]
+    await saveTrayList(kit.id, { trays: [{ name: 'Inst', lines: [
+      { code: 'Q-1', description: 'INSERTER', qty: 1, photo: '/Tray Lists/Tray Photos/Kit/Inst/1 Q-1.jpg' },
+      { code: 'Q-2', description: 'MALLET', qty: 1, photo: '/ALL SURGEON USAGE/x.jpg' },
+      { code: 'Q-3', description: 'GUIDE', qty: 1 }
+    ] }] }, 'Aimee')
+    const lines = (await getTrayList(kit.id)).trays[0].lines
+    expect(lines.map(l => l.photo)).toEqual(['/Tray Lists/Tray Photos/Kit/Inst/1 Q-1.jpg', undefined, undefined])
+    const after = await editTrayList(kit.id, { op: 'set', tray: 'Inst', index: 0, expect: { code: 'Q-1', description: 'INSERTER' },
+      line: { code: 'Q-1', description: 'INSERTER CAGE', qty: 2 } }, 'Mat')
+    expect(after.trays[0].lines[0]).toMatchObject({ description: 'INSERTER CAGE', qty: 2, photo: '/Tray Lists/Tray Photos/Kit/Inst/1 Q-1.jpg' })
   })
 
   it('renames a tray everywhere — "edit the tray name from an existing kit"', async () => {
@@ -131,6 +181,33 @@ describe('saving a tray list onto a kit', () => {
     list = await editTrayList(kit.id, { op: 'rename', tray: 'Screws', name: 'Pedicle screws' }, 'Mat')
     expect(list.trays[0].name).toBe('Pedicle screws')
     expect((await listKits()).find(k => k.id === kit.id).trays).toContain('Pedicle screws')
+  })
+
+  it('deletes a whole tray, keeps a copy, and takes it off the kit (Aimee, 16 Nov 2026)', async () => {
+    // "I accidentally loaded the Ascot into the Athlet tray and there's no way
+    // for me to delete them, I can only … delete individual items."
+    const { listKits, saveTrayList, editTrayList, getTrayList, kitHistory } = await import('./_kits.js')
+    const kit = (await listKits()).find(k => k.system === 'Diplomat')
+    await saveTrayList(kit.id, { trays: [
+      { name: 'Keep', lines: [{ code: 'K-1', description: 'AWL', qty: 1 }] },
+      { name: 'Wrong kit', lines: [{ code: 'W-1', description: 'PLATE', qty: 2, kind: 'implant' }, { code: 'W-2', description: 'DRILL', qty: 1 }] }
+    ] }, 'Aimee')
+    const list = await editTrayList(kit.id, { op: 'deleteTray', tray: 'Wrong kit', expect: { lines: 2 } }, 'Aimee')
+    expect(list.trays.map(t => t.name)).toEqual(['Keep'])
+    expect((await getTrayList(kit.id)).trays.map(t => t.name)).toEqual(['Keep'])
+    expect((await listKits()).find(k => k.id === kit.id).trays).not.toContain('Wrong kit')
+    expect((await kitHistory())[0].text).toMatch(/^Wrong kit — tray deleted \(2 items; kept/)
+    const kept = JSON.parse(lists.get(`kits:list:deleted:${kit.id}`)[0])
+    expect(kept).toMatchObject({ name: 'Wrong kit', deletedBy: 'Aimee' })
+    expect(kept.lines).toHaveLength(2)
+  })
+
+  it('does not delete a tray that changed since it was shown', async () => {
+    const { listKits, saveTrayList, editTrayList, getTrayList } = await import('./_kits.js')
+    const kit = (await listKits())[0]
+    await saveTrayList(kit.id, { trays: [{ name: 'T', lines: [{ code: 'A', description: 'ONE', qty: 1 }] }] }, 'Ben')
+    await expect(editTrayList(kit.id, { op: 'deleteTray', tray: 'T', expect: { lines: 5 } }, 'Mat')).rejects.toMatchObject({ code: 'conflict' })
+    expect((await getTrayList(kit.id)).trays).toHaveLength(1)
   })
 
   it('refuses a change made against a line somebody else has since changed', async () => {

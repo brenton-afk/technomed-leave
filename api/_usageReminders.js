@@ -1,9 +1,10 @@
 import { getGoogleToken, getCalendarId, CALENDAR_SCOPE_READONLY } from './_googleCalendar.js'
 import { readBooking, isCancelled, detectHospital } from '../src/clinicalPlan/parse.js'
+import { inSituFor } from '../src/clinicalPlan/priorImplants.js'
 import { isDistributorEmail } from '../src/clinicalPlan/bookingSources.js'
-import { redis, getUsageHistory, getTeamLeader } from './_redis.js'
+import { redis, getUsageHistory } from './_redis.js'
 import { STAFF } from '../src/staffConfig.js'
-import { weekOf, rosteredLeader } from '../src/clinicalPlan/teamLeader.js'
+import { leaderEmailOn } from './_leaders.js'
 
 // ─── "Usage not sent" (Task 11) ──────────────────────────────────────────────
 // "Once a team member is allocated to a case and has not sent the usage by end
@@ -44,7 +45,11 @@ export async function casesOn(day) {
         planned: read.planned || [],
         reps: read.reps || [],
         cancelled: isCancelled(e.summary || '', e.description || ''),
-        notRequired: Boolean(read.notRequired)
+        notRequired: Boolean(read.notRequired),
+        // A self-funding patient (Brent, 8 Dec 2026): said in the reminder.
+        selfFunding: read.selfFunding ? (read.selfFundingQuote || true) : null,
+        // Why what is in situ needs finding, as the week shows it (api/_inSitu.js).
+        inSitu: inSituFor({ title: e.summary, operation: read.operation, notes: read.notes, kit: read.kit }).inSitu || null
       }
     })
     .filter(Boolean)
@@ -69,7 +74,9 @@ export function owingUsage(cases, records, noUsage = new Set()) {
 
 /** "Ibbett · L4/5 PLIF · RHH" — what a case is called in a reminder. */
 export function caseLine(c) {
-  return [c.surgeon, c.operation, c.hospital].filter(Boolean).join(' · ') || 'A case'
+  const line = [c.surgeon, c.operation, c.hospital].filter(Boolean).join(' · ') || 'A case'
+  if (!c.selfFunding) return line
+  return `${line} — self funding${typeof c.selfFunding === 'string' ? ` (quote ${c.selfFunding})` : ''}`
 }
 
 export async function noUsageMarks(ids) {
@@ -105,9 +112,7 @@ export async function owingFor(day) {
   return { owing, byEmail }
 }
 
+// The leader on that day — turns run Friday to Thursday; see _leaders.js.
 export async function leaderEmailFor(day) {
-  const monday = weekOf(day)
-  let set = null
-  try { set = await getTeamLeader(monday) } catch { set = null }
-  return (set || rosteredLeader(monday))?.email || null
+  return leaderEmailOn(day)
 }

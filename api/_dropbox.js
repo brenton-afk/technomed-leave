@@ -220,17 +220,66 @@ export async function ensureFolder(path) {
   return path
 }
 
-export async function uploadFile(path, buffer) {
+/**
+ * The Dropbox-API-Arg header must be plain ASCII: a tray called "Dakota 7°
+ * Interbodies" made every upload of its photo fail before it left the server.
+ * Dropbox's own answer is JSON with \uXXXX escapes.
+ */
+export const apiArg = obj => JSON.stringify(obj).replace(/[\u007f-\uffff]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
+
+/**
+ * A JPEG thumbnail of a picture in Dropbox (not under the locked usage tree):
+ * the Events page's photos (Brent, 26 Nov 2026) — a 5 MB camera original
+ * comes back as ~150 KB. size: Dropbox's w1024h768 | w2048h1536 | …
+ */
+export async function thumbnail(path, { size = 'w1024h768' } = {}) {
+  assertUsageReadable(path)
+  const res = await fetch('https://content.dropboxapi.com/2/files/get_thumbnail_v2', {
+    method: 'POST',
+    headers: { ...(await authHeaders()), 'Dropbox-API-Arg': apiArg({ resource: { '.tag': 'path', path }, format: 'jpeg', size, mode: 'fitone_bestfit' }) }
+  })
+  if (!res.ok) {
+    let summary = ''
+    try { summary = JSON.parse(await res.text()).error_summary } catch { /* keep blank */ }
+    throw dropboxFault('make a thumbnail', res.status, summary)
+  }
+  return Buffer.from(await res.arrayBuffer())
+}
+
+/** One file's bytes (not under the locked usage tree). */
+export async function downloadFile(path, { portalFiled = false } = {}) {
+  // `portalFiled`: a file the portal itself filed (the caller has checked),
+  // as for temporaryLink — the rest of the usage tree stays locked.
+  if (!portalFiled) assertUsageReadable(path)
+  const res = await fetch('https://content.dropboxapi.com/2/files/download', {
+    method: 'POST',
+    headers: { ...(await authHeaders()), 'Dropbox-API-Arg': apiArg({ path }) }
+  })
+  if (!res.ok) {
+    let summary = ''
+    try { summary = JSON.parse(await res.text()).error_summary } catch { /* keep blank */ }
+    throw dropboxFault('download a file', res.status, summary)
+  }
+  return Buffer.from(await res.arrayBuffer())
+}
+
+/**
+ * `keep: true` never replaces a file already there: Dropbox adds " (1)" to the
+ * new one instead. For documents that each matter (a second resupply for the
+ * same case must not overwrite the first); re-runs of the same filing keep
+ * the default overwrite.
+ */
+export async function uploadFile(path, buffer, { keep = false } = {}) {
   const res = await fetch('https://content.dropboxapi.com/2/files/upload', {
     method: 'POST',
     headers: {
       ...(await authHeaders()),
       'Content-Type': 'application/octet-stream',
       // `overwrite` keeps a re-run from littering the folder with (1) copies.
-      'Dropbox-API-Arg': JSON.stringify({
+      'Dropbox-API-Arg': apiArg({
         path,
-        mode: 'overwrite',
-        autorename: false,
+        mode: keep ? 'add' : 'overwrite',
+        autorename: keep,
         mute: true,
         strict_conflict: false
       })
@@ -244,6 +293,42 @@ export async function uploadFile(path, buffer) {
     throw dropboxFault('upload a file', res.status, summary)
   }
   try { return JSON.parse(text) } catch { return { path_display: path } }
+}
+
+/**
+ * A file too big for one request, in pieces (Aimee, 30 Nov 2026: a Resources
+ * upload over 2.8 MB sat on "Uploading…" for ever — it went through Blob,
+ * which hangs). Dropbox's own upload session: start with the first piece,
+ * append the middle ones at their offset, finish with the last and the path.
+ * Nothing is in Dropbox until finish; an abandoned session lapses by itself.
+ */
+async function contentCall(endpoint, arg, buffer, what) {
+  const res = await fetch(`https://content.dropboxapi.com/2/${endpoint}`, {
+    method: 'POST',
+    headers: { ...(await authHeaders()), 'Content-Type': 'application/octet-stream', 'Dropbox-API-Arg': apiArg(arg) },
+    body: buffer
+  })
+  const text = await res.text()
+  if (!res.ok) {
+    let summary = text
+    try { summary = JSON.parse(text).error_summary || text } catch { /* keep raw */ }
+    throw dropboxFault(what, res.status, summary)
+  }
+  try { return JSON.parse(text) } catch { return {} }
+}
+export async function uploadSessionStart(buffer) {
+  const out = await contentCall('files/upload_session/start', { close: false }, buffer, 'start an upload')
+  if (!out.session_id) throw new Error('Dropbox did not start the upload')
+  return out.session_id
+}
+export async function uploadSessionAppend(sessionId, offset, buffer) {
+  await contentCall('files/upload_session/append_v2', { cursor: { session_id: sessionId, offset }, close: false }, buffer, 'take the next piece')
+}
+export async function uploadSessionFinish(sessionId, offset, buffer, path, { keep = true } = {}) {
+  return contentCall('files/upload_session/finish', {
+    cursor: { session_id: sessionId, offset },
+    commit: { path, mode: keep ? 'add' : 'overwrite', autorename: keep, mute: true, strict_conflict: false }
+  }, buffer, 'finish the upload')
 }
 
 export async function saveUsageFiles({ folderPath, folderName, scanPdf, usageSheet }) {
@@ -278,6 +363,34 @@ export function usageRoot() {
 }
 
 /** Folders and files directly under `path`, folders first. */
+/**
+ * The case folders already filed for this patient on this day, by name only.
+ *
+ * Brent, 6 Nov 2026, after the Matthews double-up: "a check should be 'is
+ * there already a folder in Dropbox?'". A deliberate, narrow exception to the
+ * usage read lock: it lists one surgeon's month folder and returns only the
+ * names that start `{Surname}_{DDMMYYYY}_` — never a file, never any content.
+ * The procedure part of the name is left out of the match because it is what
+ * differed between the two Matthews scans.
+ */
+export async function caseFoldersOnDay({ surgeonSurname, monthFolder, folderName }) {
+  const prefix = String(folderName || '').split('_').slice(0, 2).join('_').toLowerCase()
+  if (!surgeonSurname || !monthFolder || !/_\d{8}$/.test(prefix)) return []
+  const { ok, data, text } = await rpc('files/list_folder', {
+    path: `${ROOT}/${segment(surgeonSurname)}/${segment(monthFolder)}`,
+    recursive: false,
+    include_deleted: false,
+    limit: 500
+  })
+  if (!ok) {
+    if (String(data?.error_summary || text || '').includes('not_found')) return []
+    throw dropboxFault('check for an existing case folder', 0, data?.error_summary)
+  }
+  return (data.entries || [])
+    .filter(e => e['.tag'] === 'folder' && e.name.toLowerCase().startsWith(prefix + '_'))
+    .map(e => e.name)
+}
+
 export async function listFolder(path) {
   assertUsageReadable(path)
   const { ok, data, status, text } = await rpc('files/list_folder', {
@@ -310,17 +423,51 @@ export async function listFolder(path) {
 }
 
 /**
+ * Every file under a folder, all the way down (the kit room's "Add from
+ * Dropbox", 11 Nov 2026). Never the usage tree — the lock applies here too.
+ * Capped, so a mistaken root cannot walk the whole account.
+ */
+export async function listFilesUnder(path, { max = 3000 } = {}) {
+  assertUsageReadable(path)
+  const files = []
+  let res = await rpc('files/list_folder', { path, recursive: true, include_deleted: false, limit: 2000 })
+  for (;;) {
+    if (!res.ok) {
+      const summary = res.data?.error_summary || res.text || ''
+      if (String(summary).includes('not_found')) return files
+      throw dropboxFault('list a folder', res.status, summary)
+    }
+    for (const e of res.data.entries || []) {
+      if (e['.tag'] !== 'file') continue
+      files.push({ name: e.name, path: e.path_display, size: e.size ?? 0, modified: e.server_modified || null, rev: e.rev || '' })
+    }
+    if (!res.data.has_more || files.length >= max) return files.slice(0, max)
+    res = await rpc('files/list_folder/continue', { cursor: res.data.cursor })
+  }
+}
+
+/**
  * A short-lived direct link to one file. Dropbox expires these after ~4 hours,
  * so they are fetched on demand and never stored — a persisted link would be a
  * public URL to patient data long after anyone remembered it existed.
  */
-export async function temporaryLink(path) {
-  assertUsageReadable(path)
+/**
+ * A short-lived link to one file.
+ *
+ * `portalFiled` lets a file the portal filed itself through the usage lock —
+ * the caller has already checked it against the portal's own record of what
+ * it filed (see filedTree in api/usage/agent.js). Nothing else under the
+ * usage tree is opened until the redaction is finished.
+ */
+export async function temporaryLink(path, { portalFiled = false } = {}) {
+  if (!portalFiled) assertUsageReadable(path)
   const { ok, data, status, text } = await rpc('files/get_temporary_link', { path })
   if (!ok) {
     throw dropboxFault('open that file', status, data?.error_summary)
   }
-  return { url: data.link, name: data.metadata?.name || path.split('/').pop() }
+  // `rev` changes whenever the file does, so a phone that kept a copy knows
+  // whether it is still the current one (src/kit/docCache.js).
+  return { url: data.link, name: data.metadata?.name || path.split('/').pop(), rev: data.metadata?.rev || '', size: data.metadata?.size || 0 }
 }
 
 /**
@@ -427,4 +574,23 @@ export async function patientHistory(surname, { limit = 25 } = {}) {
     return b.date.localeCompare(a.date)
   })
   return { cases, query }
+}
+
+/** A file's metadata (content_hash, rev, size), or null when it is not there. */
+export async function fileMetadata(path) {
+  assertUsageReadable(path)
+  const { ok, data, status, text } = await rpc('files/get_metadata', { path })
+  if (!ok) {
+    if (String(data?.error_summary || text || '').includes('not_found')) return null
+    throw dropboxFault('read a file\'s details', status, data?.error_summary || text)
+  }
+  return data
+}
+
+/** Moves a file to Dropbox's deleted files (restorable there). */
+export async function deletePath(path) {
+  const { ok, data, status, text } = await rpc('files/delete_v2', { path })
+  if (!ok && !String(data?.error_summary || text || '').includes('not_found')) {
+    throw dropboxFault('delete a file', status, data?.error_summary || text)
+  }
 }

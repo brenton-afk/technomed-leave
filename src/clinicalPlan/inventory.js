@@ -53,10 +53,11 @@ export const INVENTORY = [
   },
   {
     system: 'CYLOX', distributor: 'signus',
-    consigned: {},
-    loanSets: 2,
-    note: 'Two loan sets. Close to being consigned to Calvary, but not yet — '
-      + 'so a CYLOX case still needs a set organised.'
+    // Consigned to Calvary in October 2026 (agreement sent 14 Oct; Calvary
+    // CSSD stores the two trays at SG13.1). Brent, 11 Nov 2026: "we consigned
+    // two sets" — a CYLOX case at Calvary no longer needs a set organised.
+    consigned: { CLV: 2 },
+    note: 'Two sets consigned to Calvary (one tray each), stored in CSSD at SG13.1.'
   },
   {
     system: 'MOBIS', distributor: 'signus',
@@ -67,8 +68,15 @@ export const INVENTORY = [
   // ── Device Technologies (SeaSpine) ──
   {
     system: 'Mariner', distributor: 'device',
-    consigned: { RHH: 1 },
-    note: 'Calvary has none — a Mariner case there needs a loan set.'
+    // A Mariner MIS consignment set went to Calvary on 21 Nov 2026 (Brent:
+    // "Bookings should treat Calvary as having one Mariner MIS kit"). Only MIS
+    // there — a Mariner Open case at Calvary is still a Device loan.
+    consigned: { RHH: 1, CLV: 1 },
+    consignedVariants: { CLV: ['MIS'] },
+    // RHH also holds one Mariner Open add-on tray (Brent, 21 Nov 2026), so a
+    // Mariner Open case at Calvary asks: borrow that tray, or a Device loan?
+    addOnTrays: { RHH: ['Open'] },
+    note: 'One at RHH, with a Mariner Open add-on tray; one Mariner MIS at Calvary — a Mariner Open case at Calvary borrows the RHH tray or needs a loan set.'
   },
   {
     system: 'Shoreline', distributor: 'device',
@@ -84,7 +92,11 @@ export const INVENTORY = [
     // "Mariner Outrigger now lives at Calvary as a consignment kit." — Brent,
     // 2 Nov 2026. It was a TechnoMed floating kit.
     consigned: { CLV: 1 },
-    note: 'Connector set. Consigned at Calvary.'
+    // On standby (DNO) for every extension, revision or connecting case
+    // (Brent, 19 Nov 2026) — an RHH case borrows it from Calvary, a transfer
+    // the working day before (outrigger.js, dispatch.js).
+    movesBetweenSites: true,
+    note: 'Connector set. Consigned at Calvary; goes to RHH for an RHH case.'
   },
 
   // ── E4 Surgical ──
@@ -101,8 +113,8 @@ export const INVENTORY = [
       + 'sites, though most of them are at Calvary.'
   },
   {
-    system: 'Global BMD ALIF', distributor: 'e4',
-    aka: ['Global ALIF', 'BMD ALIF', 'Catenary'],
+    system: 'Catenary ALIF', distributor: 'e4',
+    aka: ['Global BMD ALIF', 'Global ALIF', 'BMD ALIF', 'Catenary'],
     consigned: { CLV: 1 },
     note: 'Calvary only, with sterile implants.'
   },
@@ -145,6 +157,7 @@ export const INVENTORY = [
   },
   {
     system: 'Forza XP', distributor: 'kt',
+    aka: ['Forza'],
     consigned: { RHH: 1, CLV: 1 },
     ours: false,
     weCover: { RHH: true, CLV: false }
@@ -156,17 +169,101 @@ export const INVENTORY = [
   // fixed on the morning. Listed as a distributor rather than a product
   // because the booking rarely names which system, and the answer is the same
   // either way.
+  // Brent, 8 Dec 2026: "General Nuvasive tab should be removed. The systems
+  // we use are Reline (Pedicle Screws) X-Core and X-Core Mini and Fortify."
+  // Nuvasive and Globus stay here only so a booking that already says
+  // "Nuvasive loan" still reads as a Globus loan; `retired` keeps them off the
+  // booking buttons and the Resources tab.
   {
     system: 'Nuvasive', distributor: 'globus',
     consigned: {},
     mainlandOnly: true,
+    retired: true,
     note: 'No local sets. Every case needs a loan kit from the mainland.'
   },
   {
     system: 'Globus', distributor: 'globus',
     consigned: {},
     mainlandOnly: true,
+    retired: true,
     note: 'No local sets. Every case needs a loan kit from the mainland.'
+  },
+
+  // ── X-Core 2 and Citadel (Brent, 30 Nov 2026) ──
+  // "Add the X-Core 2 (thoraco lumbar) to the options for systems when we book
+  // cases along with the Citadel Anterior Lumbar Plate … They will both be
+  // distributor loan sets and we won't consign the kits." X-Core 2 is
+  // NuVasive's thoracolumbar expandable corpectomy cage; Citadel is Globus's
+  // anterior lumbar plate, used with it after a corpectomy. XCore Mini (the
+  // cervical one) is not this system.
+  {
+    system: 'X-Core 2', distributor: 'globus',
+    aka: ['XCore 2', 'XCore2', 'X-Core', 'XCore', 'X Core'],
+    consigned: {},
+    mainlandOnly: true,
+    note: 'NuVasive thoracolumbar expandable corpectomy (VBR). Always a distributor loan set.'
+  },
+  // X-Core Mini (NuVasive's cervical expandable corpectomy) and Fortify
+  // (Globus's expandable corpectomy) — Brent, 8 Dec 2026. Loan sets only.
+  {
+    system: 'X-Core Mini', distributor: 'globus',
+    aka: ['XCore Mini', 'XCoreMini', 'X Core Mini'],
+    consigned: {},
+    mainlandOnly: true,
+    note: 'NuVasive cervical expandable corpectomy. Always a distributor loan set.'
+  },
+  {
+    system: 'Fortify', distributor: 'globus',
+    aka: ['FORTIFY', 'Fortify I', 'Fortify-I'],
+    consigned: {},
+    mainlandOnly: true,
+    note: 'Globus expandable corpectomy (VBR). Always a distributor loan set.'
+  },
+  {
+    system: 'Citadel', distributor: 'globus',
+    aka: ['CITADEL', 'Citadel ALP', 'Citadel Anterior Lumbar Plate', 'Citadel plate'],
+    consigned: {},
+    mainlandOnly: true,
+    note: 'Globus anterior lumbar plate, usually with X-Core 2 after a corpectomy. Always a distributor loan set.'
+  },
+
+  // ── Loan-only systems (Brent, 4 Nov 2026) ──
+  // "Northstar is Device Technologies, always requires a distributor loan
+  // request." Mostly Dr Dubey, for posterior cervical fusion.
+  {
+    system: 'Northstar', distributor: 'device',
+    aka: ['SeaSpine Northstar', 'North Star'],
+    consigned: {},
+    mainlandOnly: true,
+    note: 'SeaSpine, through Device Technologies. Always a distributor loan set.'
+  },
+  // "Reline is Nuvasive/Globus and requires a loan set always." Richard
+  // Hannan's deformity system.
+  {
+    system: 'REline', distributor: 'globus',
+    consigned: {},
+    mainlandOnly: true,
+    note: 'Nuvasive / Globus deformity system. Always a loan set from the mainland.'
+  },
+
+  // ── TechnoMed's own ──
+  // "Need to add TM REMOVAL KIT as an option in kits in PORTAL" — Toni,
+  // 3 Nov 2026. Ours, kept at Calvary (as in the Kit room); a case at RHH
+  // takes it across as a TM loan. No distributor, so no notice or loan request
+  // is ever drafted for it.
+  {
+    system: 'TM Screw Removal', distributor: 'technomed',
+    aka: ['TM Removal', 'TM Removals', 'TM Removal Tray', 'TM Removal Kit', 'Screw Removal'],
+    consigned: { CLV: 1 },
+    tmKit: true,
+    note: 'TechnoMed\'s own removal kit, kept at Calvary.'
+  },
+  {
+    system: 'TM Locking Distractor', distributor: 'technomed',
+    aka: ['Locking Distractor'],
+    consigned: { CLV: 1 },
+    tmKit: true,
+    note: 'TechnoMed\'s own, kept at Calvary.'
   },
 
   // ── Not ours at all ──
@@ -183,6 +280,40 @@ export const INVENTORY = [
 const byName = new Map(INVENTORY.map(item => [item.system.toLowerCase(), item]))
 
 /** What the app knows about a system, by name. */
+const BUTTON_VARIANTS_RAW = { Mariner: ['Mariner MIS', 'Mariner Open'] }
+
+/**
+ * How many sets of this system are on the shelf at a site, for this booking's
+ * wording. Where only some variants are consigned (Calvary holds Mariner MIS,
+ * not Open), a booking naming another variant counts none. A plain "Mariner"
+ * counts the shelf's set.
+ */
+export function consignedAt(item, site, system = '') {
+  const n = item?.consigned?.[site] || 0
+  const only = item?.consignedVariants?.[site]
+  if (!n || !only) return n
+  const others = (BUTTON_VARIANTS_RAW[item.system] || [])
+    .map(v => v.slice(item.system.length).trim())
+    .filter(v => v && !only.includes(v))
+  const named = others.some(v => new RegExp(`\\b${v}\\b`, 'i').test(String(system)))
+  return named ? 0 : n
+}
+
+/**
+ * The other Hobart hospital, where it holds an add-on tray of the variant this
+ * booking names and this site has none — the Mariner Open tray at RHH for a
+ * Mariner Open case at Calvary. The booking then asks rather than assumes:
+ * borrow the tray, or order a loan.
+ */
+export function addOnElsewhere(item, site, system = '') {
+  if (!item?.addOnTrays || !(site === 'CLV' || site === 'RHH')) return null
+  if (consignedAt(item, site, system) > 0) return null
+  const other = site === 'RHH' ? 'CLV' : 'RHH'
+  const named = (item.addOnTrays[other] || [])
+    .find(v => new RegExp(`\\b${v}\\b`, 'i').test(String(system)))
+  return named ? { site: other, variant: named } : null
+}
+
 export function inventoryFor(system) {
   const name = String(system || '').trim().toLowerCase()
   if (!name) return null
@@ -255,12 +386,26 @@ export function loanNeed(system, hospital) {
   if (item.ours === false && item.weCover && !item.weCover[site]) {
     return {
       need: 'none',
-      reason: `${item.system} at ${site} is covered by ${item.distributor === 'kt' ? 'KT Medical' : 'the supplier'}, not us.`,
+      // Said as the stock it is first: a booking here is usually one the
+      // distributor has asked us to cover, and "covered by KT, not us" reads
+      // as though we should not be there at all.
+      reason: (item.consigned?.[site] || 0) > 0
+        ? `${item.consigned[site] === 1 ? 'One' : item.consigned[site] === 2 ? 'Two' : item.consigned[site]} consignment ${item.system} ${item.consigned[site] === 1 ? 'kit' : 'kits'} at ${site} — no loan set needed. ${item.distributor === 'kt' ? 'KT Medical' : 'The supplier'} cover these unless they ask us to.`
+        : `${item.system} at ${site} is covered by ${item.distributor === 'kt' ? 'KT Medical' : 'the supplier'}, not us.`,
       item
     }
   }
 
-  const consigned = item.consigned?.[site] || 0
+  const consigned = consignedAt(item, site, system)
+  const addOn = addOnElsewhere(item, site, system)
+  if (addOn) {
+    const where = addOn.site === 'RHH' ? 'RHH' : 'Calvary'
+    return {
+      need: 'ask',
+      reason: `${where} has a ${item.system} ${addOn.variant} add-on tray — borrow it (${where} Loan), or ask the distributor for a loan set?`,
+      item
+    }
+  }
   if (consigned > 0) {
     // Consignment and a long-term loan both mean the kit is on the shelf and
     // nobody has to do anything — but they are not the same thing to say, and
@@ -280,6 +425,9 @@ export function loanNeed(system, hospital) {
   // Launceston, and "check it is free" is a reassuring thing to read about a
   // tray that is not in the same city.
   if (HOBART.has(site)) {
+    if (item.tmKit) {
+      return { need: 'move', reason: `Ours — the ${item.system} lives at Calvary; take it across.`, item }
+    }
     if (item.movesBetweenSites) {
       return { need: 'move', reason: `The ${item.system} kit moves between sites — check where it is.`, item }
     }
@@ -361,11 +509,11 @@ export function dayShortfall(system, hospital, demand) {
   if (item.ours === false && item.weCover && !item.weCover[site]) return null
 
   // The floating kit counts: it is a real set, it just has no permanent home.
-  const held = (item.consigned?.[site] || 0) + (item.floating || 0)
+  const held = consignedAt(item, site, system) + (item.floating || 0)
   if (demand <= held) return null
 
   const other = site === 'RHH' ? 'CLV' : 'RHH'
-  const spareElsewhere = item.consigned?.[other] || 0
+  const spareElsewhere = consignedAt(item, other, system)
   const otherName = other === 'CLV' ? 'Calvary' : 'RHH'
 
   return {
@@ -456,11 +604,19 @@ export function suggestSupply(system, hospital) {
   if (item.ours === false && item.weCover && !item.weCover[site]) return null
 
   // On the shelf at this hospital. Nothing to arrange.
-  if ((item.consigned?.[site] || 0) > 0) {
+  if (consignedAt(item, site, system) > 0) {
     // Unless it is there on long-term loan, which is a different answer to
     // the question the buttons ask even though it means the same work: none.
     return item.longTermLoan?.[site] ? 'Distributor Loan' : 'Consignment'
   }
+
+  // One of TechnoMed's own kits, at the other hospital: somebody takes it
+  // across. A TM loan, never a request to a distributor.
+  if (item.tmKit) return 'TM Loan'
+
+  // An add-on tray at the other hospital: a question for a person, not a
+  // guess (the Mariner Open tray at RHH).
+  if (addOnElsewhere(item, site, system)) return null
 
   // Ours to move, and only where the kit actually travels.
   //
@@ -476,10 +632,40 @@ export function suggestSupply(system, hospital) {
     // loan kits. Somebody puts it in a car and no request is made at all,
     // which is a different job from fetching a tray out of RHH.
     if (item.floatingAt === 'office') return 'TM Loan'
+    // A kit that moves between the two hospitals is borrowed from whichever
+    // holds it — Athlet from RHH, the Mariner Outrigger from Calvary.
+    if (item.movesBetweenSites) {
+      const other = site === 'RHH' ? 'CLV' : 'RHH'
+      if (consignedAt(item, other, system) > 0) return other === 'CLV' ? 'Calvary Loan' : 'RHH Loan'
+    }
     if (item.movesBetweenSites || item.floating) return 'RHH Loan'
   }
 
   // Nothing of ours within reach: somebody has to request one.
+  return 'Distributor Loan'
+}
+
+/**
+ * The supply for the `nth` case at this hospital that day needing this system.
+ *
+ * "I manually selected TM LOAN for Chisholm, the second Dakota case at CLV
+ * that day … it says only 1 consignment set of Dakota at CLV. Shouldn't it
+ * therefore know that this second case would need to be the TM loan set?"
+ * — Toni, 4 Nov 2026. The first cases take what is on the shelf; the next one
+ * takes the office's loan kit if there is one, then a kit borrowed from the
+ * other Hobart hospital, then a distributor's.
+ */
+export function suggestSupplyOnDay(system, hospital, nth = 1) {
+  const first = suggestSupply(system, hospital)
+  const item = inventoryFor(system)
+  const site = siteCode(hospital)
+  if (!item || !site || first !== 'Consignment') return first
+  const held = consignedAt(item, site, system)
+  if (nth <= held) return first
+  const over = nth - held
+  if (item.floating && item.floatingAt === 'office' && over <= item.floating) return 'TM Loan'
+  const other = site === 'RHH' ? 'CLV' : site === 'CLV' ? 'RHH' : null
+  if (other && consignedAt(item, other, system) > 0) return other === 'RHH' ? 'RHH Loan' : 'Calvary Loan'
   return 'Distributor Loan'
 }
 
@@ -490,8 +676,8 @@ export function suggestSupply(system, hospital) {
  * which ("make sure you include Mariner MIS in the request email to DT").
  * Both are still the one Mariner here: same distributor, same consignment.
  */
-const BUTTON_VARIANTS = { Mariner: ['Mariner MIS', 'Mariner Open'] }
-export const SYSTEM_BUTTONS = INVENTORY.filter(i => !i.competitor).flatMap(i => BUTTON_VARIANTS[i.system] || [i.system])
+const BUTTON_VARIANTS = BUTTON_VARIANTS_RAW
+export const SYSTEM_BUTTONS = INVENTORY.filter(i => !i.competitor && !i.retired).flatMap(i => BUTTON_VARIANTS[i.system] || [i.system])
 
 /** The plain name a button stands in for: "Mariner MIS" → "Mariner". */
 export function variantOf(button) {

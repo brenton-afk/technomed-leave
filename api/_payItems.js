@@ -4,7 +4,8 @@
 // measured in hours or callouts is decided here.
 import { getXeroToken, findEmployee, assignedEarningsRateIds } from './_xeroClient.js'
 import { readXero } from './_xeroResponse.js'
-import { payItemsFor } from '../src/payOptions.js'
+import { payItemsFor, isReviewed } from '../src/payOptions.js'
+import { paidOnCall, paysCallIns } from '../src/clinicalPlan/onCall.js'
 
 const XERO_API_BASE = 'https://api.xero.com/payroll.xro/1.0'
 
@@ -16,6 +17,22 @@ const XERO_API_BASE = 'https://api.xero.com/payroll.xro/1.0'
 // what is a business question and it is answered in one reviewable table, in
 // src/payOptions.js, rather than as onlyFor/notFor flags buried in a list of
 // regular expressions where nobody could check the policy.
+// The names in TechnoMed's Xero (Claude in Chrome's audit, 15 Nov 2026). Tried
+// before the patterns below, so a near-duplicate never wins over the real one.
+export const EXACT_RATE_NAMES = {
+  ordinary: 'Ordinary Hours',
+  ordinary_toni_admin: 'Ordinary Hours - Toni Admin',
+  ordinary_toni_scientific: 'Ordinary Hours - Toni Scientific',
+  overtime_1_5: 'Overtime 1.5',
+  overtime_double: 'Overtime Double Time',
+  toil_accrued: 'TOIL Accrued',
+  toil_toni_admin: 'TOIL Admin Accrued',
+  toil_toni_scientific: 'TOIL Science Accrued',
+  call_in: 'Call in',
+  on_call: 'On Call Hourly Rate'
+}
+const plainRate = n => String(n || '').toLowerCase().replace(/[\u2013\u2014]/g, '-').replace(/\s+/g, ' ').trim()
+
 export const CATEGORY_RULES = [
   { key: 'ordinary_toni_admin', pattern: /ordinary.*toni.*admin/i, label: 'Ordinary — Admin', kind: 'ordinary', unit: 'hours', colour: 'navy' },
   { key: 'ordinary_toni_scientific', pattern: /ordinary.*toni.*scientific/i, label: 'Ordinary — Scientific', kind: 'ordinary', unit: 'hours', colour: 'blue' },
@@ -32,8 +49,8 @@ export const CATEGORY_RULES = [
   // per hour"; the callout rate is $250. A number written down in two places
   // disagrees eventually, and the copy in the code is the one nobody updates.
   // Both now come off the Xero rate itself — see rateFacts below.
-  { key: 'call_in', pattern: /call\s*in/i, label: 'Call-In Allowance', kind: 'allowance', unit: 'count', colour: 'purple' },
-  { key: 'on_call', pattern: /on\s*call/i, label: 'On-Call Hours', kind: 'allowance', unit: 'hours', colour: 'purple' },
+  { key: 'call_in', pattern: /call\s*in/i, label: 'Call-in', kind: 'allowance', unit: 'count', colour: 'purple' },
+  { key: 'on_call', pattern: /on\s*call/i, label: 'On-call (roster)', kind: 'allowance', unit: 'hours', colour: 'purple' },
   { key: 'ordinary', pattern: /ordinary/i, label: 'Ordinary Hours', kind: 'ordinary', unit: 'hours', colour: 'navy' }
 ]
 
@@ -54,8 +71,17 @@ export const CATEGORY_RULES = [
 function rateFacts(rate) {
   const units = String(rate?.TypeOfUnits ?? rate?.typeOfUnits ?? '').trim()
   const amount = Number(rate?.RatePerUnit ?? rate?.ratePerUnit)
+  const rateType = String(rate?.RateType ?? rate?.rateType ?? '').trim()
+  const earningsType = String(rate?.EarningsType ?? rate?.earningsType ?? '').trim()
+  const current = rate?.CurrentRecord ?? rate?.currentRecord
   return {
-    rateType: String(rate?.RateType ?? rate?.rateType ?? '').trim() || null,
+    // Whether Xero will take this pay item on a timesheet (Ben, 14 Nov 2026:
+    // "Earnings Rate … does not exist or is not valid for timesheets"). A
+    // fixed-amount item, an archived one, or a lump sum / termination /
+    // director's fee is paid through the pay run, never a timesheet.
+    timesheetOk: !(/^FIXEDAMOUNT$/i.test(rateType) || current === false
+      || /LUMPSUM|EMPLOYMENTTERMINATION|DIRECTORSFEES|BONUSES|PAIDPARENTAL|WORKERSCOMP/i.test(earningsType)),
+    rateType: rateType || null,
     typeOfUnits: units || null,
     ratePerUnit: Number.isFinite(amount) ? amount : null,
     // "Hours" is the only unit type that means time. Anything else — Callouts,
@@ -141,7 +167,11 @@ export async function fetchEarningsRates() {
 export function categoriesForStaff(allRates, staffEmail, { assignedRateIds } = {}) {
   // Taken out once, here, so neither the recognised pass nor the catch-all
   // below can let one through.
+  // Archived rates never (Claude in Chrome's audit, 15 Nov 2026: an archived
+  // "Double time" at 1×, "Call in Cranial/Spinal", "Time off in Lieu (TOIL)"
+  // would otherwise catch a loose name match and underpay).
   const earningsRates = (allRates || []).filter(enterableOnATimesheet)
+    .filter(r => (r?.CurrentRecord ?? r?.currentRecord) !== false)
   const email = String(staffEmail || '').toLowerCase()
   const seen = new Set()
   const categories = []
@@ -160,16 +190,37 @@ export function categoriesForStaff(allRates, staffEmail, { assignedRateIds } = {
   const assigned = Array.isArray(assignedRateIds) && assignedRateIds.length
     ? new Set(assignedRateIds)
     : null
-  const allowed = assigned ? null : new Set(payItemsFor(email))
+  // Since 14 Nov 2026 every person on timesheets has a reviewed row — their
+  // contract, confirmed by Brent. That row always applies; a Xero template,
+  // when there is one, narrows it further (an item missing there cannot be
+  // paid). The read-only payroll check reports where the two disagree.
+  const allowed = (assigned && !isReviewed(email)) ? null : new Set(payItemsFor(email))
+  // For a confirmed row the row alone decides (Brent, 15 Nov 2026: tidying
+  // the Xero pay templates). On-call, call-ins and TOIL come off the
+  // templates — left there they add a second, empty or fixed line to every
+  // pay run — so a template no longer has to carry an item for the timesheet
+  // to offer it. Xero is the judge when the timesheet is posted: a rate it
+  // refuses is dropped and named (postDroppingRefused).
+  const templateDecides = assigned && !isReviewed(email)
 
   for (const rule of CATEGORY_RULES) {
     if (allowed && !allowed.has(rule.key)) continue
+    // On-call hours only for those paid them, and filled from the roster.
+    if (rule.key === 'on_call' && !paidOnCall(email)) continue
+    // Call-ins only for April, Ben, Mat and Aimee (14 Nov 2026).
+    if (rule.key === 'call_in' && !paysCallIns(email)) continue
 
-    const match = earningsRates.find(r => {
+    // Xero's exact name first; the pattern only when no rate has it.
+    const exactName = plainRate(EXACT_RATE_NAMES[rule.key])
+    const candidates = exactName
+      ? [...earningsRates.filter(r => plainRate(r.Name || r.name) === exactName),
+        ...earningsRates.filter(r => plainRate(r.Name || r.name) !== exactName)]
+      : earningsRates
+    const match = candidates.find(r => {
       const id = r.EarningsRateID || r.earningsRateID
       if (seen.has(id)) return false
       // When Xero has told us what this person is assigned, that decides it.
-      if (assigned && !assigned.has(id)) return false
+      if (templateDecides && !assigned.has(id)) return false
       return classify(r.Name || r.name)?.key === rule.key
     })
     if (!match) continue
@@ -212,7 +263,15 @@ export function categoriesForStaff(allRates, staffEmail, { assignedRateIds } = {
     })
   }
 
+  // Shown in the order people fill them in (Brent, 15 Nov 2026: "ordinary
+  // hours should be at the top … the one everyone will alter"): ordinary,
+  // overtime, TOIL, then call-ins and on-call, then anything unrecognised.
+  // The matching above runs most-specific-first, which is not a display order.
+  const RANK = { ordinary: 0, overtime: 1, toil: 2, allowance: 3, other: 4 }
   return categories
+    .map((c, i) => [c, i])
+    .sort((a, b) => (RANK[a[0].kind] ?? 5) - (RANK[b[0].kind] ?? 5) || a[1] - b[1])
+    .map(([c]) => c)
 }
 
 
@@ -298,3 +357,5 @@ export function demoCategories() {
 /** Whether a set of categories is the invented one. */
 export const isDemo = categories =>
   (categories || []).some(c => String(c.earningsRateID || '').startsWith(DEMO_RATE_PREFIX))
+
+export { rateFacts, classify, enterableOnATimesheet }

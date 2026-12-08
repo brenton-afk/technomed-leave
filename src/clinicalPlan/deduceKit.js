@@ -27,9 +27,12 @@
 // one of those — La Pietra, the dropped "removal", the Mariner nobody needed
 // — was the app being confident instead of being useful.
 
+import { isCranialCase } from './cranial.js'
 import { systemsToSupply } from './kitSupply.js'
 import { findImplantProcedures } from './procedureImplants.js'
 import { preferenceFor, hasRecordedPreferences } from './surgeonPreferences.js'
+import { inventoryFor, siteCode, suggestSupply, suggestSupplyOnDay, consignedAt } from './inventory.js'
+import { suggestSystems, SYSTEM_GROUPS } from './systemSuggestions.js'
 
 /**
  * The implant question a booking raises, or null when it raises none.
@@ -130,4 +133,67 @@ function questionFor(acronyms, needs, preference, surgeon) {
     return `${what} — no kit named (nothing recorded for ${surgeon})`
   }
   return `${what} — no kit named, needs ${needs}`
+}
+
+// ─── Filling the kit in when a booking arrives without one ───────────────────
+// "Please update so the portal knows the kit that is required when the cases
+// are booked." — Brent, 2 November 2026, of JPW's ACDFs (Lonestar).
+//
+// The exception to "it asks, it does not answer" above, and a narrow one: only
+// where a surgeon's preference for that exact operation has been dictated, and
+// only on a booking that names no kit at all. It fills the kit line on the
+// inbox card, marked as assumed and saying why, where the person accepting it
+// sees it and can change it with one tap before anything is written.
+
+/**
+ * The kit to assume for a booking that names none, or null.
+ *
+ * @returns {null | { kit: string, system: string, supply: string|null, why: string }}
+ */
+export function assumedKit({ surgeon, procedure, hospital, kit, fromRules = true, nth = 1 } = {}) {
+  if (systemsToSupply({ kit }).length) return null
+  // Never a spinal kit on a cranial booking (Brent, 27 Nov 2026).
+  if (isCranialCase(procedure)) return null
+  const found = findImplantProcedures(String(procedure || '')).filter(e => e.needs)
+  // One operation, one preference. "ACDF and PLIF" is two kits and asks.
+  const site = siteCode(hospital)
+  let preference = found.length === 1 ? preferenceFor(surgeon, found[0].acronym, hospital) : null
+  let what = preference ? found[0].acronym : ''
+  // Otherwise the surgeon rules in systemSuggestions.js (Brent, 6 Nov 2026:
+  // "when Mat asks the portal to book cases make sure these preferences are
+  // stored") — but only one operation and one system, so a booking that
+  // needs two kits still asks.
+  if (!preference) {
+    if (!fromRules) return null
+    const s = suggestSystems({ operation: procedure, surgeon, hospital: site })
+    if (s.groups.length !== 1 || s.picks.length !== 1) return null
+    preference = { system: s.picks[0] }
+    what = SYSTEM_GROUPS[s.groups[0]].label.replace(/^([A-Z])(?=[a-z])/, c => c.toLowerCase())
+  }
+
+  const held = site ? consignedAt(inventoryFor(preference.system), site, preference.system) : 0
+  // Booked to us, so it is a case we are covering: a set on the shelf there is
+  // the answer even for a distributor's kit we do not usually attend with.
+  // nth: this is the nth case using the kit at this hospital that day. Past
+  // the sets on the shelf it is borrowed (Brent, 6 Nov 2026: the second
+  // Lonestar at RHH is a Calvary Loan, transferred the day before).
+  const daySupply = nth > 1 ? suggestSupplyOnDay(preference.system, hospital, nth) : null
+  if (daySupply && daySupply !== 'Consignment') {
+    return {
+      system: preference.system,
+      supply: daySupply,
+      kit: `${preference.system} (${daySupply})`,
+      why: `${preference.system} — ${surgeon ? `${surgeon}'s kit` : 'the kit'} for ${/^[AEIOUaeiou]/.test(what) ? 'an' : 'a'} ${what}. Case ${nth} with it at ${site === 'CLV' ? 'Calvary' : site} that day, so ${daySupply === 'TM Loan' ? 'the TM loan kit' : `the ${daySupply.replace(' Loan', '')} kit, moved the day before`}.`
+    }
+  }
+  const supply = held > 0 ? 'Consignment' : suggestSupply(preference.system, hospital)
+  const where = held > 0
+    ? ` ${held === 1 ? 'One' : held === 2 ? 'Two' : held} consignment ${held === 1 ? 'kit' : 'kits'} at ${site === 'CLV' ? 'Calvary' : site} — no loan set needed.`
+    : ''
+  return {
+    system: preference.system,
+    supply: supply || null,
+    kit: supply ? `${preference.system} (${supply})` : preference.system,
+    why: `${preference.system} — ${surgeon ? `${surgeon}'s kit` : 'the kit'} for ${/^[AEIOUaeiou]/.test(what) ? 'an' : 'a'} ${what}.${where}`
+  }
 }

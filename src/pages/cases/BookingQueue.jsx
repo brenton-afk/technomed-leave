@@ -1,13 +1,18 @@
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useMemo } from 'react'
+import { useBackLayer } from '../../backButton.js'
 import KitPicker from './KitPicker.jsx'
 import { Overlay } from '../../design/Shell.jsx'
 import { colour, text, space, radius } from '../../design/tokens.js'
 import { SURGEON_SERVICES } from '../../clinicalPlan/colours.js'
 import { withoutPreOpNoise } from '../../clinicalPlan/preOpNoise.js'
 import { resolveKit, systemsInKit } from '../../clinicalPlan/systems.js'
-import { loanNeed } from '../../clinicalPlan/inventory.js'
+import { navigationChoice, kitWithoutNavigation } from '../../clinicalPlan/brainlab.js'
+import { loanNeed, siteCode } from '../../clinicalPlan/inventory.js'
+import { assumedKit } from '../../clinicalPlan/deduceKit.js'
+import { distributorNameOf } from '../../clinicalPlan/bookingSources.js'
 import { weekdayName, parseDateStr } from '../../clinicalPlan/week.js'
 import { offerNotices } from '../../notices.js'
+import SetAsideEmails from './SetAsideEmails.jsx'
 
 // ─── Bookings waiting to be confirmed ────────────────────────────────────────
 // Everything read out of bookings@technomed.com.au stops here first.
@@ -147,7 +152,38 @@ function LoanNote({ systems, hospital }) {
   )
 }
 
-function Candidate({ candidate, user, onDone }) {
+/**
+ * For each waiting card, which case it is that day at that hospital with its
+ * kit (1st, 2nd…), in the order the cards are listed. Two Lonestar cases at
+ * RHH on one day with one set there: the second is a Calvary Loan (Brent,
+ * 6 Nov 2026), and the week then shows the transfer the day before.
+ */
+export function kitOrderOnDay(candidates = []) {
+  const seen = new Map()
+  const out = {}
+  for (const c of candidates) {
+    const kit = kitWithoutNavigation(resolveKit(c.kit || '', c.procedure || ''))
+    const system = kit
+      ? systemsInKit(kit)[0]
+      : assumedKit({ surgeon: c.surgeon, procedure: c.procedure, hospital: c.hospital, kit: '' })?.system
+    if (!system || !c.date) continue
+    const key = `${c.date}|${siteCode(c.hospital) || c.hospital}|${system}`
+    const n = (seen.get(key) || 0) + 1
+    seen.set(key, n)
+    out[c.id] = n
+  }
+  return out
+}
+
+function Candidate({ candidate, user, onDone, nth = 1 }) {
+  // A booking that names no kit, for an operation whose kit this surgeon's
+  // preference settles (JPW's ACDFs are Lonestar), arrives filled in — marked
+  // as assumed, and one tap to change. See assumedKit.
+  const [assumed] = useState(() => assumedKit({
+    surgeon: candidate.surgeon, procedure: candidate.procedure, hospital: candidate.hospital,
+    kit: kitWithoutNavigation(resolveKit(candidate.kit || '', candidate.procedure || '')),
+    nth
+  }))
   const [fields, setFields] = useState({
     patient: candidate.patient || '',
     surgeon: candidate.surgeon || '',
@@ -156,9 +192,15 @@ function Candidate({ candidate, user, onDone }) {
     // Resolved here as well as when the email was read, so a candidate queued
     // before that existed shows the system somebody can actually bring rather
     // than the name the surgeon happened to type.
-    kit: resolveKit(candidate.kit || '', candidate.procedure || ''),
+    // Navigation comes off the kit line and onto the Brainlab button below.
+    kit: kitWithoutNavigation(resolveKit(candidate.kit || '', candidate.procedure || '')) || assumed?.kit || '',
     hospital: candidate.hospital || ''
   })
+  // AIRO is a label, not a system or a button (Brent, 20 Nov 2026). What the
+  // email wrote about navigation is kept as a note, so the label still shows
+  // on a case the rules would not otherwise label ("or where it is otherwise
+  // written in the booking").
+  const navigationWritten = navigationChoice(candidate.kit || '')
   const [status, setStatus] = useState('ready')
   const [error, setError] = useState(null)
 
@@ -205,13 +247,59 @@ function Candidate({ candidate, user, onDone }) {
       patient: fields.patient.trim(),
       surgeon: fields.surgeon.trim(),
       procedure: fields.procedure.trim(),
-      kit: fields.kit.trim(),
+      kit: kitWithoutNavigation(fields.kit),
       hospital: fields.hospital.trim()
     },
-    notes: candidate.note
+    notes: [candidate.note, navigationWritten ? `Navigation: ${navigationWritten === 'Other' ? 'Brainlab' : navigationWritten}` : ''].filter(Boolean).join('\n')
   })
 
   const busy = status !== 'ready'
+
+  // A cancellation read from an email (Brent, 9 Nov 2026: "pt Nichols on
+  // 17/11/26 has been cancelled but the portal can't see it"). It offers to
+  // call the booking off — kept on the calendar, marked CANCELLED, suppliers
+  // offered the cancellation — and never does so by itself.
+  if (candidate.kind === 'cancel' || candidate.cancels) {
+    const target = candidate.cancels
+    return (
+      <div data-cancel-card style={{
+        background: colour.surface, border: `1px solid ${colour.danger}`,
+        borderRadius: radius.card, padding: space.md, marginBottom: space.md
+      }}>
+        <div style={{ ...text('micro'), textTransform: 'uppercase', color: colour.danger, marginBottom: 4 }}>
+          Cancellation
+        </div>
+        <div style={{ ...text('heading'), color: colour.ink }}>
+          {candidate.patient || 'No surname read'}{candidate.surgeon ? ` · ${candidate.surgeon}` : ''}
+        </div>
+        <div style={{ ...text('bodyStrong'), color: colour.accentDeep, marginBottom: space.xs }}>
+          {prettyDate(target?.date || candidate.date) || candidate.date || 'No date read'}
+        </div>
+        <div style={{ ...text('caption'), color: colour.inkMuted, marginBottom: space.sm }}>
+          The email from {(candidate.sources || []).join(' + ').toUpperCase() || 'the hospital'} says this case is off.{' '}
+          {target
+            ? `On the calendar: ${target.summary || 'the booking'}.`
+            : 'Nothing on the calendar matches it — check whether it was entered under another spelling or day.'}
+        </div>
+        {noteWorthShowing(candidate.note) && (
+          <div style={{ ...text('caption'), color: colour.ink, marginBottom: space.sm }}>{candidate.note}</div>
+        )}
+        {error && <div style={{ ...text('caption'), color: colour.danger, marginBottom: space.xs }}>{error}</div>}
+        <div style={{ display: 'flex', gap: space.sm }}>
+          <button onClick={() => send('dismiss', {})} disabled={busy} style={{
+            flex: 1, padding: space.sm, cursor: busy ? 'default' : 'pointer', ...text('bodyStrong'),
+            background: 'transparent', color: colour.inkMuted,
+            border: `1px solid ${colour.line}`, borderRadius: radius.control
+          }}>{status === 'dismiss' ? 'Dismissing…' : target ? 'Leave it booked' : 'Noted'}</button>
+          {target && <button onClick={() => send('accept', {})} disabled={busy} style={{
+            flex: 2, padding: space.sm, ...text('bodyStrong'), color: 'white', border: 'none',
+            borderRadius: radius.control, background: busy ? colour.inkFainter : colour.danger,
+            cursor: busy ? 'default' : 'pointer'
+          }}>{status === 'accept' ? 'Cancelling…' : 'Cancel the booking'}</button>}
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div style={{
@@ -224,7 +312,8 @@ function Candidate({ candidate, user, onDone }) {
         </span>
         {/* Where it came from, for the team and for nobody outside it. */}
         <span style={{ ...text('caption'), color: colour.inkFaint }}>
-          {(candidate.sources || []).join(' + ').toUpperCase()}
+          {(candidate.sources || []).map(id => (id === 'distributor'
+            ? distributorNameOf(candidate.from) || 'Distributor' : id)).join(' + ').toUpperCase()}
         </span>
       </div>
 
@@ -250,11 +339,17 @@ function Candidate({ candidate, user, onDone }) {
           was read (Diplomat → Mariner on a call with the surgeon) is two taps,
           and the notices and loan requests follow the kit as it now stands. */}
       <Value label="Kit" value={fields.kit} onChange={v => set('kit', v)} />
+      {assumed && fields.kit === assumed.kit && (
+        <div style={{ ...text('caption'), color: colour.inkMuted, marginTop: -2, marginBottom: space.xs }}>
+          Assumed: {assumed.why}
+        </div>
+      )}
       <details style={{ marginBottom: space.xs }}>
         <summary style={{ ...text('caption'), color: colour.accentDeep, fontWeight: 600, cursor: 'pointer', marginBottom: space.xs }}>
           Change the system
         </summary>
-        <KitPicker kit={fields.kit} onChange={v => set('kit', v)} />
+        <KitPicker kit={fields.kit} onChange={v => set('kit', v)}
+          operation={fields.procedure} surgeon={fields.surgeon} hospital={fields.hospital} />
       </details>
       {candidate.attendance === 'No F2F' && (
         <div style={{ ...text('caption'), color: colour.inkMuted, marginBottom: space.xs }}>
@@ -328,6 +423,23 @@ function Candidate({ candidate, user, onDone }) {
           which we do: two consignment kits of it at Calvary. */}
       <LoanNote systems={systemsInKit(fields.kit)} hospital={fields.hospital} />
 
+      {/* No history here (Brent, 5 Nov 2026): "If a booking isn't in the
+          portal it shouldn't say that it was added. It should check if it's in
+          the portal currently." The check is against the calendar as it is
+          now (reconcileQueue); a booking not on it is simply one to add, and
+          the card reads like any other. */}
+
+      {candidate.returned?.why && candidate.returned?.by && (
+        <div role="note" data-checked-back style={{
+          ...text('caption'), color: colour.ink, marginTop: space.sm,
+          background: colour.warningSoft, border: `1px solid ${colour.warningLine}`,
+          borderRadius: radius.control, padding: space.sm
+        }}>
+          Back on the list: {candidate.returned.by} marked it
+          {candidate.returned.was === 'dismissed' ? ' “Not a booking”' : ' “Already in the calendar”'},
+          but {candidate.surgeon || 'the surgeon'} has nothing on the calendar that day.
+        </div>
+      )}
       {moves && (
         <div role="note" style={{
           ...text('caption'), color: colour.ink, marginTop: space.sm,
@@ -394,10 +506,13 @@ function Candidate({ candidate, user, onDone }) {
 }
 
 export default function BookingQueue({ user, onClose, onAccepted }) {
+  useBackLayer(true, () => onClose?.()) // the phone's back button closes it
   const [pending, setPending] = useState(null)
+  const nths = useMemo(() => kitOrderOnDay((pending || []).filter(c => !c.cancels)), [pending])
   const [error, setError] = useState(null)
   const [scanning, setScanning] = useState(false)
   const [lastScan, setLastScan] = useState(null)
+  const [scans, setScans] = useState(0)
 
   const headers = useCallback(() => ({
     'Content-Type': 'application/json',
@@ -427,7 +542,7 @@ export default function BookingQueue({ user, onClose, onAccepted }) {
   const scan = useCallback(async () => {
     setScanning(true)
     setError(null)
-    const total = { read: 0, skipped: 0, already: 0, unreadable: 0, remaining: 0 }
+    const total = { read: 0, skipped: 0, already: 0, unreadable: 0, returned: 0, nowBooked: 0, remaining: 0 }
     try {
       for (let round = 0; round < 4; round++) {
         const res = await fetch('/api/calendar/today?action=ingest', {
@@ -436,7 +551,7 @@ export default function BookingQueue({ user, onClose, onAccepted }) {
         const data = await res.json()
         if (!res.ok) throw new Error(data.error || 'Could not read the mailbox')
         if (Array.isArray(data.pending)) setPending(data.pending)
-        for (const k of ['read', 'skipped', 'already', 'unreadable']) total[k] += data[k] || 0
+        for (const k of ['read', 'skipped', 'already', 'unreadable', 'returned', 'nowBooked']) total[k] += data[k] || 0
         total.remaining = data.remaining || 0
         setLastScan({ ...total })
         if (!total.remaining) break
@@ -445,6 +560,7 @@ export default function BookingQueue({ user, onClose, onAccepted }) {
       setError(err.message)
     }
     setScanning(false)
+    setScans(n => n + 1)
   }, [headers])
 
   useEffect(() => {
@@ -508,7 +624,7 @@ export default function BookingQueue({ user, onClose, onAccepted }) {
               <div style={{
                 ...text('caption'), color: colour.inkMuted, marginBottom: space.md
               }}>
-                {lastScan.read === 0 && lastScan.skipped === 0
+                {lastScan.read === 0 && lastScan.skipped === 0 && !lastScan.returned && !lastScan.nowBooked
                   ? 'No new emails since the last check.'
                   : [
                     `Read ${lastScan.read} new booking email${lastScan.read === 1 ? '' : 's'}.`,
@@ -529,6 +645,14 @@ export default function BookingQueue({ user, onClose, onAccepted }) {
                       ? `${lastScan.already} ${lastScan.already === 1 ? 'was' : 'were'} `
                         + 'already on the calendar.'
                       : null,
+                    // Said as it stands now, not as it once was.
+                    lastScan.returned
+                      ? `${lastScan.returned} ${lastScan.returned === 1 ? 'is' : 'are'} not on the calendar — shown below to add.`
+                      : null,
+                    lastScan.nowBooked
+                      ? `${lastScan.nowBooked} waiting ${lastScan.nowBooked === 1 ? 'has' : 'have'} `
+                        + 'since been entered, so taken off the list.'
+                      : null,
                     // Reported rather than swallowed: these are retried, and if
                     // the number does not fall it needs a person.
                     lastScan.unreadable
@@ -547,14 +671,19 @@ export default function BookingQueue({ user, onClose, onAccepted }) {
 
             {pending?.length === 0 && !error && !scanning && (
               <div style={{ ...text('body'), color: colour.inkMuted }}>
-                Nothing waiting. Bookings emailed to bookings@technomed.com.au
-                turn up here before they reach the calendar.
+                No bookings waiting to confirm. Anything in bookings@ that did not
+                become one is listed below.
               </div>
             )}
 
             {(pending || []).map(candidate => (
-              <Candidate key={candidate.id} candidate={candidate} user={user} onDone={done} />
+              <Candidate key={candidate.id} candidate={candidate} user={user} onDone={done} nth={nths[candidate.id] || 1} />
             ))}
+
+            {scans > 0 && (
+              <SetAsideEmails headers={headers} refreshKey={scans}
+                onRead={body => { if (Array.isArray(body.pending)) setPending(body.pending) }} />
+            )}
           </div>
 
           <div style={{

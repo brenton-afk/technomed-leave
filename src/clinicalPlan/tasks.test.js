@@ -193,12 +193,11 @@ describe('both views show them', () => {
     expect(component).toMatch(/textDecoration: 'line-through'/)
   })
 
-  it('offers the button beside Add a booking', () => {
-    const row = source.slice(source.indexOf('function AddBookingRow'))
-    expect(row).toMatch(/onAddTask\(day\)/)
+  it('no longer offers + Task (Brent, 25 Nov 2026: tasks come from kit movement)', () => {
+    expect(source).not.toMatch(/setAddingTask\(activeDay\)/)
   })
 
   it('does not call a day with a task on it empty', () => {
-    expect(phone).toMatch(/&& !\(day\.tasks \|\| \[\]\)\.length/)
+    expect(phone).toMatch(/\|\| !kitJobs\(day\.tasks\)\.length/)
   })
 })

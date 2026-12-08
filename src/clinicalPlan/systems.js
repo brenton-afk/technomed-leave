@@ -59,7 +59,7 @@ export const SYSTEMS = [
   // Catenary is the cage's proper name and Nova writes it on his bookings. It
   // is the same cage as the E4 Global ALIF (Brent, 2 Nov 2026), so it is read
   // as that system — the booking keeps the word as typed.
-  { name: 'Global BMD ALIF', test: /\b(?:(?:e4\s*)?global\s*(?:bmd\s*)?alif|catenary)\b/i },
+  { name: 'Catenary ALIF', test: /\b(?:(?:e4\s*)?global\s*(?:bmd\s*)?alif|catenary)\b/i },
   { name: 'Global BMD PLIF', test: /\b(?:e4\s*)?global\s*(?:bmd\s*)?plif\b/i },
   { name: 'E4 Cages', test: /\be4\b(?:\s*global)?(?:\s*cages?)?/i },
   { name: 'Lonestar', test: /\blone\s*star\b/i },
@@ -94,6 +94,13 @@ export const SYSTEMS = [
   { name: 'Cascadia', test: /\bcascadia\b/i },
   // The distributors, who are also written on a kit line as though they were
   // the system — "Nuvasive loan" is a real booking shape.
+  { name: 'Northstar', test: /\bnorth\s?star\b/i },
+  { name: 'REline', test: /\bre-?line\b/i },
+  // Brent, 30 Nov 2026. XCore Mini (cervical) is not X-Core 2.
+  { name: 'X-Core Mini', test: /\bx[\s-]?core\s*mini\b/i },
+  { name: 'Fortify', test: /\bfortify\b/i },
+  { name: 'X-Core 2', test: /\bx[\s-]?core(?:\s*2)?\b(?!\s*mini)/i },
+  { name: 'Citadel', test: /\bcitadel\b/i },
   { name: 'Nuvasive', test: /\bnuvasive\b/i },
   { name: 'Globus', test: /\bglobus\b(?!\s*(?:bmd\s*)?(?:plif|alif))/i }
 ]
@@ -105,7 +112,9 @@ export const SYSTEMS = [
  */
 export const LOAN_SETS = [
   { name: 'TM Locking Distractor', test: /\b(?:tm\s*)?locking\s*distractor\b/i },
-  { name: 'TM Screw Removal', test: /\b(?:tm\s*)?screw\s*removal\b/i },
+  // As the team writes it: "TM REMOVALS", "TM REMOVAL TRAY", "screw removal".
+  // A bare "removal" is not enough — "removal of fixation" is an operation.
+  { name: 'TM Screw Removal', test: /\btm\s*(?:screw\s*)?removals?(?:\s*(?:tray|kit|set))?\b|\bscrew\s*removals?\b/i },
   { name: 'TM Long Term Loan', test: /\b(?:tm\s*)?long\s*term\s*loan\b/i }
 ]
 
@@ -245,7 +254,16 @@ const AIRO_SIGNALS = [
   // reduced and fixated — that spin IS the AIRO, and it is most of what this
   // service calls us for at all.
   /post[\s-]?op(?:erative)?[\s-]*(?:spin|ct|scan|image|imaging)/,
-  /\bspin\b(?!\w)/
+  /\bspin\b(?!\w)/,
+
+  // Brent, 20 Nov 2026: "AIRO … labelled on all cases involving screws and
+  // for max fax post op spins and the SIJ cases for orthopaedics, or where it
+  // is otherwise written in the booking." The SI joint, by every name the
+  // rooms use, and screws anywhere in the spine or pelvis — a level, the
+  // sacrum, the ilium, the pelvis, the pars or a percutaneous approach named
+  // beside them. Screws in a hand or an ankle are not this.
+  /\bsij\b|\bsi[\s-]?joint\b|sacro[\s-]?iliac|\bifuse\b|\brialto\b/,
+  /(?:\b[ctls]\d{1,2}\b|\bspin(?:al|e)\b|\bsacr\w*|\biliac\b|\bilio\w*|\bpelvi\w*|\bpars\b|\bpercutaneous\b)[^\n.]{0,60}\bscrews?\b|\bscrews?\b[^\n.]{0,60}(?:\b[ctls]\d{1,2}\b|\bsacr\w*|\biliac\b|\bilio\w*|\bpelvi\w*)/
 ]
 
 // ─── Taking screws out does not need navigation ──────────────────────────────
@@ -276,6 +294,9 @@ const IS_REMOVAL = /\b(?:removal|remove|removing|removed|explant(?:ation)?|r\s*\
 const ALSO_GOING_IN =
   /\b(?:insert(?:ion)?|re-?insert\w*|revision|revise|refixation|re-?fix\w*|fixation|fusion|instrumentation|extension|extend\w*|augmentation|replace\w*)\b|(?:^|[^a-z])(?:[pta]lif|acdf|accf|psf)/i
 
+const ANTERIOR_ONLY = /\b(?:acdf|accf|alif|olif|xlif|llif|anterior|corpectomy|disc\s*replacement|arthroplasty|dakota|lonestar|shoreline|cylox|catenary)\b/i
+const POSTERIOR_TOO = /\b(?:pedicle|posterior|lateral\s+mass|psf|s2ai|percutaneous|sij|sacro[\s-]?iliac|mariner|diplomat|firebird|reform\s+cervical)\b|(?:^|[^a-z])[pt]lif/i
+
 export const NAVIGATION = [
   {
     name: 'AIRO',
@@ -283,7 +304,10 @@ export const NAVIGATION = [
     // A missed badge is the worse error everywhere else in this file, and this
     // is the one place that is not true: a scanner and a radiographer booked
     // for an operation that cannot use them costs a theatre an hour.
-    notWhen: text => IS_REMOVAL.test(text) && !ALSO_GOING_IN.test(text)
+    notWhen: text => (IS_REMOVAL.test(text) && !ALSO_GOING_IN.test(text))
+      // A plate on the front of the neck has screws too, and is not navigated:
+      // an anterior-only case is labelled only when AIRO is written on it.
+      || (ANTERIOR_ONLY.test(text) && !POSTERIOR_TOO.test(text) && !/\bairo\b/i.test(text))
   },
   {
     name: 'Curve',
@@ -324,13 +348,35 @@ export const NAVIGATION = [
 // AIRO_SIGNALS matches Mariner on purpose, so testing for navigation alone
 // would throw the system away with it.
 
+/**
+ * A service booked for the case, not a kit (Brent, 25 Nov 2026: "Neurophysiologist
+ * is not a system/kit. It is a service that is booked for some cases. No need for
+ * it to be on booking tabs"). Nobody supplies it from a shelf or a loan, so it
+ * never gets a chip or supply buttons.
+ */
+const SERVICE_ONLY =
+  /^\s*(?:neuro\s*phys(?:iolog(?:y|ist|ical)?)?|neuro\s*monitoring|ionm|intra-?op(?:erative)?\s+(?:neuro\s*)?monitoring|ssep|meps?|neurophys(?:iology)?\s+monitoring)(?:\s*(?:required|req|booked|needed|monitoring|service|\(.*\)))*\s*\??\s*$/i
+
+export function isServiceOnly(name) {
+  return SERVICE_ONLY.test(String(name || '').replace(/\(supply\?\)/i, ''))
+}
+
+/** Navigation or a booked service: on the booking, but not a kit anybody supplies. */
+export function isNotAKit(name) {
+  return isNavigationOnly(name) || isServiceOnly(name)
+}
+
 /** Words that name a navigation platform rather than something implanted. */
 const NAVIGATION_WORDS =
   /\b(?:airo|brain\s*lab|curve|vario\s*guide|navigation|nav|stealth|o-?arm)\b/gi
 
-/** Words that describe navigation without naming anything of ours. */
+const LEFTOVER_ONLY = /^(?:(?:spinal|spine|cranial)\s*)+$/i
+
+/** Words that describe navigation without naming anything of ours. A version
+ * number ("Varioguide 2.0") and the biopsy arm are part of the platform's name
+ * (Brent, 22 Nov 2026: a Calvary biopsy was offered supply buttons for it). */
 const NAVIGATION_FILLER =
-  /\b(?:spinal|spine|cranial|cervical|lumbar|system|platform|scanner|support|required|req|and|with|the|for|only|case)\b/gi
+  /\b(?:spinal|spine|cranial|cervical|lumbar|system|platform|scanner|support|required|req|and|with|the|for|only|case|spins?|scans?|ct|post|intra|op|operative|image|imaging|biopsy|arm|needle|v?\d+(?:\.\d+)*)\b/gi
 
 /**
  * Whether a kit-line entry is a navigation platform and nothing more.
@@ -342,6 +388,11 @@ const NAVIGATION_FILLER =
 export function isNavigationOnly(name) {
   const text = String(name || '').trim()
   if (!text) return false
+
+  // "Spinal" or "Cranial" left on its own — what is left of "Spinal Brainlab"
+  // once the navigation has become the AIRO / Curve button. It is not a
+  // system (Brent, 11 Nov 2026: Edit booking offered supply buttons for it).
+  if (LEFTOVER_ONLY.test(text)) return true
 
   NAVIGATION_WORDS.lastIndex = 0
   if (!NAVIGATION_WORDS.test(text)) return false
@@ -358,6 +409,48 @@ export function isNavigationOnly(name) {
 }
 
 /** The navigation platforms named in a piece of text. */
+// ─── Navigation booked but not used (Brent, 30 Nov 2026) ────────────────────
+// "When we don't use AIRO or Nav. Even when it was booked, we need the ability
+// to say not used. It's rare but today it was booked and then not utilised."
+// A line in the notes says so; the platform the booking implies is still shown,
+// marked not used, and the Brainlab rules bill nothing for it.
+// ─── No implants used (Brent, 1 Dec 2026) ──────────────────────────────────
+// "When you click No usage; it should appear on the case tab in the cases page
+// instead of still listing the system." A line of its own in the notes, which
+// the card reads; the booked kit stays on the booking. Navigation is separate:
+// an AIRO spin with no implants is still an AIRO case.
+export const NO_IMPLANTS_LINE = 'No implants used'
+const NO_IMPLANTS = /^\s*(?:notes?\s*:\s*)?no\s+(?:implants?\s+used|usage)\s*\.?\s*$/im
+
+/** Whether the notes say no implants were used. Pure. */
+export function noImplantsUsed(text) {
+  return NO_IMPLANTS.test(String(text || ''))
+}
+
+/** The notes with the line added (on) or every such line taken out (off). Pure. */
+export function notesWithNoImplants(notes, on) {
+  const lines = String(notes || '').split('\n').filter(l => !NO_IMPLANTS.test(l))
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop()
+  if (on) lines.push(NO_IMPLANTS_LINE)
+  return lines.join('\n')
+}
+
+export const NAVIGATION_NOT_USED_LINE = 'Navigation not used'
+const NAV_NOT_USED = /\b(?:navigation|nav|airo|curve|brainlab)(?:\s*(?:\+|and|&)\s*curve)?\s*[:\-–—]?\s*(?:was\s+)?not\s+(?:used|utili[sz]ed)\b/i
+
+/** Whether the text says the navigation was not used on the day. Pure. */
+export function navigationNotUsed(text) {
+  return NAV_NOT_USED.test(String(text || ''))
+}
+
+/** The notes with the "not used" line added (on) or every such line taken out (off). Pure. */
+export function notesWithNavigationNotUsed(notes, on) {
+  const lines = String(notes || '').split('\n').filter(l => !NAV_NOT_USED.test(l))
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop()
+  if (on) lines.push(NAVIGATION_NOT_USED_LINE)
+  return lines.join('\n')
+}
+
 export function findNavigation(text) {
   const haystack = String(text || '')
   const excluded = n => {
@@ -379,7 +472,7 @@ export function findNavigation(text) {
  * Which E4 product a bare "E4" on a kit line means.
  *
  * The RHH lists write "Diplomat + E4" and "Mariner + E4", which names a
- * distributor but not a product — E4 supply Global BMD PLIF, Global BMD ALIF,
+ * distributor but not a product — E4 supply Global BMD PLIF, Catenary ALIF,
  * Dakota and Reform Cervical, and a loan request has to say which.
  *
  * Alongside Diplomat or Mariner it is a PLIF, so the cages are Global BMD PLIF.
@@ -408,6 +501,8 @@ const IMPLIES_PLIF = /\b(?:diplomat|mariner|plif)\b/i
  * use. But "E4 cages" against "L4/5 PLIF" is not ambiguous at all, and that is
  * how most of these bookings are written.
  */
+const PERC = 'mis|minimally\\s+invasive|percutaneous|percutaenous|percutanous|perc\\.?|percs?'
+
 /**
  * Systems written under another name.
  *
@@ -416,7 +511,23 @@ const IMPLIES_PLIF = /\b(?:diplomat|mariner|plif)\b/i
  * naming it is a booking naming a product nobody can bring.
  */
 const SYSTEM_ALIASES = [
-  { written: /\bimplanet\b/gi, means: 'Diplomat' }
+  { written: /\bimplanet\b/gi, means: 'Diplomat' },
+  // Brent, 4 Nov 2026: "MIS and percutaneous screw system are the same thing —
+  // if the portal sees percutaneous screw system, or MIS, or perc screws or
+  // anything similar, it can assume Mariner MIS." A booking for Ankush read
+  // as "Mariner percutaneous screw system" AND "Mariner MIS": two sets for one.
+  { written: new RegExp(`\\bmariners?\\s*[-–(]?\\s*(?:${PERC})(?:\\s+(?:pedicle\\s+)?screws?)?(?:\\s+(?:system|set|kit))?(?:\\s*\\))?`, 'gi'), means: 'Mariner MIS' },
+  { written: new RegExp(`(?<!mariners?\\s*)\\b(?:${PERC})\\s+(?:pedicle\\s+)?screws?(?:\\s+(?:system|set|kit))?\\b`, 'gi'), means: 'Mariner MIS' },
+  // "MIS" as a kit entry of its own: the only MIS screw set we bring.
+  { written: /(^|[/+,&;]\s*|\band\s+)MIS(?=\s*(?:$|[/+,&;(]|\band\b))/g, means: '$1Mariner MIS' },
+  // Brent, 6 Nov 2026: "KT is not a system." KT Medical is the distributor
+  // (Lonestar, Firebird, Forza), so the word is dropped: "KT Lonestar" is
+  // Lonestar, and a kit of only "KT" is no kit — which lets the surgeon's
+  // usual fill it (JPW's ACDF is Lonestar).
+  { written: /\bKT(?:[\s-]+medical)?\b(?:'s)?/gi, means: '' },
+  // Brent, 2 Dec 2026: "Get rid of the inconsistency of CYLOX and CYLOX ST.
+  // Drop the ST from all bookings" — one name, in capitals, however written.
+  { written: /\bcylox(?:[\s-]*st\b)?/gi, means: 'CYLOX' }
 ]
 
 /**
@@ -441,7 +552,30 @@ export function resolveKit(kit, context = '') {
   const e4 = resolveE4Product(text, context)
   if (e4) text = text.replace(/\bE4(?:\s+(?:global\s+)?cages?)?\b/i, e4)
 
-  return text.replace(/\s{2,}/g, ' ').trim()
+  text = text.replace(/\s{2,}/g, ' ').trim()
+    // Whatever an alias emptied leaves no stray separator behind.
+    .replace(/^(?:\s*(?:[/+,&;]|\band\b)\s*)+/i, '').replace(/(?:\s*(?:[/+,&;]|\band\b)\s*)+$/i, '')
+    .replace(/\s*([/+,&;])(?:\s*[/+,&;])+\s*/g, ' $1 ').replace(/\s*\(\s*\)/g, '').trim()
+  return onceEach(text, 'Mariner MIS')
+}
+
+/** "Mariner MIS and Mariner MIS" → "Mariner MIS": one set, however often it was named. */
+function onceEach(text, name) {
+  const all = new RegExp(`\\b${name}\\b`, 'gi')
+  if ((text.match(all) || []).length < 2) return text
+  // The first mention stays where it was; a supply written on a later one
+  // ("… and Mariner MIS (Distributor Loan)") is carried onto it, not lost.
+  const pattern = new RegExp(`(\\s*(?:[/+,&;]|\\band\\b)\\s*)?\\b${name}\\b((?:\\s*\\([^)]*\\))*)`, 'gi')
+  const supplies = [...text.matchAll(pattern)].map(m => m[2] || '')
+  const supply = supplies.find(Boolean) || ''
+  let seen = false
+  return text
+    .replace(pattern, (m, sep = '') => {
+      if (seen) return ''
+      seen = true
+      return `${sep}${name}${supply}`
+    })
+    .replace(/^\s*(?:[/+,&;]|and\b)\s*/i, '').replace(/\s{2,}/g, ' ').trim()
 }
 
 export function resolveE4Product(kit, context = '') {

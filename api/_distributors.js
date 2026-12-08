@@ -8,15 +8,19 @@ import { STAFF } from '../src/staffConfig.js'
 export const DISTRIBUTORS = {
   signus: {
     name: 'Signus',
-    to: ['j.hanson@signus.com.au', 'a.polites@signus.com.au']
+    to: ['J.Hanson@signus.com.au', 'A.Polites@signus.com.au']
   },
   device: {
     name: 'Device Technologies',
     to: ['dl_spine_marketing@device.com.au', 'ortho@device.com.au']
   },
+  // The Boost usage goes to Device's spine/ortho desk for resupply, labelled
+  // Boost. The Boost team at boost@ gets only the patient tracking form, on its
+  // own (BOOST_TRACKING below) — sending them the usage too is how a Boost case's
+  // graft came to be processed twice (Brent, 9 Nov 2026).
   device_boost: {
     name: 'Device Technologies Boost Allograft',
-    to: ['boost@device.com.au', 'dl_spine_marketing@device.com.au', 'ortho@device.com.au']
+    to: ['dl_spine_marketing@device.com.au', 'ortho@device.com.au']
   },
   e4: {
     name: 'E4 Surgical',
@@ -28,12 +32,25 @@ export const DISTRIBUTORS = {
   },
   globus: {
     name: 'Nuvasive/Globus',
-    to: ['customeraccounts@globusmedical.com', 'jlagoon@globusmedical.com', 'cmkenzie@globusmedical.com']
+    to: ['customeraccounts@globusmedical.com', 'jlagoon@globusmedical.com', 'cmckenzie@globusmedical.com']
   },
+  // With the DTBV allograft form (api/_dtbvPages.js): "to Ben Reynolds,
+  // allograft@ and DTBV utilisation@ plus technomed admin … Just to those email
+  // addresses please" (Brent, 26 Nov 2026). `cc` replaces the clinical team copy.
   dtbv: {
     name: 'Donor Tissue Bank of Victoria',
-    to: ['dtbv.utilisation@vifm.org', 'kt@ktmedical.com.au', 'ben@ktmedical.com.au']
+    to: ['dtbv.utilization@vifm.org', 'allograft@ktmedical.com.au', 'ben@ktmedical.com.au'],
+    cc: ['admin@technomed.com.au']
   }
+}
+
+// Not a distributor send: the Boost patient tracking form, alone, to the Boost
+// team, copied to admin@ — "tracking only", never a usage to resupply from.
+export const BOOST_TRACKING = {
+  key: 'boost_tracking',
+  name: 'Boost tracking form',
+  to: ['boost@device.com.au'],
+  cc: ['admin@technomed.com.au']
 }
 
 // ─── Booking notifications ────────────────────────────────────────────────────
@@ -55,7 +72,7 @@ export const BOOKING_NOTIFY = {
   signus: {
     name: 'Signus',
     notifyOnBooking: true,
-    to: ['j.hanson@signus.com.au', 'a.polites@signus.com.au']
+    to: ['J.Hanson@signus.com.au', 'A.Polites@signus.com.au']
   },
   e4: {
     name: 'E4 Surgical',
@@ -102,7 +119,7 @@ export const SYSTEM_DISTRIBUTOR = [
   // A bare "E4" counts: the RHH lists write "Diplomat + E4", meaning Diplomat
   // from Signus alongside E4 cages. Without it that booking routes to Signus
   // alone and the E4 half is silently lost.
-  { key: 'e4', pattern: /\b(?:global\s*bmd\s*(?:plif|alif)|dakota(?:\s*acdf)?|reform(?:\s*cervical)?|e4)\b/i }
+  { key: 'e4', pattern: /\b(?:global\s*bmd\s*(?:plif|alif)|catenary|dakota(?:\s*acdf)?|reform(?:\s*cervical)?|e4)\b/i }
 ]
 
 /**
@@ -140,27 +157,48 @@ export const CLINICAL_TEAM_CC = [
 
 // Haemostatic agents and other peripherals are recorded by the hospital on the
 // same form but are never TechnoMed implants — they must not reach a sheet.
+// Floseal, TachoSil and Gelfoam are dropped from a scan altogether (Brent,
+// 5 Nov 2026: "not TechnoMed related and do not need to be included").
 const EXCLUDED_PRODUCT_PATTERNS = [
-  /flo\s*seal/i,
+  /flo[\s-]*seal/i,
+  /tacho[\s-]*sil/i,
   /surgicel/i,
   /spongistan/i,
-  /gelfoam/i,
+  /gel[\s-]*foam/i,
   /tisseel/i,
   /arista/i,
   /bone\s*wax/i,
-  /haemostat|hemostat/i
+  /haemostat|hemostat/i,
+  // Brent, 25 Nov 2026: "Floseal, Gel foam, Spongistan etc etc can be omitted
+  // from all scans of resupply and usage" — the rest of the family too.
+  /surgi[\s-]*flo/i,
+  /avitene/i,
+  /evicel/i,
+  /gelita/i,
+  /hemopatch|haemopatch/i,
+  /veriset/i,
+  // Brent, 26 Nov 2026: "Horizon weck clips and dermabond never need to be
+  // included".
+  /\bhorizon\b/i,
+  /\bweck\b/i,
+  /derma[\s-]*bond/i
 ]
 
 // Ordered most-specific-first: BOOST must beat the generic Device match, and
 // the allograft rules must beat a bare "global" hit.
 const DISTRIBUTOR_RULES = [
   { key: 'device_boost', pattern: /\bboost\b/i },
-  { key: 'dtbv', pattern: /\bcbm\b|donor\s*tissue|\bdtbv\b|allograft/i },
+  { key: 'dtbv', pattern: /\bcbm\b|cancellous\s*bone\s*matrix|donor\s*tissue|\bdtbv\b|allograft/i },
   { key: 'signus', pattern: /signus|diplomat|athlet|ascot|mobis/i },
   { key: 'device', pattern: /mariner|shoreline|device\s*tech/i },
-  { key: 'e4', pattern: /dakota|reform|e4\s*global|\be4\b|\bbmd\b|global\s*biomedica/i },
-  { key: 'kt', pattern: /kt\s*medical|\bktm\b/i },
-  { key: 'globus', pattern: /nuvasive|globus/i }
+  // Global Biomedica (BMD) makes Catenary and the BMD cages; E4 distributes
+  // them in Australia, so every one is E4's (Brent, 25 Nov 2026).
+  { key: 'e4', pattern: /dakota|reform|catenary|e4\s*global|\be4\b|\bbmd\b|\bgbm\b|global\s*-?\s*bmd|global\s*-?\s*bio\s*-?\s*medica/i },
+  // Orthofix is KT Medical's (Brent, 26 Nov 2026: "Orthofix implants go to KT
+  // medical as per Firebird and Forza") — a line reading only "Orthofix" had
+  // no distributor and was held for review.
+  { key: 'kt', pattern: /kt\s*medical|\bktm\b|orthofix|firebird|forza|lone\s*star/i },
+  { key: 'globus', pattern: /nuvasive|globus|x[\s-]?core|citadel|fortify|\bre-?line\b/i }
 ]
 
 export function isExcludedProduct(...fields) {

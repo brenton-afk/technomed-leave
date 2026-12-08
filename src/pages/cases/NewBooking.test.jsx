@@ -63,12 +63,20 @@ describe('how little has to be typed', () => {
 })
 
 describe('the question a booking raises', () => {
-  it('says a Mariner at Calvary needs a set ordered', async () => {
+  it('asks about a Mariner Open at Calvary: borrow the RHH tray, or a loan? (21 Nov 2026)', async () => {
+    show()
+    fireEvent.click(screen.getByRole('button', { name: 'Calvary' }))
+    fireEvent.change(screen.getByLabelText(/Add a system/), { target: { value: 'Mariner Open' } })
+    expect((await screen.findAllByText(/borrow the tray, or order a loan\?/)).length).toBeGreaterThan(0)
+    expect(screen.getByText(/RHH has a Mariner Open add-on tray/)).toBeInTheDocument()
+  })
+
+  it('says a Reform Cervical at Calvary needs a set ordered', async () => {
     // The expensive thing to get wrong, answered while the booking is being
     // made rather than discovered later.
     show()
     fireEvent.click(screen.getByRole('button', { name: 'Calvary' }))
-    fireEvent.change(screen.getByLabelText(/Add a system/), { target: { value: 'Mariner MIS' } })
+    fireEvent.change(screen.getByLabelText(/Add a system/), { target: { value: 'Reform Cervical' } })
     expect((await screen.findAllByText(/a loan set has to be requested/)).length).toBeGreaterThan(0)
     expect(screen.getByText(/Nothing consigned at CLV/)).toBeInTheDocument()
   })
@@ -76,7 +84,7 @@ describe('the question a booking raises', () => {
   it('gives the arrival deadline with it', async () => {
     show()
     fireEvent.click(screen.getByRole('button', { name: 'Calvary' }))
-    fireEvent.change(screen.getByLabelText(/Add a system/), { target: { value: 'Mariner MIS' } })
+    fireEvent.change(screen.getByLabelText(/Add a system/), { target: { value: 'Reform Cervical' } })
     // Thursday 24 September, so the kit is due the Tuesday.
     expect(await screen.findByText(/2026-09-22/)).toBeInTheDocument()
   })
@@ -84,7 +92,7 @@ describe('the question a booking raises', () => {
   it('says nothing to order for the same system at RHH', async () => {
     show()
     fireEvent.click(screen.getByRole('button', { name: 'RHH' }))
-    fireEvent.change(screen.getByLabelText(/Add a system/), { target: { value: 'Mariner MIS' } })
+    fireEvent.change(screen.getByLabelText(/Add a system/), { target: { value: 'Reform Cervical' } })
     expect(await screen.findByText(/nothing to order/)).toBeInTheDocument()
   })
 
@@ -100,7 +108,7 @@ describe('the question a booking raises', () => {
   it('fills the supply in from the inventory', async () => {
     show()
     fireEvent.click(screen.getByRole('button', { name: 'Calvary' }))
-    fireEvent.change(screen.getByLabelText(/Add a system/), { target: { value: 'Mariner MIS' } })
+    fireEvent.change(screen.getByLabelText(/Add a system/), { target: { value: 'Reform Cervical' } })
     await waitFor(() => expect(screen.getByRole('button', { name: 'Distributor Loan' })).toHaveAttribute('aria-pressed', 'true'))
   })
 })
@@ -137,11 +145,11 @@ describe('a case needing two systems', () => {
     show()
     fireEvent.click(screen.getByRole('button', { name: 'Calvary' }))
     fireEvent.change(screen.getByLabelText(/Add a system/), { target: { value: 'Diplomat' } })
-    fireEvent.change(screen.getByLabelText(/Add a system/), { target: { value: 'Mariner MIS' } })
+    fireEvent.change(screen.getByLabelText(/Add a system/), { target: { value: 'Reform Cervical' } })
     // One is consigned at Calvary and the other has to be ordered. A combined
     // answer would hide the one that matters.
     expect(await screen.findByText(/Diplomat — nothing to order/)).toBeInTheDocument()
-    expect(screen.getByText(/Mariner MIS — a loan set has to be requested/)).toBeInTheDocument()
+    expect(screen.getByText(/Reform Cervical — a loan set has to be requested/)).toBeInTheDocument()
   })
 
   it('lets one be taken off again', async () => {
@@ -163,7 +171,8 @@ describe('what gets created', () => {
     expect(posted.fields.patient).toBe('Marsh')
     expect(posted.fields.surgeon).toBe('Ibbett')
     expect(posted.fields.hospital).toBe('CLV')
-    expect(posted.fields.kit).toBe('Mariner MIS (Distributor Loan)')
+    // Ibbett's usual Mariner MIS — on the shelf at Calvary since 21 Nov 2026.
+    expect(posted.fields.kit).toBe('Mariner MIS (Consignment)')
     expect(posted.date).toBe('2026-09-24')
   })
 
@@ -387,38 +396,29 @@ describe('a dictated booking that would leave a case without a kit', () => {
   })
 })
 
+// Brent, 20 Nov 2026: "I think the AIRO buttons are a waste of space … It
+// shouldn't be included as a system." No platform buttons; AIRO is a label
+// worked out from the booking. No F2F stays — only a person can say it.
 describe('Brainlab', () => {
-  it('needs an answer about attendance before it can be added', async () => {
+  it('has no AIRO buttons and never writes navigation into the kit', async () => {
     show()
     fill()
-    fireEvent.click(screen.getByRole('button', { name: 'AIRO + Curve' }))
-    expect(screen.getByRole('button', { name: /Add to calendar/ })).toBeDisabled()
-    fireEvent.click(screen.getByRole('button', { name: 'No F2F' }))
-    expect(screen.getByRole('button', { name: /Add to calendar/ })).not.toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'AIRO + Curve' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Curve only' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /Add to calendar/ }))
+    await waitFor(() => expect(posted).toBeTruthy())
+    expect(posted.fields.kit || '').not.toMatch(/BRAINLAB|AIRO/)
+    expect(posted.attendance).toBeUndefined()
   })
 
-  it('a No F2F booking says so in the kit, the notes and to the server', async () => {
+  it('a No F2F booking says so in the notes and to the server', async () => {
     show()
     fill()
-    fireEvent.click(screen.getByRole('button', { name: 'AIRO + Curve' }))
     fireEvent.click(screen.getByRole('button', { name: 'No F2F' }))
     fireEvent.click(screen.getByRole('button', { name: /Add to calendar/ }))
     await waitFor(() => expect(posted).toBeTruthy())
-    expect(posted.fields.kit).toMatch(/BRAINLAB AIRO & CURVE$/)
     expect(posted.notes).toMatch(/No F2F required/)
     expect(posted.attendance).toBe('No F2F')
-  })
-
-  it('an attended case does not', async () => {
-    show()
-    fill()
-    fireEvent.click(screen.getByRole('button', { name: 'Curve only' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Attendance required' }))
-    fireEvent.click(screen.getByRole('button', { name: /Add to calendar/ }))
-    await waitFor(() => expect(posted).toBeTruthy())
-    expect(posted.fields.kit).toMatch(/BRAINLAB CURVE$/)
-    expect(posted.notes || '').not.toMatch(/F2F/)
-    expect(posted.attendance).toBeUndefined()
   })
 
   it('offers the Calvary and RHH loans for a system', async () => {
@@ -429,3 +429,40 @@ describe('Brainlab', () => {
     expect(screen.getByRole('button', { name: 'RHH Loan' })).toBeInTheDocument()
   })
 })
+
+describe('suggested systems (Brent, 4 Nov 2026)', () => {
+  // A thoracolumbar fixation offers pedicle screw systems only, and a surgeon's
+  // usual system is ticked for a hand-entered booking.
+  it('narrows the buttons to the operation and ticks the surgeon\'s usual', async () => {
+    render(<NewBooking user={{ token: 't', name: 'Test' }} onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'RHH' }))
+    fireEvent.change(screen.getByLabelText(/Surgeon/), { target: { value: 'Gupta' } })
+    fireEvent.change(screen.getByLabelText(/Procedure/), { target: { value: 'T10-L2 posterior fixation' } })
+    const box = document.querySelector('[data-suggested-systems]')
+    const names = [...box.querySelectorAll('button')].map(b => b.textContent)
+    expect(names.join('|')).toMatch(/Mariner MIS/)
+    expect(names.join('|')).not.toMatch(/Lonestar|CYLOX|Dakota/)
+    expect(screen.getByRole('button', { name: /Mariner MIS ✓/ })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText(/Assumed: Mariner MIS — Gupta's usual for Pedicle screw fixation/)).toBeInTheDocument()
+  })
+
+  it('a tap takes a suggested system off again', () => {
+    render(<NewBooking user={{ token: 't', name: 'Test' }} onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Calvary' }))
+    fireEvent.change(screen.getByLabelText(/Surgeon/), { target: { value: 'Ibbett' } })
+    fireEvent.change(screen.getByLabelText(/Procedure/), { target: { value: 'C5/6 ACDF' } })
+    expect(screen.getByRole('button', { name: /Dakota ✓/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /✓ TM Locking Distractor/ })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /✓ TM Locking Distractor/ }))
+    expect(screen.getByRole('button', { name: /\+ TM Locking Distractor/ })).toHaveAttribute('aria-pressed', 'false')
+  })
+})
+
+describe('a grey Add to calendar says why (Brent, 8 Nov 2026)', () => {
+  it('names what is missing', async () => {
+    const { missingForBooking } = await import('./NewBooking.jsx')
+    expect(missingForBooking({ patient: 'Giana', surgeon: 'Fowler', date: '2026-11-10' })).toEqual([])
+    expect(missingForBooking({ patient: ' ', surgeon: '', date: '2026-11-10' })).toEqual(['the surgeon', 'the patient surname'])
+  })
+})
+

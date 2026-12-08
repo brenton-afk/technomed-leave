@@ -1,3 +1,4 @@
+import { applyUsageFix } from './_usageFixes.js'
 import { STAFF } from '../src/staffConfig.js'
 const REDIS_URL = process.env.UPSTASH_REDIS_REST_URL
 const REDIS_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN
@@ -38,7 +39,7 @@ export async function redisSetBody(key, value) {
 }
 
 export async function saveApplication(id, application) {
-  await redis('set', `leave:${id}`, JSON.stringify(application))
+  await redisSetBody(`leave:${id}`, JSON.stringify(application))
   await redis('lpush', 'leave:pending', id)
 }
 
@@ -59,7 +60,7 @@ export async function updateApplicationStatus(id, status, reason = '') {
   app.status = status
   app.declineReason = reason
   app.updatedAt = new Date().toISOString()
-  await redis('set', `leave:${id}`, JSON.stringify(app))
+  await redisSetBody(`leave:${id}`, JSON.stringify(app))
   await redis('lrem', 'leave:pending', '0', id)
   await redis('lpush', `leave:${status}`, id)
   return app
@@ -69,25 +70,45 @@ export async function getAllApplications() {
   const pending = await getPendingApplications()
   const approvedIds = await redis('lrange', 'leave:approved', '0', '49') || []
   const declinedIds = await redis('lrange', 'leave:declined', '0', '49') || []
+  const cancelledIds = await redis('lrange', 'leave:cancelled', '0', '49') || []
+  const cancelled = await Promise.all(cancelledIds.map(id => getApplication(id)))
   const approved = await Promise.all(approvedIds.map(id => getApplication(id)))
   const declined = await Promise.all(declinedIds.map(id => getApplication(id)))
+  // One-off corrections (api/_leaveFixes.js), each applied once.
+  let kept = approved.filter(Boolean)
+  try {
+    const { applyLeaveFixes } = await import('./_leaveFixes.js')
+    kept = await applyLeaveFixes(kept)
+  } catch { /* the list still answers */ }
   return {
     pending,
-    approved: approved.filter(Boolean),
-    declined: declined.filter(Boolean)
+    approved: kept,
+    declined: declined.filter(Boolean),
+    cancelled: cancelled.filter(Boolean)
   }
 }
 
 // ─── MEETINGS ───────────────────────────────────────────────
 
+// In the request body, not the URL. A meeting's transcript and notes run to
+// thousands of characters, and through the URL path the value was cut off —
+// which is the "Unterminated string in JSON" Erin saw on the Projects page.
 export async function saveMeeting(id, meeting) {
-  await redis('set', `meeting:${id}`, JSON.stringify(meeting))
+  await redisSetBody(`meeting:${id}`, JSON.stringify(meeting))
   await redis('lpush', 'meeting:all', id)
 }
 
 export async function getMeeting(id) {
   const data = await redis('get', `meeting:${id}`)
-  return data ? JSON.parse(data) : null
+  if (!data) return null
+  try {
+    return JSON.parse(data)
+  } catch {
+    // Saved before meetings went through the request body, and cut off on
+    // the way in. One damaged record must not take the whole Projects page
+    // down with it, so it is left out rather than thrown.
+    return null
+  }
 }
 
 export async function getAllMeetings(limit = 25) {
@@ -102,7 +123,7 @@ export async function updateMeetingStatus(id, status, actionItems) {
   meeting.status = status
   if (actionItems) meeting.actionItems = actionItems
   meeting.updatedAt = new Date().toISOString()
-  await redis('set', `meeting:${id}`, JSON.stringify(meeting))
+  await redisSetBody(`meeting:${id}`, JSON.stringify(meeting))
   return meeting
 }
 
@@ -235,13 +256,94 @@ export async function deleteProject(id) {
 export async function saveUsageRecord(record) {
   // Body-form SET: a case with many line items outgrows a URL path.
   await redisSetBody(`usage:${record.id}`, JSON.stringify(record))
+  // A case removed as a duplicate stays off the list, whatever saves it later
+  // — otherwise an email retry on the removed scan put it straight back.
+  if (record.removed) return
   await redis('lrem', 'usage:all', '0', record.id)
   await redis('lpush', 'usage:all', record.id)
 }
 
+/**
+ * One send per case and distributor at a time. A double tap on Send, or two
+ * phones sending the same case, otherwise both reach the distributor.
+ */
+export async function claimUsageSend(id, key) {
+  return (await redis('set', `usage:sending:${id}:${key}`, '1', 'NX', 'EX', '120')) === 'OK'
+}
+
+export async function releaseUsageSend(id, key) {
+  await redis('del', `usage:sending:${id}:${key}`).catch(() => {})
+}
+
+/**
+ * Takes a duplicate case out of everything that reads usage — history, Still
+ * owed, resupply matching, the duplicate checks — without erasing it. The
+ * record stays, marked with who removed it, when and why, under
+ * `usage:removed`. Dropbox and the sent-email log are not touched.
+ */
+export async function removeUsageRecord(id, removed) {
+  const data = await redis('get', `usage:${id}`)
+  if (!data) return null
+  const record = { ...JSON.parse(data), removed }
+  await redisSetBody(`usage:${id}`, JSON.stringify(record))
+  await redis('lrem', 'usage:all', '0', id)
+  await redis('lpush', 'usage:removed', id)
+  return record
+}
+
 export async function getUsageRecord(id) {
   const data = await redis('get', `usage:${id}`)
+  return data ? fixed(JSON.parse(data)) : null
+}
+
+// A record saved wrong and corrected since (api/_usageFixes.js) is put right
+// the first time it is read, and saved back so it stays right.
+async function fixed(record) {
+  const { record: out, changed } = applyUsageFix(record)
+  if (changed) await redisSetBody(`usage:${out.id}`, JSON.stringify(out)).catch(() => {})
+  return out
+}
+
+// ─── RESUPPLY ────────────────────────────────────────────────
+// One key per resupply document and a list of them per usage case — appended,
+// never rewritten. Two people scanning resupplies for the same case at once
+// each add their own entry; neither can overwrite the other, which a field on
+// the usage record would have allowed. The claim key makes a double tap, or a
+// retry after a dropped connection, save once.
+
+/** True the first time an id is claimed, false ever after (for a week). */
+export async function claimResupply(id) {
+  return (await redis('set', `resupply:claim:${id}`, '1', 'NX', 'EX', '604800')) === 'OK'
+}
+
+/** Lets an id go again when saving it failed, so the retry is not told "already saved". */
+export async function releaseResupply(id) {
+  await redis('del', `resupply:claim:${id}`).catch(() => {})
+}
+
+export async function saveResupply(entry) {
+  await redisSetBody(`resupply:${entry.id}`, JSON.stringify(entry))
+  if (entry.usageId) await redis('rpush', `resupply:case:${entry.usageId}`, entry.id)
+  await redis('lpush', 'resupply:all', entry.id)
+  await redis('ltrim', 'resupply:all', '0', '499')
+}
+
+export async function getResupply(id) {
+  const data = await redis('get', `resupply:${id}`)
   return data ? JSON.parse(data) : null
+}
+
+/** Every resupply recorded against a usage case, oldest first. */
+export async function getCaseResupplies(usageId) {
+  const ids = await redis('lrange', `resupply:case:${usageId}`, '0', '-1') || []
+  const rows = await Promise.all(ids.map(id => redis('get', `resupply:${id}`)))
+  return rows.map(readRow).filter(Boolean)
+}
+
+export async function getRecentResupplies(limit = 50) {
+  const ids = await redis('lrange', 'resupply:all', '0', String(Math.max(0, limit - 1))) || []
+  const rows = await Promise.all(ids.map(id => redis('get', `resupply:${id}`)))
+  return rows.map(readRow).filter(Boolean)
 }
 
 // ─── Who has checked a filed case ────────────────────────────────────────────
@@ -320,12 +422,34 @@ export async function getTimesheet(status, email, periodStart) {
 }
 
 export async function getAllTimesheets(limit = 100) {
-  const keys = await redis('lrange', 'timesheet:index', '0', String(limit - 1)) || []
+  // saveTimesheet's lrem + lpush are two calls, so two saves of one record
+  // at once (an approval and the pay-run cron, 29 Nov 2026) can both lpush —
+  // every approved timesheet then showed twice, and its call-ins twice in
+  // the pay-run checklist. One key, one record.
+  const listed = await redis('lrange', 'timesheet:index', '0', String(limit - 1)) || []
+  const keys = [...new Set(listed)]
   const records = await Promise.all(keys.map(async k => {
     const data = await redis('get', k)
     return data ? JSON.parse(data) : null
   }))
   return records.filter(Boolean)
+}
+
+/**
+ * The newest usage records in one round trip per hundred (MGET), for a search
+ * across them — getUsageHistory reads one key per record.
+ */
+export async function getUsageRecordsBulk(limit = 600) {
+  const ids = await redis('lrange', 'usage:all', '0', String(limit - 1)) || []
+  const out = []
+  for (let i = 0; i < ids.length; i += 100) {
+    const raws = await redis('mget', ...ids.slice(i, i + 100).map(id => `usage:${id}`)) || []
+    for (const raw of raws) {
+      if (!raw) continue
+      try { out.push(applyUsageFix(JSON.parse(raw)).record) } catch { /* not ours */ }
+    }
+  }
+  return out
 }
 
 export async function getUsageHistory(limit = 50) {
@@ -418,10 +542,13 @@ export async function bookingEmailSeen(messageId) {
 }
 
 /** Remembers an email as read, so a re-scan does not queue it twice. */
-export async function markBookingEmailSeen(messageId, count = 0) {
+export async function markBookingEmailSeen(messageId, count = 0, extra = {}) {
   if (!messageId) return
+  // `rule: 2` marks a record written once distributors' cover requests were
+  // read (see asksForCover). Older records with nothing found are looked at
+  // again once, because some of them were cover requests set aside unread.
   await redis('set', `bookingQueue:seen:${messageId}`, JSON.stringify({
-    at: new Date().toISOString(), count
+    at: new Date().toISOString(), count, rule: 4, ...extra
   }))
 }
 
@@ -451,7 +578,7 @@ export async function markBookingEmailFailed(messageId, message = '') {
 }
 
 export async function saveBookingCandidate(candidate) {
-  await redis('set', queueKey(candidate.id), JSON.stringify(candidate))
+  await redisSetBody(queueKey(candidate.id), JSON.stringify(candidate))
   // A set, not a list: the same id being saved twice must not queue it twice.
   await redis('sadd', 'bookingQueue:all', candidate.id)
   return candidate
@@ -480,7 +607,7 @@ export async function updateBookingCandidate(id, updates) {
   const candidate = await getBookingCandidate(id)
   if (!candidate) throw new Error('That booking is no longer in the queue')
   const updated = { ...candidate, ...updates, updatedAt: new Date().toISOString() }
-  await redis('set', queueKey(id), JSON.stringify(updated))
+  await redisSetBody(queueKey(id), JSON.stringify(updated))
   return updated
 }
 
@@ -501,7 +628,10 @@ const channelKey = channel => `chat:${channel}`
 const KEEP = 500
 
 export async function postMessage(channel, message) {
-  const stored = { ...message, at: message.at || new Date().toISOString() }
+  // A running number per channel. The list is trimmed at KEEP, so its length
+  // stops growing at 500 and unread counts built on it froze; this does not.
+  const seq = Number(await redis('incr', `chat:count:${channel}`)) || 0
+  const stored = { ...message, seq, at: message.at || new Date().toISOString() }
   await redisSetBody(`chat:msg:${stored.id}`, JSON.stringify(stored))
   await redis('lpush', channelKey(channel), stored.id)
   await redis('ltrim', channelKey(channel), '0', String(KEEP - 1))
@@ -510,22 +640,92 @@ export async function postMessage(channel, message) {
   return stored
 }
 
+const parse = raw => { try { return raw ? JSON.parse(raw) : null } catch { return null } }
+
+/** Messages by id in one call (MGET), in the order asked. */
+export async function getMessages(ids) {
+  if (!ids.length) return []
+  const out = []
+  for (let i = 0; i < ids.length; i += 100) {
+    const raws = await redis('mget', ...ids.slice(i, i + 100).map(id => `chat:msg:${id}`)) || []
+    out.push(...raws.map(parse))
+  }
+  return out
+}
+
 /** The most recent messages in a channel, oldest first for reading. */
 export async function readChannel(channel, limit = 80) {
   const ids = await redis('lrange', channelKey(channel), '0', String(limit - 1)) || []
-  if (!ids.length) return []
-  const messages = await Promise.all(ids.map(async id => {
-    const raw = await redis('get', `chat:msg:${id}`)
-    try { return raw ? JSON.parse(raw) : null } catch { return null }
-  }))
-  return messages.filter(Boolean).reverse()
+  return (await getMessages(ids)).filter(Boolean).reverse()
 }
 
-/** How many messages each channel holds, for the unread counts. */
+/** Every message id a channel still lists, newest first. */
+export async function channelIds(channel) {
+  return await redis('lrange', channelKey(channel), '0', String(KEEP - 1)) || []
+}
+
+/**
+ * Changes one message under a short lock: a reaction, a deletion. Two people
+ * reacting at the same moment each re-read the message, so neither loses the
+ * other's reaction.
+ */
+export async function updateMessage(id, change) {
+  const lock = `chat:lock:${id}`
+  for (let i = 0; i < 20; i++) {
+    if (await redis('set', lock, '1', 'NX', 'EX', '5') === 'OK') {
+      try {
+        const current = parse(await redis('get', `chat:msg:${id}`))
+        if (!current) return null
+        const next = change(current)
+        await redisSetBody(`chat:msg:${id}`, JSON.stringify(next))
+        return next
+      } finally {
+        await redis('del', lock).catch(() => {})
+      }
+    }
+    await new Promise(r => setTimeout(r, 60))
+  }
+  throw new Error('That message is busy — try again')
+}
+
+/** Who is typing in a channel now: a hash of email to expiry time. */
+export async function setTyping(channel, email, name) {
+  await redis('hset', `chat:typing:${channel}`, email, `${Date.now() + 6000}|${name}`)
+  await redis('expire', `chat:typing:${channel}`, '30')
+}
+
+export async function whoIsTyping(channel, except) {
+  const all = hashOf(await redis('hgetall', `chat:typing:${channel}`))
+  const now = Date.now()
+  return Object.entries(all)
+    .filter(([email, v]) => email !== except && Number(String(v).split('|')[0]) > now)
+    .map(([, v]) => String(v).split('|').slice(1).join('|'))
+}
+
+/** Where everybody has read up to in one channel: email → message number. */
+export async function seenIn(channel) {
+  const all = hashOf(await redis('hgetall', `chat:seen:${channel}`))
+  return Object.fromEntries(Object.entries(all).map(([k, v]) => [k, Number(v) || 0]))
+}
+
+function hashOf(all) {
+  if (!all) return {}
+  if (Array.isArray(all)) {
+    const out = {}
+    for (let i = 0; i < all.length; i += 2) out[all[i]] = all[i + 1]
+    return out
+  }
+  return all
+}
+
+/** How many messages each channel has ever had, for the unread counts. */
 export async function channelSizes(channels) {
   const sizes = {}
-  await Promise.all(channels.map(async channel => {
-    sizes[channel] = Number(await redis('llen', channelKey(channel))) || 0
+  if (!channels.length) return sizes
+  const counts = await redis('mget', ...channels.map(c => `chat:count:${c}`)) || []
+  await Promise.all(channels.map(async (channel, i) => {
+    // Channels from before the counter: their length is their count.
+    sizes[channel] = Number(counts[i]) || Number(await redis('llen', channelKey(channel))) || 0
   }))
   return sizes
 }
@@ -553,6 +753,8 @@ export async function readMarkers(email) {
 
 export async function markRead(email, channel, count) {
   await redis('hset', `chat:read:${email}`, channel, String(count))
+  // The same mark, kept per channel too, so "seen by" is one read.
+  await redis('hset', `chat:seen:${channel}`, email, String(count))
 }
 
 // ─── PUSH SUBSCRIPTIONS ──────────────────────────────────────
@@ -631,6 +833,27 @@ export async function setTeamLeaderFor(monday, entry) {
   return entry
 }
 
+// One day's leader, over the week's (Brent, 4 Nov 2026: "a daily editable
+// tab in the days, underneath the date"). The week's rota stays the default;
+// a day only has an entry when somebody changed that day.
+const dayLeaderKey = date => `teamLeader:day:${date}`
+
+export async function getDayLeaders(dates) {
+  const out = {}
+  await Promise.all((dates || []).map(async date => {
+    const raw = await redis('get', dayLeaderKey(date))
+    if (!raw) return
+    try { out[date] = JSON.parse(raw) } catch { /* a corrupt entry is no entry */ }
+  }))
+  return out
+}
+
+export async function setDayLeader(date, entry) {
+  if (!entry) { await redis('del', dayLeaderKey(date)); return null }
+  await redis('set', dayLeaderKey(date), JSON.stringify(entry))
+  return entry
+}
+
 
 // ─── TOIL opening balances ──────────────────────────────────
 // Hours carried in from before the app kept the balance — set by an admin,
@@ -644,4 +867,28 @@ export async function getToilOpening(email) {
 
 export async function setToilOpening(email, opening) {
   await redisSetBody(`toil:opening:${String(email).toLowerCase()}`, JSON.stringify(opening))
+}
+
+// ─── Chat icons and previews (Brent, 7 Nov 2026: "like WhatsApp") ─────────────
+
+/** The newest message in each channel, for the list's preview line. */
+export async function lastMessages(channels) {
+  if (!channels.length) return {}
+  const ids = await Promise.all(channels.map(c => redis('lindex', channelKey(c), '0').catch(() => null)))
+  const found = await getMessages(ids.filter(Boolean))
+  const byId = Object.fromEntries(found.filter(Boolean).map(m => [m.id, m]))
+  return Object.fromEntries(channels.map((c, i) => [c, ids[i] ? byId[ids[i]] || null : null]))
+}
+
+/** Each channel's chosen icon: { emoji } or { url }. */
+export async function chatIcons() {
+  const all = hashOf(await redis('hgetall', 'chat:icons'))
+  const out = {}
+  for (const [k, v] of Object.entries(all)) { try { out[k] = JSON.parse(v) } catch { /* skip */ } }
+  return out
+}
+
+export async function setChatIcon(channel, icon) {
+  if (!icon) return redis('hdel', 'chat:icons', channel)
+  return redis('hset', 'chat:icons', channel, JSON.stringify(icon))
 }

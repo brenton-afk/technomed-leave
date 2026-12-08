@@ -1,8 +1,9 @@
 import React, { useState } from 'react'
 import { colour, text, space, radius } from '../../design/tokens.js'
-import { columnOf } from '../../projects/model.js'
+import { columnOf, othersOn } from '../../projects/model.js'
 import { STAFF } from '../../staffConfig.js'
 import { PRIORITY_LABELS, formatDate, tintOf } from './shared.js'
+import { useBackLayer } from '../../backButton.js'
 
 // ─── One task, opened ────────────────────────────────────────────────────────
 // Two things live here that the card deliberately does not show.
@@ -42,8 +43,8 @@ const control = {
 }
 
 export default function TaskSheet({
-  task, project, projects, busy, onChange, onComment, onArchive, onDelete, onClose
-}) {
+  task, project, projects, busy, onChange, onComment, onArchive, onDelete, onClose, onOpenMeeting }) {
+  useBackLayer(true, onClose) // the phone's back button closes it (src/backButton.js)
   const [update, setUpdate] = useState('')
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const thread = Array.isArray(task.comments) ? task.comments : []
@@ -109,6 +110,24 @@ export default function TaskSheet({
           </div>
         </div>
 
+        {/* More than one person (Brent, 29 Nov 2026): tap to add or take off. */}
+        <Field label="Also on it">
+          <div data-also-assigned style={{ display: 'flex', flexWrap: 'wrap', gap: space.xs }}>
+            {STAFF.filter(p => p.name !== task.assignee).map(p => {
+              const on = othersOn(task).includes(p.name)
+              return (
+                <button key={p.email} type="button" aria-pressed={on} data-also-person={p.firstName || p.name}
+                  onClick={() => onChange(task, { alsoAssigned: on ? othersOn(task).filter(n => n !== p.name) : [...othersOn(task), p.name] })}
+                  style={{
+                    ...text('caption'), fontWeight: 600, cursor: 'pointer', minHeight: 34, padding: `0 ${space.sm}px`,
+                    borderRadius: radius.pill, border: `1px solid ${on ? colour.accent : colour.line}`,
+                    background: on ? colour.accentSoft : colour.surface, color: on ? colour.accentDeep : colour.inkMuted
+                  }}>{on ? '✓ ' : '+ '}{p.firstName || p.name}</button>
+              )
+            })}
+          </div>
+        </Field>
+
         <div style={{ display: 'flex', gap: space.sm }}>
           <div style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0 }}>
             <Field label="Column">
@@ -143,11 +162,17 @@ export default function TaskSheet({
         {/* Where it came from, if anywhere. Kept because "we agreed this at the
             spine meeting on the 28th" is most of what makes a task credible a
             month later. */}
-        {task.sourceMeetingTitle && (
+        {task.sourceMeetingTitle && (task.sourceMeetingId && onOpenMeeting ? (
+          // Back to the meeting that raised it (Brent, 7 Dec 2026).
+          <button type="button" data-open-meeting={task.sourceMeetingId} onClick={() => onOpenMeeting(task.sourceMeetingId)}
+            style={{ ...text('caption'), fontWeight: 600, color: colour.accentDeep, background: colour.accentSoft, border: 'none', borderRadius: 999, padding: '6px 12px', marginBottom: space.md, cursor: 'pointer' }}>
+            From {task.sourceMeetingTitle} · {formatDate(task.sourceMeetingDate)} ›
+          </button>
+        ) : (
           <div style={{ ...text('caption'), color: colour.inkFainter, marginBottom: space.md }}>
             From {task.sourceMeetingTitle} · {formatDate(task.sourceMeetingDate)}
           </div>
-        )}
+        ))}
 
         {/* ── The thread ── */}
         <div style={{

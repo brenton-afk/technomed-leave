@@ -69,10 +69,24 @@ describe('the week on a desktop', () => {
 
   it('lays the seven days out in columns', async () => {
     const { container } = await toWeek()
-    const grid = [...container.querySelectorAll('div')]
-      .find(el => el.style.gridTemplateColumns === 'repeat(7, minmax(0, 1fr))')
+    const grid = container.querySelector('[data-week-grid]')
     expect(grid).toBeTruthy()
     expect(grid.children.length).toBe(7)
+  })
+
+  it('halves an empty weekend and lines the team strip up with the columns (option B, 29 Nov 2026)', async () => {
+    const { container } = await toWeek()
+    const grid = container.querySelector('[data-week-grid]')
+    const team = container.querySelector('[data-week-team]')
+    expect(team).toBeTruthy()
+    // The strip has the names column first, then the same day columns.
+    expect(team.style.gridTemplateColumns).toBe(`64px ${grid.style.gridTemplateColumns}`)
+    // + Booking sits in the gutter under the names, not on a row of its own.
+    expect(container.querySelector('[data-add-booking-gutter]')).toBeTruthy()
+    expect(grid.style.gridTemplateColumns.split(') ').length).toBe(7)
+    expect(grid.style.gridTemplateColumns.endsWith('minmax(0, 0.5fr)')).toBe(true)
+    // No team pills inside the columns any more.
+    expect(grid.querySelector('[data-team-faces]')).toBeNull()
   })
 
   it('lets a column shrink below its content', async () => {
@@ -125,17 +139,13 @@ describe('the week on a desktop', () => {
     expect(container.querySelectorAll('[data-week-column]').length).toBe(7)
   })
 
-  it('does not pretend the day heading is a button', async () => {
-    // It used to open the day view. A control that goes nowhere is worse
-    // than no control, so it is a label now.
+  it('picks the day from the column\'s own date, now the strip has gone', async () => {
+    // Brent, 4 Nov 2026: the blue strip repeated the seven column dates. The
+    // date at the top of a column is now what chooses the day + Booking adds to.
     const { container } = await toWeek()
     const column = container.querySelector('[data-week-column="2026-09-23"]')
-    // The cases inside it are buttons, and should be — this is about the date
-    // at the top of the column, which used to open a view that is now gone.
-    const heading = [...column.querySelectorAll('span')]
-      .find(el => el.textContent === 'Wednesday')
-    expect(heading).toBeTruthy()
-    expect(heading.closest('button')).toBe(null)
+    fireEvent.click(column.querySelector('button[aria-label="Wednesday 23 September"]'))
+    expect(screen.getByRole('button', { name: 'Add a booking to Wednesday 23 September' })).toBeInTheDocument()
   })
 })
 
@@ -154,9 +164,7 @@ describe('the week on a phone', () => {
 
   it('stays a list, because seven columns on a phone is nothing', async () => {
     const { container } = await toPhoneWeek()
-    const grid = [...container.querySelectorAll('div')]
-      .find(el => el.style.gridTemplateColumns === 'repeat(7, minmax(0, 1fr))')
-    expect(grid).toBeFalsy()
+    expect(container.querySelector('[data-week-grid]')).toBeFalsy()
   })
 })
 
@@ -185,7 +193,7 @@ describe('a week column is readable, not a stretched phone card', () => {
     // reason: the number they moved counted only our cases, so it disagreed
     // with the hospital's list the moment anybody else had one on.
     await toWeek()
-    expect(screen.getAllByText(/List order|Change list order/).length).toBeGreaterThan(0)
+    expect(screen.getAllByLabelText(/is on the list/).length).toBeGreaterThan(0)
     expect(screen.queryByLabelText(/earlier on the list/)).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/later on the list/)).not.toBeInTheDocument()
   })
@@ -222,7 +230,7 @@ describe('the list place, which says what a number could not', () => {
   // wanted, and it was already being recorded.
   it('opens the list place from a column', async () => {
     await toWeek()
-    fireEvent.click(screen.getAllByText(/List order/)[0])
+    fireEvent.click(screen.getAllByLabelText(/is on the list/)[0])
     await waitFor(() =>
       expect(screen.getByRole('dialog', { name: /list/i })).toBeInTheDocument())
   })
@@ -244,8 +252,10 @@ describe('who is on the case', () => {
   // so the one view that shows a whole week at once was the one that could
   // not answer "who has got Thursday".
   it('names the rep on a week card', async () => {
-    await toWeek()
-    expect(screen.getByText('Aimee')).toBeInTheDocument()
+    const { container } = await toWeek()
+    // In the case column, not the team strip above it.
+    const grid = container.querySelector('[data-week-grid]')
+    expect([...grid.querySelectorAll('strong')].some(el => el.textContent === 'Aimee')).toBe(true)
   })
 
   it('labels it, so it is not read straight past', async () => {
@@ -360,8 +370,9 @@ describe('what is going in, on the week', () => {
     // file and the order in a column are not the same thing. The source-level
     // guard lives in src/design/cardParity.test.js.
     await toWeek()
+    // The card itself — the column's who's-where faces also name Aimee.
     const column = document.querySelector('[data-week-column="2026-09-23"]')
-    const text = column.textContent
+    const text = [...column.querySelectorAll('[data-case-id]')].map(n => n.textContent).join(' ')
     const at = what => text.indexOf(what)
 
     // Vellacott, Atallah, Reform, consignment, Aimee — patient, operation,
@@ -375,7 +386,73 @@ describe('what is going in, on the week', () => {
     // question after that.
     await toWeek()
     const wednesday = document.querySelector('[data-week-column="2026-09-23"]')
-    expect(wednesday.textContent.indexOf('Reform'))
-      .toBeLessThan(wednesday.textContent.indexOf('Aimee'))
+    const card = [...wednesday.querySelectorAll('[data-case-id]')].map(n => n.textContent).join(' ')
+    expect(card.indexOf('Reform')).toBeGreaterThan(-1)
+    expect(card.indexOf('Reform')).toBeLessThan(card.indexOf('Aimee'))
+  })
+})
+
+// Brent, 27 Nov 2026: "why hasn't the desktop version been updated with the
+// team location updates?" — the week view (desktop columns and the phone's
+// week list) still drew leave, training and on-call chips. It now shows the
+// same who's-where faces as the day view, opening that day's Team sheet.
+describe("who's where on the week, the same on a desktop and a phone", () => {
+  const allDay = (id, summary, day) => ({
+    id, summary, description: '', location: '',
+    start: { date: `2026-09-${day}` }, end: { date: `2026-09-${String(Number(day) + 1).padStart(2, '0')}` }
+  })
+  const PEOPLE = [
+    allDay('l1', 'Ben - ANNUAL LEAVE', '22'),
+    allDay('o1', 'Ben on Call 5:00pm Fri - 7:30am Mon', '22'),
+    allDay('t1', 'Aimee - Brainlab Training MELB', '22')
+  ]
+  beforeEach(() => {
+    global.fetch = vi.fn(async () => ({
+      ok: true, json: async () => ({ events: [...EVENTS, ...PEOPLE], syncedAt: '2026-09-21T02:00:00.000Z' })
+    }))
+  })
+
+  const check = async () => {
+    await waitFor(() => expect(document.querySelector('[data-team-faces="2026-09-22"]')).not.toBeNull())
+    const faces = document.querySelector('[data-team-faces="2026-09-22"]')
+    expect(faces.querySelector('[data-team-face="Ben"]').dataset.status).toBe('leave')
+    expect(faces.querySelector('[data-team-face="Aimee"]').dataset.status).toBe('training')
+    expect(faces.querySelector('[data-team-faces-notes]').textContent).toMatch(/1 note/)
+    // No old chips anywhere on the week.
+    expect(screen.queryByText('Ben - ANNUAL LEAVE')).toBeNull()
+    expect(screen.queryByText(/Ben on Call/)).toBeNull()
+    fireEvent.click(faces)
+    await waitFor(() => expect(document.querySelector('[data-team-sheet]')).not.toBeNull())
+    expect(document.querySelector('[data-team-notes]').textContent).toMatch(/Ben on Call/)
+  }
+
+  it('on a desktop', async () => {
+    widthOf(1680)
+    show()
+    await screen.findByText('Vellacott')
+    await check()
+  })
+
+  it('every day can be opened to edit, even with nobody on it (Brent, 28 Nov 2026)', async () => {
+    widthOf(1680)
+    show()
+    await screen.findByText('Vellacott')
+    const sunday = await waitFor(() => {
+      const el = document.querySelector('[data-team-faces="2026-09-27"]')
+      expect(el).not.toBeNull()
+      return el
+    })
+    expect(sunday.querySelector('[data-team-faces-edit]').textContent).toBe('+ Team')
+    fireEvent.click(sunday)
+    await waitFor(() => expect(document.querySelector('[data-team-sheet] [data-whos-where]')).not.toBeNull())
+    expect(document.querySelector('[data-team-sheet] [data-plan-days]')).not.toBeNull()
+  })
+
+  it("on a phone's week list", async () => {
+    widthOf(390)
+    show()
+    fireEvent.click(await waitFor(() => screen.getByRole('tab', { name: 'Week' })))
+    await screen.findByText('Vellacott')
+    await check()
   })
 })

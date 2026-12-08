@@ -94,9 +94,18 @@ function walk(part, out) {
 
 /** Message ids in the mailbox matching a Gmail search. */
 export async function searchMailbox(query, { max = 25 } = {}) {
-  const data = await gmail(
-    `/messages?q=${encodeURIComponent(query)}&maxResults=${Math.min(max, 100)}`)
-  return (data.messages || []).map(m => m.id)
+  // Paged: a busy fortnight in bookings@ is more than one page, and a cap that
+  // silently drops the oldest emails is how a booking goes unseen.
+  const ids = []
+  let pageToken = ''
+  do {
+    const data = await gmail(
+      `/messages?q=${encodeURIComponent(query)}&maxResults=${Math.min(max - ids.length, 100)}`
+      + (pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''))
+    ids.push(...(data.messages || []).map(m => m.id))
+    pageToken = data.nextPageToken || ''
+  } while (pageToken && ids.length < max)
+  return ids
 }
 
 /** One message, with its attachments fetched. */
@@ -176,4 +185,122 @@ export async function senderOf(id) {
     `/messages/${encodeURIComponent(id)}?format=metadata&metadataHeaders=From`)
   const header = (message.payload?.headers || []).find(h => /^from$/i.test(h.name))
   return header?.value || ''
+}
+
+/**
+ * Sender, subject and Gmail's snippet, still without downloading the message.
+ * Enough to tell a distributor's calendar echo from a rep asking us to cover
+ * a case (see asksForCover).
+ */
+export async function headersOf(id) {
+  const message = await gmail(
+    `/messages/${encodeURIComponent(id)}?format=metadata&metadataHeaders=From&metadataHeaders=Subject`)
+  const header = name => (message.payload?.headers || []).find(h => h.name.toLowerCase() === name)?.value || ''
+  const received = Number(message.internalDate)
+  return {
+    from: header('from'), subject: header('subject'), snippet: message.snippet || '',
+    receivedAt: Number.isFinite(received) && received > 0 ? new Date(received).toISOString() : ''
+  }
+}
+
+// ─── Reading a loan set's email trail ─────────────────────────────────────────
+// Used by api/_loanTrail.js. Every function names the mailbox it reads: the
+// bookings inbox, or a team member's, under the same domain-wide grant. They
+// are only ever called with a narrow search (a distributor's domain *and* a
+// patient's surname *and* a window around the surgery) — never to browse.
+
+/** Message ids in one mailbox matching a Gmail search. */
+export async function searchMailboxOf(mailbox, query, { max = 15 } = {}) {
+  const data = await gmail(
+    `/messages?q=${encodeURIComponent(query)}&maxResults=${Math.min(max, 50)}`, { impersonate: mailbox })
+  return (data.messages || []).map(m => m.id)
+}
+
+/** One message's headers, text and attachment list — attachments not downloaded. */
+export async function readMessageHeadline(mailbox, id) {
+  const message = await gmail(`/messages/${encodeURIComponent(id)}?format=full`, { impersonate: mailbox })
+  const parts = walk(message.payload, { text: '', html: '', attachments: [] })
+  const sizeOf = att => {
+    const find = p => (p?.body?.attachmentId === att.attachmentId ? p : (p?.parts || []).map(find).find(Boolean))
+    return find(message.payload)?.body?.size || 0
+  }
+  return {
+    id,
+    mailbox,
+    threadId: message.threadId,
+    messageId: header(message.payload, 'Message-ID') || header(message.payload, 'Message-Id'),
+    from: header(message.payload, 'From'),
+    to: header(message.payload, 'To'),
+    cc: header(message.payload, 'Cc'),
+    subject: header(message.payload, 'Subject'),
+    receivedAt: message.internalDate ? new Date(Number(message.internalDate)).toISOString() : null,
+    labelIds: message.labelIds || [],
+    text: parts.text || stripHtml(parts.html),
+    attachments: parts.attachments.map(a => ({ ...a, size: sizeOf(a) }))
+  }
+}
+
+/** A mailbox's own labels (its folders), as { id, name } — read-only. */
+export async function listLabelsOf(mailbox) {
+  const data = await gmail('/labels', { impersonate: mailbox })
+  return (data.labels || []).filter(l => l.type === 'user').map(l => ({ id: l.id, name: l.name }))
+}
+
+/** One attachment's bytes, as standard base64, with its sniffed type. */
+export async function readAttachment(mailbox, messageId, attachmentId) {
+  const body = await gmail(
+    `/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(attachmentId)}`, { impersonate: mailbox })
+  const data = String(body.data || '').replace(/-/g, '+').replace(/_/g, '/')
+  return { data, mediaType: sniffMediaType(data, '') }
+}
+
+/**
+ * An attachment found by its file name — attachment ids are not stable between
+ * reads, so a delivery note names the file instead (Brent, 25 Nov 2026).
+ * Returns its bytes as a Buffer, or null when the message has no such file.
+ */
+export async function attachmentByName(mailbox, messageId, filename) {
+  const message = await gmail(`/messages/${encodeURIComponent(messageId)}?format=full`, { impersonate: mailbox })
+  const found = walk(message.payload, { text: '', html: '', attachments: [] }).attachments
+    .find(a => a.filename === filename)
+  if (!found) return null
+  const { data } = await readAttachment(mailbox, messageId, found.attachmentId)
+  return Buffer.from(data, 'base64')
+}
+
+function stripHtml(html) {
+  return String(html || '')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<br\s*\/?>|<\/p>|<\/div>|<\/tr>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim()
+}
+
+// ─── Threads, for the Decisions review (Brent, 7 Nov 2026) ───────────────────
+// Read-only like everything here. Headers and Gmail's snippet only; the body of
+// the last message is fetched separately, and only for a thread that is waiting
+// on us.
+
+/** Thread ids in one mailbox matching a Gmail search. */
+export async function listThreadsOf(mailbox, query, { max = 40 } = {}) {
+  const data = await gmail(
+    `/threads?q=${encodeURIComponent(query)}&maxResults=${Math.min(max, 100)}`, { impersonate: mailbox })
+  return (data.threads || []).map(t => t.id)
+}
+
+/** One thread's messages as { id, from, to, subject, at, labelIds, snippet }, oldest first. */
+export async function threadMetaOf(mailbox, threadId) {
+  const data = await gmail(
+    `/threads/${encodeURIComponent(threadId)}?format=metadata`
+    + '&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Subject', { impersonate: mailbox })
+  return (data.messages || []).map(m => ({
+    id: m.id,
+    from: header(m.payload, 'From'),
+    to: header(m.payload, 'To'),
+    subject: header(m.payload, 'Subject'),
+    at: m.internalDate ? new Date(Number(m.internalDate)).toISOString() : null,
+    labelIds: m.labelIds || [],
+    snippet: m.snippet || ''
+  }))
 }

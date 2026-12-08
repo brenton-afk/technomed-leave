@@ -1,13 +1,20 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react'
+import OutriggerOptOut from './OutriggerOptOut.jsx'
+import { notesWithOutriggerOptOut } from '../../clinicalPlan/outrigger.js'
+import { isRhh } from '../../clinicalPlan/etbs.js'
+import { assumedKit } from '../../clinicalPlan/deduceKit.js'
+import { suggestSystems, SYSTEM_GROUPS } from '../../clinicalPlan/systemSuggestions.js'
 import { Overlay } from '../../design/Shell.jsx'
 import { offerNotices } from '../../notices.js'
 import DictateBooking from './DictateBooking.jsx'
+import PasteMessage from './PasteMessage.jsx'
 import { colour, text, space, radius } from '../../design/tokens.js'
 import { SURGEON_SERVICES, GOOGLE_COLOR_HEX, guideColorIdFor } from '../../clinicalPlan/colours.js'
 import { INVENTORY, loanNeed, kitArrivalBy, dayShortfall, SYSTEM_BUTTONS } from '../../clinicalPlan/inventory.js'
 import { drawsOnLocalStock, SUPPLY_OPTIONS } from '../../clinicalPlan/kitSupply.js'
 import { systemsInKit } from '../../clinicalPlan/systems.js'
 import { todayStr, parseDateStr, toDateStr, addCivilDays, civilWeekday, weekdayName } from '../../clinicalPlan/week.js'
+import { useBackLayer } from '../../backButton.js'
 
 // ─── Adding a booking ─────────────────────────────────────────────────────────
 // Meant to beat typing it into Google, which is the thing it replaces.
@@ -37,13 +44,23 @@ const SUPPLY = SUPPLY_OPTIONS
 
 // ─── Brainlab ───────────────────────────────────────────────────────────────
 // "Adding a non-face-to-face Brainlab booking from an email was difficult."
-// Which platform, then whether anybody from here is wanted in the room — a
-// required answer, because the second decides whether a rep goes and whether
-// the case is invoiced as clinical support.
-// AIRO always comes with the Curve cart; the Curve can be used on its own.
-const BRAINLAB = ['AIRO + Curve', 'Curve only', 'Other']
-const BRAINLAB_KIT = { 'AIRO + Curve': 'BRAINLAB AIRO & CURVE', 'Curve only': 'BRAINLAB CURVE', Other: 'BRAINLAB' }
-const ATTENDANCE = ['Attendance required', 'No F2F']
+// Whether anybody from here is wanted in the room decides whether a rep goes
+// and whether the case is invoiced as clinical support, so it stays (No F2F).
+/** What still stops Add to calendar, in words a person can act on. */
+//
+// Brent, 20 Nov 2026: "I think the AIRO buttons are a waste of space … AIRO
+// [should] be labelled on all cases involving screws … It shouldn't be
+// included as a system." The platform is no longer chosen here: it is a label
+// worked out from the booking (findNavigation in systems.js), shown inside the
+// booking. What stays is the one answer only a person can give — whether
+// anybody from TechnoMed is needed in the room (No F2F).
+export function missingForBooking({ patient, surgeon, date }) {
+  return [
+    !date && 'the date',
+    !surgeon && 'the surgeon',
+    !String(patient || '').trim() && 'the patient surname'
+  ].filter(Boolean)
+}
 
 /** The next weekday, since a booking is far more often ahead than today. */
 function defaultDate() {
@@ -84,6 +101,14 @@ const inputStyle = {
   // iOS zoom the whole app on focus.
   ...text('field'), color: colour.ink, background: colour.surface, outline: 'none'
 }
+
+/** A suggested system: big enough to hit in a corridor, ticked when on. */
+const suggestButton = on => ({
+  minHeight: 44, cursor: 'pointer', borderRadius: radius.control,
+  border: `${on ? 2 : 1}px solid ${on ? colour.accent : colour.line}`,
+  background: on ? colour.accentSoft : colour.surface,
+  ...text('bodyStrong'), fontWeight: on ? 700 : 600, color: on ? colour.accentDeep : colour.ink
+})
 
 /** A row of choices. Cheaper than a dropdown when there are only a few. */
 function Choice({ options, value, onChange, idOf = o => o, labelOf = o => o }) {
@@ -126,6 +151,7 @@ function LoanVerdict({ system, hospital, date }) {
   const tone = {
     order: { bg: colour.dangerSoft, line: colour.dangerLine, ink: colour.danger },
     move: { bg: colour.warningSoft, line: colour.warningLine, ink: colour.warning },
+    ask: { bg: colour.warningSoft, line: colour.warningLine, ink: colour.warning },
     unknown: { bg: colour.warningSoft, line: colour.warningLine, ink: colour.warning },
     none: { bg: colour.accentSoft, line: 'rgba(24,154,133,0.28)', ink: colour.accentDeep }
   }[verdict.need]
@@ -144,6 +170,7 @@ function LoanVerdict({ system, hospital, date }) {
         {system}{' — '}
         {verdict.need === 'order' ? 'a loan set has to be requested'
           : verdict.need === 'move' ? 'check where the kit is'
+            : verdict.need === 'ask' ? 'borrow the tray, or order a loan?'
             : verdict.need === 'unknown' ? 'not sure, check this one'
               : 'nothing to order'}
       </strong>
@@ -168,7 +195,8 @@ function siteOf(text) {
   return null
 }
 
-export default function NewBooking({ user, date: openOn, alreadyBooked = [], spoken, onClose, onCreated }) {
+export default function NewBooking({ user, date: openOn, alreadyBooked = [], spoken, start = 'type', onClose, onCreated }) {
+  useBackLayer(true, onClose) // the phone's back button closes it (src/backButton.js)
   // Opens on the day being looked at, which is the booking most likely being
   // made. Falls back to the next weekday when opened from nowhere in particular.
   const [date, setDate] = useState(() => openOn || defaultDate())
@@ -182,11 +210,15 @@ export default function NewBooking({ user, date: openOn, alreadyBooked = [], spo
   const [patient, setPatient] = useState('')
   const [procedure, setProcedure] = useState('')
   const [notes, setNotes] = useState('')
-  const [brainlab, setBrainlab] = useState('')
-  const [attendance, setAttendance] = useState('')
+  const [noF2FOn, setNoF2F] = useState(false)
+  const [etbs, setEtbs] = useState(false)
   const [status, setStatus] = useState('ready')
   const [error, setError] = useState('')
-  const [dictating, setDictating] = useState(false)
+  // Opened from + Booking → Say it, the recorder is already up (Brent, 25 Nov 2026).
+  const [dictating, setDictating] = useState(start === 'speak' && !spoken)
+  // A registrar's WhatsApp, read and booked straight in (Brent, 16 Nov 2026).
+  const [pasting, setPasting] = useState(false)
+  const pasteDone = useRef(false)
 
   // A booking spoken at the mic from anywhere in the app arrives already read,
   // so the form opens filled in rather than making somebody say it twice. The
@@ -271,6 +303,43 @@ export default function NewBooking({ user, date: openOn, alreadyBooked = [], spo
     return need === 'none' ? 'Consignment' : need === 'order' ? 'Distributor Loan' : ''
   }
 
+  // JPW + ACDF is Lonestar: where a surgeon's kit for the operation has been
+  // dictated, it is put in as soon as surgeon and operation are both known —
+  // once per combination, so taking it off again is respected.
+  // What the operation and surgeon point to: the few systems that fit, the
+  // add-ons that go with them, and the ones to tick. Everything else stays in
+  // the "All systems" list — this narrows, it never forbids.
+  const suggestion = useMemo(
+    () => suggestSystems({ operation: procedure, surgeon, hospital: siteOf(hospital) }),
+    [procedure, surgeon, hospital])
+  const assumedFor = useRef('')
+  const [assumedWhy, setAssumedWhy] = useState('')
+  useEffect(() => {
+    const key = `${surgeon}|${procedure}|${hospital}`
+    if (systems.length || assumedFor.current === key) return
+    const guess = assumedKit({ surgeon, procedure, hospital, kit: '', fromRules: false }) // its own picks below say it better
+    if (guess) {
+      assumedFor.current = key
+      setSystems([{ name: guess.system, supply: guess.supply || supplyFor(guess.system) }])
+      setAssumedWhy(guess.why)
+      return
+    }
+    // Brent's rules (systemSuggestions.js): the surgeon's usual systems for
+    // this operation, ticked for them — "for manually entered bookings the
+    // preferred systems as per the guideline should be chosen."
+    const { picks, groups } = suggestion
+    if (!picks.length) return
+    assumedFor.current = key
+    setSystems(picks.map(name => ({ name, supply: supplyFor(name) })))
+    const what = groups.map(g => SYSTEM_GROUPS[g].label).join(' and ')
+    setAssumedWhy(`${picks.join(' + ')} — ${surgeon ? `${surgeon}'s usual for` : 'the system for'} ${what}.`)
+  }, [surgeon, procedure, hospital]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  function toggleSystem(name) {
+    if (systems.some(s => s.name === name)) setSystems(list => list.filter(s => s.name !== name))
+    else addSystem(name)
+  }
+
   function addSystem(name) {
     if (!name || systems.some(s => s.name === name)) return
     setSystems(list => [...list, { name, supply: supplyFor(name) }])
@@ -296,9 +365,13 @@ export default function NewBooking({ user, date: openOn, alreadyBooked = [], spo
     }).filter(Boolean)
   }, [systems, hospital, alreadyBooked])
 
+
   const colourId = guideColorIdFor(surgeon)
-  // A Brainlab case has to say whether we are wanted in the room.
-  const ready = patient.trim() && surgeon && date && (!brainlab || attendance)
+  const ready = patient.trim() && surgeon && date
+  // Say what is still needed rather than leave a grey button to puzzle over
+  // (Brent, 8 Nov 2026: details all in, Add to calendar stayed grey — the
+  // Brainlab case had no answer to "is anyone needed in the room?").
+  const missing = missingForBooking({ patient, surgeon, date })
 
   /**
    * @param {object} [over] values to send instead of what is on screen.
@@ -311,14 +384,13 @@ export default function NewBooking({ user, date: openOn, alreadyBooked = [], spo
     setStatus('saving'); setError('')
     try {
       const use = {
-        date, notes, patient, surgeon, procedure, hospital, systems, brainlab, attendance, ...over
+        date, notes, patient, surgeon, procedure, hospital, systems, noF2F: noF2FOn, ...over
       }
       // "Diplomat (Consignment) + Global BMD PLIF (Loan)" — each system with the
       // supply that actually applies to it, and Brainlab last.
-      const noF2F = use.brainlab && use.attendance === 'No F2F'
+      const noF2F = Boolean(use.noF2F)
       const kit = [
         ...use.systems.map(s => [s.name, s.supply ? `(${s.supply})` : ''].filter(Boolean).join(' ')),
-        use.brainlab ? BRAINLAB_KIT[use.brainlab] : ''
       ].filter(Boolean).join(' + ')
       const res = await fetch('/api/calendar/today?action=create', {
         method: 'POST',
@@ -337,7 +409,8 @@ export default function NewBooking({ user, date: openOn, alreadyBooked = [], spo
             surgeon: use.surgeon,
             procedure: String(use.procedure || '').trim(),
             kit,
-            hospital: use.hospital
+            hospital: use.hospital,
+            ...(etbs && isRhh(use.hospital) ? { etbs: true } : {})
           }
         })
       })
@@ -372,6 +445,16 @@ export default function NewBooking({ user, date: openOn, alreadyBooked = [], spo
             display: 'flex', alignItems: 'center', gap: space.sm
           }}>
             <span style={{ ...text('heading'), color: colour.ink, flex: 1 }}>New booking</span>
+            {!dictating && !pasting && (
+              <button onClick={() => setPasting(true)} aria-label="Paste a message"
+                style={{
+                  background: 'none', border: `1px solid ${colour.line}`,
+                  borderRadius: radius.pill, padding: `4px ${space.sm}px`,
+                  cursor: 'pointer', ...text('caption'), color: colour.inkMuted
+                }}>
+                💬 Paste
+              </button>
+            )}
             {!dictating && (
               <button onClick={() => setDictating(true)} aria-label="Speak the booking"
                 style={{
@@ -395,6 +478,12 @@ export default function NewBooking({ user, date: openOn, alreadyBooked = [], spo
           </div>
 
           <div style={{ padding: space.md, overflowY: 'auto', overflowX: 'hidden', flex: 1 }}>
+            {pasting && (
+              <PasteMessage user={user}
+                onBooked={() => { pasteDone.current = true; onCreated?.() }}
+                onUseForm={f => { setPasting(false); applyDictation(f) }}
+                onClose={() => { setPasting(false); if (!pasteDone.current) return; onClose?.() }} />
+            )}
             {dictating && (
               <DictateBooking
                 user={user}
@@ -431,6 +520,11 @@ export default function NewBooking({ user, date: openOn, alreadyBooked = [], spo
               </select>
             </Row>
 
+            <Row label="Procedure">
+              <input value={procedure} onChange={e => setProcedure(e.target.value)}
+                placeholder="L5/S1 PLIF" style={inputStyle} />
+            </Row>
+
             <div style={{ marginBottom: space.md }}>
               <Label>Systems</Label>
 
@@ -464,27 +558,76 @@ export default function NewBooking({ user, date: openOn, alreadyBooked = [], spo
                 </div>
               )}
 
+              {assumedWhy && systems.length > 0 && assumedWhy.startsWith(systems.map(s => s.name).join(' + ')) && (
+                <div style={{ ...text('caption'), color: colour.inkMuted, marginBottom: space.xs }}>
+                  Assumed: {assumedWhy}
+                </div>
+              )}
+
+              {suggestion.systems.length > 0 && (
+                <div style={{ marginBottom: space.sm }} data-suggested-systems>
+                  <div style={{ ...text('caption'), color: colour.inkMuted, marginBottom: 6 }}>
+                    Suggested for {suggestion.groups.map(g => SYSTEM_GROUPS[g].label).join(' and ')} — tap to add or take off
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 6 }}>
+                    {suggestion.systems.map(name => {
+                      const on = systems.some(s => s.name === name)
+                      return (
+                        <button key={name} type="button" aria-pressed={on} onClick={() => toggleSystem(name)}
+                          style={suggestButton(on)}>
+                          {name}{on ? ' ✓' : ''}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  {suggestion.extras.length > 0 && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+                      {suggestion.extras.map(name => {
+                        const on = systems.some(s => s.name === name)
+                        return (
+                          <button key={name} type="button" aria-pressed={on} onClick={() => toggleSystem(name)}
+                            style={{ ...suggestButton(on), borderRadius: radius.pill, padding: '0 12px',
+                              borderStyle: on ? 'solid' : 'dashed' }}>
+                            {on ? '✓' : '+'} {name}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
               <select value="" onChange={e => addSystem(e.target.value)} style={inputStyle}
                 aria-label="Add a system">
-                <option value="">{systems.length ? 'Add another system…' : 'Choose a system…'}</option>
+                <option value="">{suggestion.systems.length ? 'All systems…' : systems.length ? 'Add another system…' : 'Choose a system…'}</option>
                 {SYSTEMS.filter(s => !systems.some(c => c.name === s))
                   .map(s => <option key={s} value={s}>{s}</option>)}
               </select>
             </div>
 
+            {/* The automatic Outrigger can be turned down for one case
+                (Brent, 30 Nov 2026). */}
+            <OutriggerOptOut procedure={procedure} notes={notes}
+              onChange={on => {
+                setNotes(n => notesWithOutriggerOptOut(n, on))
+                if (on) setSystems(list => list.filter(x => !/outrigger/i.test(x.name)))
+              }} />
+
             <div style={{ marginBottom: space.md }}>
-              <Label>Brainlab navigation</Label>
-              <Choice options={BRAINLAB} value={brainlab}
-                onChange={v => { setBrainlab(v); if (!v) setAttendance('') }} />
-              {brainlab && (
-                <div style={{ marginTop: space.sm }}>
-                  <div style={{ ...text('caption'), color: colour.inkMuted, marginBottom: 4 }}>
-                    Is anyone from TechnoMed needed in the room?
-                  </div>
-                  <Choice options={ATTENDANCE} value={attendance} onChange={setAttendance} />
-                </div>
-              )}
+              <Label>Is anyone from TechnoMed needed in the room?</Label>
+              <Choice options={['No F2F']} value={noF2FOn ? 'No F2F' : ''} onChange={v => setNoF2F(Boolean(v))} />
+              <div style={{ ...text('caption'), color: colour.inkFaint, marginTop: 4 }}>
+                AIRO is labelled on the booking by itself — screw cases, SIJ, max fax post-op spins, or where it is written.
+              </div>
             </div>
+
+            {/* ETBS, RHH only (Brent, 8 Nov 2026): shown on the case card. */}
+            {isRhh(hospital) && (
+              <div style={{ marginBottom: space.md }}>
+                <Label>At RHH</Label>
+                <Choice options={['ETBS']} value={etbs ? 'ETBS' : ''} onChange={v => setEtbs(Boolean(v))} />
+              </div>
+            )}
 
             {/* One verdict per system, because they can differ: Diplomat may be
                 consigned at Calvary while the E4 cages have to come from a loan
@@ -515,20 +658,20 @@ export default function NewBooking({ user, date: openOn, alreadyBooked = [], spo
               <input value={patient} onChange={e => setPatient(e.target.value)} style={inputStyle} />
             </Row>
 
-            <Row label="Procedure">
-              <input value={procedure} onChange={e => setProcedure(e.target.value)}
-                placeholder="L5/S1 PLIF" style={inputStyle} />
-            </Row>
-
             <Row label="Notes">
               <textarea value={notes} rows={2} onChange={e => setNotes(e.target.value)}
                 style={{ fontSize: 16, ...inputStyle, resize: 'vertical', fontFamily: 'inherit' }} />
             </Row>
           </div>
 
+          {missing.length > 0 && (
+            <div data-missing style={{ ...text('caption'), color: colour.warning, fontWeight: 700, padding: `${space.xs}px ${space.md}px 0`, borderTop: `1px solid ${colour.line}` }}>
+              Still needed: {missing.join(' · ')}
+            </div>
+          )}
           <div style={{
             padding: `${space.sm}px ${space.md}px calc(${space.md}px + env(safe-area-inset-bottom, 0px))`,
-            borderTop: `1px solid ${colour.line}`, display: 'flex', gap: space.sm, flexShrink: 0
+            borderTop: missing.length ? 'none' : `1px solid ${colour.line}`, display: 'flex', gap: space.sm, flexShrink: 0
           }}>
             <button onClick={onClose} style={{
               flex: 1, padding: space.sm, cursor: 'pointer', ...text('bodyStrong'),

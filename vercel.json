@@ -1,4 +1,7 @@
 {
+  "regions": [
+    "syd1"
+  ],
   "rewrites": [
     {
       "source": "/api/dropbox/:action",
@@ -23,14 +26,15 @@
       "maxDuration": 120
     },
     "api/chat.js": {
-      "includeFiles": "node_modules/@vercel/blob/**"
+      "includeFiles": "node_modules/@vercel/blob/**",
+      "maxDuration": 60
     },
     "api/calendar/today.js": {
       "maxDuration": 120,
       "memory": 1024
     },
     "api/usage/agent.js": {
-      "maxDuration": 60,
+      "maxDuration": 120,
       "memory": 1024
     },
     "api/timesheet/agent.js": {
@@ -40,12 +44,22 @@
       "maxDuration": 60
     },
     "api/guides.js": {
-      "includeFiles": "theatre-guides/**",
-      "maxDuration": 30,
+      "includeFiles": "{theatre-guides/**,node_modules/@vercel/blob/**}",
+      "maxDuration": 60,
       "memory": 1024
     },
     "api/treasury.js": {
       "maxDuration": 60
+    },
+    "api/xero/info.js": {
+      "maxDuration": 120
+    },
+    "api/decisions.js": {
+      "maxDuration": 150
+    },
+    "api/agent.js": {
+      "maxDuration": 60,
+      "memory": 1024
     }
   },
   "crons": [
@@ -58,12 +72,20 @@
       "schedule": "0 22 * * *"
     },
     {
+      "path": "/api/cron/timesheet-reminder?job=nightly",
+      "schedule": "27 15 * * *"
+    },
+    {
       "path": "/api/treasury?action=cron",
       "schedule": "40 19 * * *"
     },
     {
       "path": "/api/treasury?action=cron",
       "schedule": "40 7 * * *"
+    },
+    {
+      "path": "/api/cron/timesheet-reminder?job=payrun",
+      "schedule": "12 * * * *"
     }
   ],
   "headers": [

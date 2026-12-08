@@ -24,10 +24,15 @@ const RATES = [
 const keys = cats => cats.map(c => c.key).sort()
 
 describe('when Xero says what somebody is assigned', () => {
-  it('offers exactly those and nothing else', () => {
-    const cats = categoriesForStaff(RATES, 'ben@technomed.com.au',
-      { assignedRateIds: ['r-ord', 'r-oncall'] })
-    expect(keys(cats)).toEqual(['on_call', 'ordinary'])
+  it('offers exactly those and nothing else, for someone with no confirmed contract', () => {
+    const cats = categoriesForStaff(RATES, 'newstarter@technomed.com.au',
+      { assignedRateIds: ['r-ord', 'r-dbl'] })
+    expect(keys(cats)).toEqual(['ordinary', 'overtime_double'])
+  })
+
+  it('for a confirmed contract, the contract decides — on-call need not be on the template (15 Nov 2026)', () => {
+    const cats = categoriesForStaff(RATES, 'ben@technomed.com.au', { assignedRateIds: ['r-ord'] })
+    expect(keys(cats)).toEqual(['call_in', 'on_call', 'ordinary', 'overtime_double', 'toil_accrued'])
   })
 
   it('does not offer overtime to somebody whose template has none', () => {
@@ -39,15 +44,11 @@ describe('when Xero says what somebody is assigned', () => {
     expect(keys(cats)).not.toContain('overtime_1_5')
   })
 
-  it('overrides the table rather than being merged with it', () => {
-    // Toni's row in payOptions.js gives her the split ordinary rates. If Xero
-    // says she is on the plain one, Xero wins — the table is a fallback, not a
-    // second opinion.
-    const cats = categoriesForStaff(RATES, 'toni@technomed.com.au',
-      { assignedRateIds: ['r-ord'] })
-    expect(keys(cats)).toEqual(['ordinary'])
+  it('Toni gets her split rates from her contract whatever the template says', () => {
+    const cats = categoriesForStaff(RATES, 'toni@technomed.com.au', { assignedRateIds: ['r-ord'] })
+    expect(keys(cats)).toEqual(expect.arrayContaining(['ordinary_toni_admin', 'ordinary_toni_scientific']))
+    expect(keys(cats)).not.toContain('ordinary')
   })
-
   it('still shows a rate no rule recognises, to the people who have it', () => {
     // A new earnings rate should be visible rather than silently missing.
     const cats = categoriesForStaff([...RATES, rate('r-new', 'Higher Duties')],
@@ -69,7 +70,7 @@ describe('when Xero cannot be asked', () => {
   it('falls back to the table', () => {
     const cats = categoriesForStaff(RATES, 'ben@technomed.com.au', { assignedRateIds: null })
     expect(keys(cats)).toEqual(
-      ['call_in', 'on_call', 'ordinary', 'overtime_1_5', 'overtime_double', 'toil_accrued'])
+      ['call_in', 'on_call', 'ordinary', 'overtime_double', 'toil_accrued'])
   })
 
   it('falls back when the template came back empty', () => {
@@ -110,5 +111,29 @@ describe('TOIL for each of Toni\'s roles', () => {
     const cats = categoriesForStaff(WITH_ROLE_TOIL, 'ben@technomed.com.au')
     expect(keys(cats)).not.toContain('toil_toni_admin')
     expect(cats.map(c => c.earningsRateID)).not.toContain('r-toil-sci')
+  })
+})
+
+describe('display order (Brent, 15 Nov 2026)', () => {
+  it('puts ordinary hours first, then overtime, TOIL, call-ins and on-call', () => {
+    const rates = ['Call In Allowance', 'TOIL Accrued', 'On Call Allowance', 'Ordinary Hours', 'Overtime Double Time']
+      .map((n, i) => ({ EarningsRateID: `r${i}`, Name: n, RateType: 'RATEPERUNIT', TypeOfUnits: 'Hours' }))
+    const keys = categoriesForStaff(rates, 'ben@technomed.com.au', { assignedRateIds: rates.map(r => r.EarningsRateID) }).map(c => c.key)
+    expect(keys).toEqual(['ordinary', 'overtime_double', 'toil_accrued', 'call_in', 'on_call'])
+  })
+})
+
+describe('Xero exact names, archived never (Claude in Chrome audit, 15 Nov 2026)', () => {
+  const r = (id, Name, extra = {}) => ({ EarningsRateID: id, Name, RateType: 'RATEPERUNIT', TypeOfUnits: 'Hours', ...extra })
+  const rates = [
+    r('old-dbl', 'Double time', { CurrentRecord: false }),
+    r('old-cranial', 'Call in Cranial', { CurrentRecord: false }),
+    r('old-toil', 'Time off in Lieu (TOIL)', { CurrentRecord: false }),
+    r('ord', 'Ordinary Hours'), r('dbl', 'Overtime Double Time'), r('toil', 'TOIL Accrued'),
+    r('call', 'Call in', { TypeOfUnits: 'Call ins' }), r('oc', 'On Call Hourly Rate')
+  ]
+  it('picks the current, exactly named rate for every item', () => {
+    const ids = Object.fromEntries(categoriesForStaff(rates, 'ben@technomed.com.au', {}).map(c => [c.key, c.earningsRateID]))
+    expect(ids).toEqual({ ordinary: 'ord', overtime_double: 'dbl', toil_accrued: 'toil', call_in: 'call', on_call: 'oc' })
   })
 })

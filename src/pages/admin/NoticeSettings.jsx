@@ -62,6 +62,12 @@ function AddressList({ label, addresses, onChange, who }) {
   )
 }
 
+// The usage email's greeting per distributor (Brent, 17 Nov 2026).
+const USAGE_GREETING_LABELS = {
+  signus: 'Signus', e4: 'E4 Surgical', device: 'Device Technologies', device_boost: 'Device — Boost resupply',
+  kt: 'KT Medical', globus: 'Nuvasive / Globus', dtbv: 'Donor Tissue Bank of Victoria'
+}
+
 export default function NoticeSettings({ user }) {
   const [settings, setSettings] = useState(null)
   const [error, setError] = useState('')
@@ -109,11 +115,14 @@ export default function NoticeSettings({ user }) {
         return (
           <div key={r.id} style={card}>
             <strong style={{ color: '#042746' }}>{contact?.name || r.contactId}</strong>
-            <label style={label}>When a booking has
-              <select value={r.distributor} onChange={e => setRule(i, { distributor: e.target.value })} style={input}>
-                {DISTRIBUTORS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-              </select>
-            </label>
+            {r.surgeon
+              ? <div style={label}>When the surgeon is <strong style={{ color: '#042746' }}>{r.surgeon}</strong>
+                  {r.posterior ? ' and the operation is posterior spine' : ''}</div>
+              : <label style={label}>When a booking has
+                  <select value={r.distributor} onChange={e => setRule(i, { distributor: e.target.value })} style={input}>
+                    {DISTRIBUTORS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+                  </select>
+                </label>}
             <label style={label}>At
               <select value={r.hospital} onChange={e => setRule(i, { hospital: e.target.value })} style={input}>
                 <option value="">Any hospital</option><option value="RHH">RHH only</option><option value="CLV">Calvary only</option>
@@ -152,6 +161,23 @@ export default function NoticeSettings({ user }) {
             </label>
           )
         })}
+      </div>
+
+      <div style={{ fontSize: 15, fontWeight: 700, color: '#042746', margin: '12px 0 8px' }}>Usage email greetings</div>
+      <div data-usage-greetings style={card}>
+        <div style={{ fontSize: 12.5, color: '#6b7a8d', marginBottom: 6 }}>
+          How each distributor's usage email opens: "Hi …,". Their names, or "… team".
+        </div>
+        {Object.entries(USAGE_GREETING_LABELS).map(([key, name]) => (
+          <label key={key} style={label}>{name}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ fontSize: 14, color: '#042746' }}>Hi</span>
+              <input value={settings.usageGreetings?.[key] ?? ''} aria-label={`Greeting for ${name}`}
+                onChange={e => setSettings(st => ({ ...st, usageGreetings: { ...(st.usageGreetings || {}), [key]: e.target.value } }))}
+                style={input} />
+            </div>
+          </label>
+        ))}
       </div>
 
       <div style={{ fontSize: 15, fontWeight: 700, color: '#042746', margin: '12px 0 8px' }}>Contacts</div>

@@ -1,7 +1,7 @@
 import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react'
-import { Page, Header, Banner } from '../design/Shell.jsx'
+import { Page, Header, Banner, BandLogo, BandMark } from '../design/Shell.jsx'
 import { colour, text, space, radius } from '../design/tokens.js'
-import { useLiveRefresh, useToday, useReturn } from '../liveRefresh.js'
+import { useLiveRefresh, useToday, useReturn, WEEK_POLL_MS } from '../liveRefresh.js'
 import { dueOnDay } from '../projects/model.js'
 import { matchCase } from '../voice/command.js'
 import {
@@ -16,25 +16,35 @@ import {
 import {
   accentForCase, accentTextForCase, washFor, withAlpha, inkOn
 } from '../clinicalPlan/theme.js'
-import { isNavigationOnly } from '../clinicalPlan/systems.js'
+import { isNotAKit } from '../clinicalPlan/systems.js'
+import { varioguideFor } from '../clinicalPlan/brainlabBilling.js'
 import { implantQuestion } from '../clinicalPlan/deduceKit.js'
 import { useIsDesktop } from '../design/viewport.js'
-import EditBooking from './cases/EditBooking.jsx'
+import { IconCopy } from '../design/icons.jsx'
+import { caseSummaryText, copyText } from '../clinicalPlan/caseSummary.js'
+import EditBooking, { prefetchBooking } from './cases/EditBooking.jsx'
 import NewBooking from './cases/NewBooking.jsx'
 import NewTask from './cases/NewTask.jsx'
+import TeamSheet, { TeamButton, TeamFaces, WeekTeam, TEAM_LABEL_WIDTH } from './cases/TeamSheet.jsx'
+import BookingChooser from './cases/BookingChooser.jsx'
+import { otherItemsWorthListing } from '../clinicalPlan/whosWhere.js'
 import ListOrder from './cases/ListOrder.jsx'
 import BookingQueue from './cases/BookingQueue.jsx'
 import CaseSearch, { SearchButton } from './cases/CaseSearch.jsx'
+import { saveScanKind } from './scan/ScanKind.jsx'
 import ListPlace from './cases/ListPlace.jsx'
 import TeamLeaderStrip from './cases/TeamLeaderStrip.jsx'
 import { weekOf, withinWeek } from '../clinicalPlan/teamLeader.js'
 import { describeListPlace } from '../clinicalPlan/listPlace.js'
 import { isOrthopaedic } from '../clinicalPlan/colours.js'
 import { suggestSupply } from '../clinicalPlan/inventory.js'
+import { stagesOf } from '../clinicalPlan/stages.js'
 import { preferencesFor } from '../clinicalPlan/preferences.js'
 import { GuideView } from './TheatreGuides.jsx'
 import { NOT_REQUIRED_LABEL } from '../clinicalPlan/attendance.js'
 import TaskSheet from './cases/TaskSheet.jsx'
+import { InSituProvider, InSituFlag, useInSitu, inSituTag } from './cases/InSitu.jsx'
+import { withCarried } from '../clinicalPlan/tasks.js'
 
 // ─── The week ─────────────────────────────────────────────────────────────────
 // One view of the bookings calendar, replacing the two that overlapped.
@@ -56,6 +66,29 @@ const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday',
   'Saturday', 'Sunday']
 
 /** 5 → 5th, 22 → 22nd. The way the date is said out loud. */
+
+// The In situ? chip carries its own white ground, so its red reads on any
+// surgeon's colour (Brent, 9 Nov 2026).
+const IN_SITU_CHIP = { color: colour.danger, background: colour.surface }
+
+// What is in situ stays on the booking's tag, not as a box at the top of the
+// day (Brent, 17 Nov 2026: "too much going on at the top … leave it in the
+// booking until we can set up the Dropbox search"). The flag still travels in
+// the plan, so the tag can be looked up.
+const shownFlags = flags => (flags || []).filter(f => f.kind !== 'inSitu')
+// Brent, 27 Nov 2026: "Put the Ben late start and Ben on call into the teams
+// page somewhere easily accessible" — notes about people's hours and on-call
+// sit in the Team sheet, not above the day's cases.
+const TEAM_NOTE_KINDS = new Set(['recurringStaffing', 'onCall'])
+export const teamNotes = flags => shownFlags(flags).filter(f => TEAM_NOTE_KINDS.has(f.kind))
+const caseFlags = (flags, hideTeamNotes) => shownFlags(flags).filter(f => !hideTeamNotes || !TEAM_NOTE_KINDS.has(f.kind))
+
+/** The case card's in-situ tag, from the looked-up answer (cases/InSitu.jsx). */
+function InSituTagText({ id }) {
+  const { answers } = useInSitu()
+  return <span data-in-situ-tag>{inSituTag(answers[id])}</span>
+}
+
 function ordinal(n) {
   const teen = n % 100
   if (teen >= 11 && teen <= 13) return `${n}th`
@@ -76,6 +109,11 @@ const shiftDay = (day, by) => toDateStr(addCivilDays(parseDateStr(day), by))
 // also the most-used control on the screen.
 const TAP = 44
 
+// The band's controls, raised a hair off the navy: a hairline of light on the
+// top edge and a soft shadow under — solid, never see-through (Brent, 6 Nov
+// 2026: "overhaul it to make it look slick").
+const RAISED = 'inset 0 1px 0 rgba(255,255,255,0.10), 0 2px 6px rgba(0,0,0,0.28)'
+
 const arrowStyle = {
   width: TAP,
   height: TAP,
@@ -84,8 +122,9 @@ const arrowStyle = {
   alignItems: 'center',
   justifyContent: 'center',
   borderRadius: radius.pill,
-  border: '1px solid rgba(255,255,255,0.18)',
-  background: 'rgba(255,255,255,0.10)',
+  border: 'none',
+  background: colour.navySoft,
+  boxShadow: RAISED,
   color: 'white',
   // Glyphs, but the type scale is closed and a closed scale with exceptions in
   // it is not closed.
@@ -112,7 +151,7 @@ function SpanToggle({ span, onChange, options = ['day', 'week', 'lists'] }) {
     <div role="tablist" aria-label="How much of the week to show"
       style={{
         display: 'flex', flexShrink: 0, padding: 3, gap: 2,
-        background: 'rgba(0,0,0,0.22)', borderRadius: radius.pill
+        background: colour.navyDeep, borderRadius: radius.pill
       }}>
       {options.map(id => {
         const on = span === id
@@ -125,7 +164,7 @@ function SpanToggle({ span, onChange, options = ['day', 'week', 'lists'] }) {
               // itself further down the screen than the toggle is worth.
               minWidth: 46, height: 34, border: 'none', borderRadius: radius.pill,
               background: on ? 'white' : 'transparent',
-              color: on ? colour.navy : 'rgba(255,255,255,0.7)',
+              color: on ? colour.navy : 'rgba(255,255,255,0.82)',
               ...text('bodyStrong'), cursor: 'pointer'
             }}>
             {SPAN_LABELS[id]}
@@ -178,12 +217,64 @@ const KIND_TONE = {
  * surgeon owns it — a task in a surgeon's colour reads as that surgeon having
  * a case. Loud on purpose: the whole problem is that these get forgotten.
  *
- * Done greys it out and strikes it through rather than removing it. A task that
- * vanishes when it is finished leaves nobody able to answer "did anybody
- * actually fetch that tray", which is the question it was written to prevent.
+ * A finished task is no longer drawn here (see openTasks); the record of who
+ * did it stays on the calendar event and in the task sheet.
  */
+/**
+ * Only what is still to do (Brent, 6 Nov 2026: "if they're done they're done
+ * and gone, they're just taking up valuable space on the page"). A ticked task
+ * stays in Google and on the Projects page; the Cases page is for the day ahead.
+ */
+export const openTasks = tasks => (tasks || []).filter(t => t.suggested || !t.done)
+export const undoneDue = due => (due || []).filter(t => t.status !== 'done')
+
+/**
+ * Only kit on the Cases page (Brent, 17 Nov 2026: "only show things that are
+ * related to kit movements in that space. Things that are projects should stay
+ * in the My To Do list"): a move, a tray to get back, a restock, the portal's
+ * own dispatch suggestions, and any other task that names a kit. Project items
+ * are not drawn here at all.
+ */
+//
+// A "Something else" job keeps its words in `thing`, so naming a kit used to be
+// enough to show it — Ben's "Look at new drill guide and reengineering the fixed
+// drill" sat on everyone's Cases page as an overdue job (Brent, 25 Nov 2026:
+// "an ongoing project … does not need to be visible to everyone"). One of those
+// shows only when it moves something.
+const MOVES_SOMETHING = /\b(?:move|moving|transfer|send|sending|take|drop(?:\s+off)?|pick\s+up|collect|courier|deliver|bring|return|get(?:\s+\w+){1,4}\s+back)\b/i
+export const isKitTask = t => Boolean(t && (t.suggested || ['move', 'return', 'restock'].includes(t.kind)
+  || (t.kind !== 'other' && t.thing)
+  || (t.kind === 'other' && MOVES_SOMETHING.test(`${t.thing || ''} ${t.what || ''}`))))
+export const kitJobs = tasks => openTasks(tasks).filter(isKitTask)
+
+/** "Mon 3 Nov", for a job carried over from that day. */
+function carriedDay(date) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) return 'earlier'
+  return `${weekdayName(date).slice(0, 3)} ${dayNum(date)} ${monthOf(date).slice(0, 3)}`
+}
+
 function TaskRow({ task, onDone, compact }) {
   const done = Boolean(task.done)
+  // Worked out from the bookings, not yet a task anyone has added (dispatch.js):
+  // dashed, and a tap opens Add a task with it filled in.
+  if (task.suggested) {
+    return (
+      <button type="button" onClick={() => onDone?.(task)} data-suggested="true"
+        aria-label={`${task.what} — for ${task.forCase}. Add it as a task`}
+        style={{
+          display: 'block', width: '100%', textAlign: 'left', cursor: 'pointer',
+          padding: compact ? '4px 7px' : `6px ${space.sm}px`, marginBottom: 4,
+          borderRadius: radius.control, background: colour.warningSoft,
+          border: `1.5px dashed ${colour.warningLine}`,
+          ...text('micro'), textTransform: 'none', letterSpacing: 0, lineHeight: 1.35,
+          color: colour.ink, fontWeight: 600
+        }}>
+        <span aria-hidden="true" style={{ marginRight: 6 }}>⇢</span>
+        {task.what}
+        <span style={{ fontWeight: 400, color: colour.inkMuted }}> · for {task.forCase} · tap to add</span>
+      </button>
+    )
+  }
   return (
     <button type="button"
       onClick={() => onDone?.(task, !done)}
@@ -204,6 +295,10 @@ function TaskRow({ task, onDone, compact }) {
       {task.what}
       {task.who && !done && (
         <span style={{ fontWeight: 400, color: colour.inkMuted }}> · {task.who}</span>
+      )}
+      {/* Carried over from an earlier day and still not done. */}
+      {task.carried && !done && (
+        <span data-carried style={{ fontWeight: 700, color: colour.danger }}> · overdue, was {carriedDay(task.date)}</span>
       )}
       {done && task.doneBy && (
         <span style={{ fontWeight: 400 }}> · {task.doneBy}</span>
@@ -279,7 +374,9 @@ function NavigationNote({ surgicalCase, ink, compact }) {
       ...text(compact ? 'micro' : 'caption'), display: 'block',
       textTransform: 'none', letterSpacing: 0, lineHeight: 1.35,
       marginTop: 2, color: ink.muted, fontWeight: 600
-    }}>{surgicalCase.navigation}</span>
+    }}>{surgicalCase.navigationNotUsed
+      ? <span data-nav-not-used><s>{surgicalCase.navigation}</s> · not used</span>
+      : surgicalCase.navigation}</span>
   )
 }
 
@@ -299,18 +396,69 @@ function patientLabel(surgicalCase) {
   return surgicalCase?.patient || (surgicalCase?.awaitingName ? 'Name to come' : '')
 }
 
-function suppliesFor(surgicalCase) {
+/**
+ * A staged case, one row a stage (Brent, 27 Nov 2026: Power — Stage 1 a Life
+ * Healthcare ALIF we are not needed for, Stage 2 ours). The stage that is not
+ * ours is greyed and says whose it is; ours is in the card's own ink. Same
+ * rows on the phone card and the week column.
+ */
+export function Stages({ stages, ink, compact = false }) {
+  return (
+    <span data-case-stages style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+      {stages.map(s => (
+        <span key={s.n} data-stage={s.n} data-stage-ours={s.ours ? 'yes' : 'no'} style={{
+          ...text(compact ? 'micro' : 'body'), display: 'flex', gap: 6, alignItems: 'baseline',
+          textTransform: 'none', letterSpacing: 0, lineHeight: 1.35,
+          color: s.ours ? ink.ink : ink.muted,
+          fontWeight: s.ours ? 600 : 400
+        }}>
+          <span style={{
+            ...text('micro'), fontWeight: 700, flex: 'none', padding: '0 5px', borderRadius: 4,
+            border: `1px solid ${s.ours ? ink.ink : ink.muted}`, opacity: s.ours ? 1 : 0.8
+          }}>Stage {s.n}</span>
+          <span style={{ minWidth: 0, wordBreak: 'break-word' }}>
+            {s.text}
+            {!s.ours && <span style={{ fontStyle: 'italic' }}>{' — '}{s.by ? `${s.by}, ` : ''}not us</span>}
+          </span>
+        </span>
+      ))}
+    </span>
+  )
+}
+
+export function suppliesFor(surgicalCase) {
   if (!surgicalCase || surgicalCase.cancelled || surgicalCase.notRequired) return null
+  // "No usage" tapped on the booking (Brent, 1 Dec 2026): the card says so in
+  // place of the systems that were booked but not used.
+  // AIRO still beside it when it was used (Brent, 1 Dec 2026: "clear that there
+  // were no implants, but also that AIRO was used").
+  if (surgicalCase.noImplantsUsed) {
+    const nav = surgicalCase.navigation && !surgicalCase.navigationNotUsed
+      ? [{ system: /airo/i.test(surgicalCase.navigation) ? 'AIRO' : surgicalCase.navigation, navigation: true }] : []
+    return [{ system: 'No implants used', navigation: true, noImplants: true }, ...nav]
+  }
   // Navigation is not something anybody supplies. The badge says AIRO; a line
   // underneath reading "AIRO (Distributor Loan?)" says a tray is being chased
   // that nobody has ever ordered.
+  // Except Calvary's Varioguide 2.0 (Brent, 23 Nov 2026: "should be listed
+  // like a system"): it is the kit for a needle biopsy there, so it gets a
+  // chip — no supply, it is consigned — even when the booking was typed before
+  // the kit line was filled in.
+  // RHH's is Varioguide 1.0 (Brent, 23 Nov 2026).
+  const vario = e => /vario\s*guide/i.test(String(e?.system || ''))
+  const kitLine = (surgicalCase.supplies || []).map(e => e?.system || '').join(' / ')
+  const named = varioguideFor({ hospital: surgicalCase.hospital, procedure: surgicalCase.operation || '', kit: kitLine })
   const entries = (surgicalCase.supplies || [])
-    .filter(e => e?.system && !isNavigationOnly(e.system))
+    .filter(e => e?.system && (vario(e) || (!e.navigation && !isNotAKit(e.system))))
+    .map(e => (vario(e) ? { ...e, system: named || e.system, navigation: true } : e))
+  if (!entries.some(vario) && named) entries.push({ system: named, navigation: true })
   if (!entries.length) return null
 
   return entries.map(entry => {
-    if (entry.supply) return { ...entry, inferred: false }
-    const guess = suggestSupply(entry.system, surgicalCase.hospital)
+    if (entry.supply || entry.navigation) return { ...entry, inferred: false }
+    // The day-aware guess when the week worked one out: the second Dakota at
+    // Calvary is the office's loan kit, not a second consignment set.
+    const guess = entry.suggested || suggestSupply(entry.system, surgicalCase.hospital)
     return { ...entry, supply: guess, inferred: Boolean(guess) }
   })
 }
@@ -328,7 +476,64 @@ function suppliesFor(surgicalCase) {
 // the screen moved — a sheet opening, a notice appearing — and each redraw
 // re-parsed the kit line. The callbacks below are all useCallback or
 // setState, so this actually holds.
-const CaseCard = React.memo(function CaseCard({ surgicalCase, onOpen, busy, onSetPlace }) {
+/** Up and down arrows: where a case is on the list. */
+function ListOrderIcon({ size = 18 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M8 4v16M4 8l4-4 4 4M16 20V4M12 16l4 4 4-4" />
+    </svg>
+  )
+}
+
+const iconButton = ink => ({
+  display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4,
+  minWidth: 40, minHeight: 34, padding: '0 8px', cursor: 'pointer',
+  border: 'none', borderRadius: radius.pill, background: 'none', color: ink.ink
+})
+
+const weekAction = ink => ({
+  flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 3,
+  minHeight: 28, padding: '2px 4px', cursor: 'pointer', border: 'none', background: 'none',
+  ...text('micro'), textTransform: 'none', color: ink.faint
+})
+
+/**
+ * Copies the whole case — hospital and day included, which the card itself
+ * leaves out — as the same text the booking's summary gives. "The smaller view
+ * in the weekly/daily overview section does not contain all the details (ie
+ * hospital/date of procedure) so text cannot be copied from there either."
+ * — Toni, 4 Nov 2026.
+ */
+function CopyCase({ surgicalCase, date, ink, style, label = 'Copy details', iconOnly = false }) {
+  const [done, setDone] = useState('')
+  useEffect(() => {
+    if (!done) return undefined
+    const t = setTimeout(() => setDone(''), 2000)
+    return () => clearTimeout(t)
+  }, [done])
+  return (
+    <button type="button" aria-label={`Copy the details of ${surgicalCase.patient || surgicalCase.surgeon || 'this case'}`}
+      onClick={async () => setDone((await copyText(caseSummaryText({ ...surgicalCase, date }))) ? 'Copied' : 'Could not copy')}
+      style={style}>
+      <IconCopy size={iconOnly ? 18 : 14} colour={ink.ink} />{iconOnly ? (done ? ` ${done}` : '') : ` ${done || label}`}
+    </button>
+  )
+}
+
+// The case card's finish (Brent, 6 Nov 2026). The sheen is white light over
+// the surgeon's colour, never a second colour, so the colour still means whose.
+const CARD_RADIUS = 14
+const CARD_SHEEN = 'linear-gradient(155deg, rgba(255,255,255,0.24) 0%, rgba(255,255,255,0.06) 38%, rgba(0,0,0,0) 60%, rgba(0,0,0,0.05) 100%)'
+const CARD_SHADOW = '0 1px 2px rgba(4,39,70,0.10), 0 6px 18px rgba(4,39,70,0.12)'
+/** A chip on the card: lighter than the fill on a dark ink, a veil of the ink on a white one. */
+/** "Consignment" is the long word on most cards; the rest are short already. */
+const cardSupply = supply => String(supply || '').replace(/\bConsignment\b/i, 'Cons')
+/** "1st on the list · morning" → "1st · morning" on the card; the sheet says it in full. */
+const shortPlace = headline => String(headline || '').replace(/ on the list\b/, '')
+const chipOn = ink => ink.ink === '#ffffff' ? 'rgba(255,255,255,0.20)' : 'rgba(255,255,255,0.42)'
+
+const CaseCard = React.memo(function CaseCard({ surgicalCase, date, onOpen, busy, onSetPlace }) {
   const off = Boolean(surgicalCase.cancelled)
   // Told about, not attending. Drawn back like a cancelled case rather than
   // struck through — it is still going ahead, just without us.
@@ -362,17 +567,21 @@ const CaseCard = React.memo(function CaseCard({ surgicalCase, onOpen, busy, onSe
   // and poll, for an answer that cannot change unless the booking does.
   const label = useMemo(() => patientLabel(surgicalCase), [surgicalCase])
   const supplies = useMemo(() => suppliesFor(surgicalCase), [surgicalCase])
+  const stages = useMemo(() => stagesOf(surgicalCase), [surgicalCase])
   const question = useMemo(() => implantQuestion(surgicalCase), [surgicalCase])
 
   return (
-    <div
+    <div data-case-card data-case-id={surgicalCase.id}
       style={{
         display: 'flex', width: '100%', gap: 0, padding: 0, alignItems: 'stretch',
-        background: fill, border: `1px solid ${off ? colour.line : 'transparent'}`,
-        // Closer together, so more of a day fits on the glass. "The goal is to
-        // be able to see the blocks of bookings on the phone view more
-        // easily, so the coloured boxes are smaller tiles."
-        borderRadius: radius.card, marginBottom: 6, overflow: 'hidden',
+        backgroundColor: fill, border: `1px solid ${off ? colour.line : 'transparent'}`,
+        // A face lift (Brent, 6 Nov 2026: "a bit basic … make it look nice
+        // and slick"): the surgeon's colour still fills the card — that is
+        // what it means — under a soft sheen from the top left and a shadow
+        // that lifts it off the page.
+        backgroundImage: off ? 'none' : CARD_SHEEN,
+        boxShadow: off ? 'none' : CARD_SHADOW,
+        borderRadius: CARD_RADIUS, marginBottom: 6, overflow: 'hidden',
         opacity: busy ? 0.55 : spare ? 0.72 : 1, transition: 'opacity 120ms'
       }}>
 
@@ -385,7 +594,9 @@ const CaseCard = React.memo(function CaseCard({ surgicalCase, onOpen, busy, onSe
           and a real browser hit-tests first. */}
       <span style={{
         flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column',
-        alignItems: 'flex-start', padding: `${space.xs}px ${space.md}px ${space.sm}px`
+        // Compact (Brent, 9 Nov 2026: "still pretty busy … could the tiles be
+        // any smaller?" — approved from a before/after mock-up).
+        alignItems: 'flex-start', padding: `7px ${space.md}px 2px`
       }}>
       <button type="button" onClick={() => onOpen?.(surgicalCase)}
         style={{
@@ -393,13 +604,23 @@ const CaseCard = React.memo(function CaseCard({ surgicalCase, onOpen, busy, onSe
           textAlign: 'left', background: 'none', border: 'none', font: 'inherit',
           cursor: onOpen ? 'pointer' : 'default'
         }}>
-        <span style={{
-          ...text('bodyStrong'), display: 'block', color: ink.ink,
-          ...(off ? { textDecoration: 'line-through' } : {})
-        }}>
-          {label}
-          <span style={{ color: ink.faint, fontWeight: 400 }}> / </span>
-          <span style={{ color: ink.ink }}>{surgicalCase.surgeon}</span>
+        {/* The patient leads, large; the surgeon is a tag beside it. */}
+        <span style={{ display: 'flex', alignItems: 'center', gap: space.sm, width: '100%' }}>
+          <span style={{
+            ...text('heading'), color: ink.ink, flex: 1, minWidth: 0,
+            overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+            ...(off ? { textDecoration: 'line-through' } : {})
+          }}>
+            {label}
+          </span>
+          {surgicalCase.surgeon && (
+            <span style={{
+              ...text('micro'), letterSpacing: '0.6px', textTransform: 'uppercase', flexShrink: 0,
+              padding: '3px 9px', borderRadius: radius.pill,
+              background: chipOn(ink), color: ink.ink,
+              ...(off ? { textDecoration: 'line-through' } : {})
+            }}>{surgicalCase.surgeon}</span>
+          )}
         </span>
 
         {(off || spare || surgicalCase.navigation || surgicalCase.selfFunding
@@ -434,7 +655,7 @@ const CaseCard = React.memo(function CaseCard({ surgicalCase, onOpen, busy, onSe
                 background: ink.line, color: ink.ink,
                 border: `1px solid ${ink.line}`,
                 ...text('micro'), textTransform: 'uppercase'
-              }}>Self funding</span>
+              }} data-self-funding>{surgicalCase.selfFundingQuote ? `Self funding · ${surgicalCase.selfFundingQuote}` : 'Self funding'}</span>
             )}
             {/* Navigation has its own marker rather than the bar's colour. It
                 used to take the bar, which meant an Ibbett case using the AIRO
@@ -460,9 +681,9 @@ const CaseCard = React.memo(function CaseCard({ surgicalCase, onOpen, busy, onSe
 
         {/* The operation leads: "C5/6 ACDF" says more about a case than the
             implant system does. */}
-        {surgicalCase.operation && (
+        {stages ? <Stages stages={stages} ink={ink} /> : surgicalCase.operation && (
           <span style={{
-            ...text('bodyStrong'), color: ink.ink,
+            ...text('body'), fontWeight: 600, color: ink.ink, lineHeight: 1.4,
             // One line. It is the thing that tells two of a surgeon's cases
             // apart at a glance, and the glance is all this tile is for —
             // the whole of it is a tap away inside the booking.
@@ -480,26 +701,29 @@ const CaseCard = React.memo(function CaseCard({ surgicalCase, onOpen, busy, onSe
             per system, because a case is often two systems with different
             answers and one line for both said the wrong thing about one. */}
         {supplies && (
-          <span style={{ ...text('caption'), display: 'block', color: ink.muted }}>
-            {supplies.map((entry, i) => (
-              <React.Fragment key={entry.system}>
-                {i > 0 && ' · '}
+          <span style={{ ...text('caption'), display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4, color: ink.muted }}>
+            {supplies.map(entry => (
+              <span key={entry.system} style={{
+                display: 'inline-block',
+                padding: '1px 8px', borderRadius: 7, background: chipOn(ink)
+              }}>
                 {/* "The name of the system should be what is in bold, rather
                     than the Loan/Consignment word." The system is what somebody
                     is looking for when they scan a card — where it comes from
                     is the next question, not the first. */}
                 <span style={{ fontWeight: 700, color: ink.ink }}>{entry.system}</span>
-                {entry.supply ? (
+                {entry.navigation ? null : entry.supply ? (
                   <span style={{
                     fontWeight: 400,
                     color: entry.inferred ? ink.faint : ink.muted
                   }}>
-                    {' '}({entry.supply}{entry.inferred ? '?' : ''})
+                    {' · '}{cardSupply(entry.supply)}{entry.inferred ? '?' : ''}
                   </span>
                 ) : (
                   <span style={{ color: ink.ink, fontWeight: 700 }}> (supply?)</span>
                 )}
-              </React.Fragment>
+                {entry.note && <span style={{ color: ink.muted }}> ({entry.note})</span>}
+              </span>
             ))}
           </span>
         )}
@@ -538,19 +762,10 @@ const CaseCard = React.memo(function CaseCard({ surgicalCase, onOpen, busy, onSe
             of the information should be patient/surgeon, then the operation
             description, then the system and loan/consignment, then the
             information about where it is on the list". */}
-        {place && !off && (
-          <span style={{ display: 'block', marginTop: 3 }}>
-            <span style={{
-              ...text('bodyStrong'),
-              fontWeight: 700, color: ink.ink
-            }}>{place.headline}</span>
-            {place.ahead && (
-              <span style={{ ...text('caption'), display: 'block', color: ink.muted }}>
-                {place.ahead}
-              </span>
-            )}
-          </span>
-        )}
+        {/* Who is ahead of us is not on the card (Brent, 23 Nov 2026: "This
+            extra info re: list doesn't need to appear here. It is fine to just
+            be in the list tab") — the place pill on the footer row and the ⇅
+            list view carry it. */}
 
         {surgicalCase.unread && (
           <span style={{ ...text('caption'), display: 'block', color: ink.muted }}>
@@ -592,54 +807,74 @@ const CaseCard = React.memo(function CaseCard({ surgicalCase, onOpen, busy, onSe
             on the green surgeon bookings. The panel lifts the name off whatever
             is behind it and works the same on Banana as on Grape, being made
             from the ink already chosen to be readable on that fill. */}
-        {surgicalCase.rep && (
-          <span style={{
-            ...text('caption'), display: 'inline-flex', alignItems: 'center',
-            marginTop: 4, padding: '1px 8px', borderRadius: radius.pill,
-            background: ink.line, color: ink.ink, fontWeight: 700
-          }}>
-            {/* The name in its own element, so it can be read — and found —
-                as a name rather than as part of a sentence. */}
-            Rep: <strong style={{ fontWeight: 700 }}>{surgicalCase.rep}</strong>
-          </span>
-        )}
-        {/* Who the team leader allocated, until somebody records who went —
-            then "Rep" says it. Outlined, not filled, because it is a plan. */}
-        {!surgicalCase.rep && surgicalCase.planned?.length > 0 && (
-          <span style={{
-            ...text('caption'), display: 'inline-flex', alignItems: 'center',
-            marginTop: 4, padding: '0 8px', borderRadius: radius.pill,
-            border: `1px solid ${ink.line}`, color: ink.ink
-          }}>
-            Planned: <strong style={{ fontWeight: 700, marginLeft: 3 }}>{surgicalCase.planned.join(' + ')}</strong>
-          </span>
-        )}
       </button>
 
-        {/* Always offered, whether or not anything is recorded — including on a
-            day where this is our only case at that hospital, which is exactly
-            where the arrows can say nothing and the list order still matters. */}
-        {onSetPlace && !off && (
-          <button
-            type="button"
-            aria-label={`Set where ${label} is on the list`}
-            onClick={() => onSetPlace(surgicalCase)}
-            style={{
-              // A bordered chip rather than a text link. The first version was
-              // caption-sized and the same colour as the rest of the card, and
-              // was reported as the option not being there at all.
-              display: 'inline-flex', alignItems: 'center', gap: 5,
-              marginTop: space.sm, cursor: 'pointer', minHeight: 32,
-              padding: `0 ${space.md}px`, borderRadius: radius.pill,
-              border: `1px solid ${ink.line}`,
-              background: ink.line,
-              ...text('caption'), fontWeight: 700,
-              color: ink.ink
+        {/* The card shows the case; its two actions are a row of icons at the
+            foot (Brent, 4 Nov 2026: "It's pretty busy"). The list order, once
+            set, still reads as words beside its icon. */}
+        {/* One footer row: who went (or is planned) on the left, the card's
+            two actions on the right. */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 2, marginTop: 3, width: '100%' }}>
+          <span style={{ flex: 1, minWidth: 0, display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+          {/* The list place, ETBS and In situ?, on the footer row rather than a
+              row of their own (compact card, Brent 9 Nov 2026). */}
+          {place?.headline && !off && <span style={{
+            ...text('caption'), fontWeight: 700, color: ink.ink,
+            display: 'inline-flex', alignItems: 'center',
+            padding: '0 8px', borderRadius: radius.pill,
+            border: `1.5px solid ${ink.ink}`
+          }}>{shortPlace(place.headline)}</span>}
+          {surgicalCase.etbs && !off && <span data-etbs style={{
+            ...text('caption'), fontWeight: 700, color: ink.ink,
+            display: 'inline-flex', alignItems: 'center',
+            padding: '0 8px', borderRadius: radius.pill,
+            border: `1.5px solid ${ink.ink}`
+          }}>ETBS</span>}
+          {surgicalCase.inSitu && !off && <span data-in-situ style={{
+            ...text('caption'), fontWeight: 700, ...IN_SITU_CHIP,
+            display: 'inline-flex', alignItems: 'center',
+            padding: '0 8px', borderRadius: radius.pill,
+            border: `1.5px solid ${IN_SITU_CHIP.color}`
+          }}><InSituTagText id={surgicalCase.id} /></span>}
+          {surgicalCase.inSituNote && !off && <span data-in-situ-note style={{
+            ...text('caption'), fontWeight: 700, ...IN_SITU_CHIP,
+            display: 'inline-flex', alignItems: 'center',
+            padding: '0 8px', borderRadius: radius.pill,
+            border: `1.5px solid ${IN_SITU_CHIP.color}`
+          }}>{surgicalCase.inSituNote}</span>}
+          {surgicalCase.rep && (
+            <span style={{
+              ...text('caption'), display: 'inline-block',
+              padding: '1px 8px', borderRadius: radius.pill,
+              background: chipOn(ink), color: ink.ink, fontWeight: 700
             }}>
-            {place ? 'Change list order' : '＋ Set list order'}
-          </button>
-        )}
-
+              {/* The name in its own element, so it can be read — and found —
+                  as a name rather than as part of a sentence. */}
+              Rep: <strong style={{ fontWeight: 700 }}>{surgicalCase.rep}</strong>
+            </span>
+          )}
+          {/* Who the team leader allocated, until somebody records who went —
+              then "Rep" says it. Outlined, not filled, because it is a plan. */}
+          {!surgicalCase.rep && surgicalCase.planned?.length > 0 && (
+            <span style={{
+              ...text('caption'), display: 'inline-block',
+              padding: '0 8px', borderRadius: radius.pill,
+              border: `1px solid ${ink.line}`, color: ink.ink
+            }}>
+              Planned: <strong style={{ fontWeight: 700, }}>{surgicalCase.planned.join(' + ')}</strong>
+            </span>
+          )}
+          </span>
+          {onSetPlace && !off && (
+            <button type="button"
+              aria-label={`Set where ${label} is on the list`}
+              onClick={() => onSetPlace(surgicalCase)}
+              style={iconButton(ink)}>
+              <ListOrderIcon />
+            </button>
+          )}
+          <CopyCase surgicalCase={surgicalCase} date={date} ink={ink} iconOnly style={iconButton(ink)} />
+        </div>
       </span>
 
     </div>
@@ -693,46 +928,40 @@ function ItemRow({ item }) {
  * under, so the sheet opens already set to that date — one fewer thing to choose
  * for the booking somebody is most likely making.
  */
-function AddBookingRow({ day, onAdd, onAddTask }) {
-  const when = day ? ` to ${weekdayName(day)} ${dayNum(day)} ${monthOf(day)}` : ''
-  const base = {
-    display: 'flex', alignItems: 'center', gap: space.sm,
-    padding: `${space.sm}px ${space.md}px`,
-    borderRadius: radius.card, cursor: 'pointer',
-    ...text('bodyStrong')
+/**
+ * A booking, a task, the inbox — one row (Brent, 4 Nov 2026: "It's pretty
+ * busy"). The booking button still names the day it adds to, for a screen
+ * reader and for the test that holds it to that.
+ */
+/** + Booking: on the day's line in day view, above the week otherwise. */
+function AddBooking({ day, onAdd, inline = false, stacked = false }) {
+  const when = day ? `${weekdayName(day)} ${dayNum(day)} ${monthOf(day)}` : ''
+  // In the desktop week's left gutter, under the team names (option B,
+  // 29 Nov 2026): a narrow tile, "+" over "Booking".
+  if (stacked) {
+    return (
+      <button type="button" data-add-booking-gutter onClick={() => onAdd(day)} aria-label={when ? `Add a booking to ${when}` : 'Add a booking'}
+        style={{
+          width: '100%', minHeight: 64, borderRadius: radius.control, cursor: 'pointer',
+          border: `1px solid ${colour.accent}`, background: colour.accentSoft, color: colour.accentDeep,
+          display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 2,
+          ...text('caption'), fontWeight: 700, padding: 0
+        }}>
+        <span aria-hidden="true" style={{ ...text('title'), lineHeight: 1 }}>+</span>
+        Booking
+      </button>
+    )
   }
   return (
-    <div style={{ display: 'flex', gap: space.sm, marginBottom: space.sm }}>
-      <button type="button" onClick={() => onAdd(day)}
-        style={{
-          ...base, flexGrow: 1, flexShrink: 1, flexBasis: 0,
-          background: colour.accentSoft,
-          border: '1px dashed rgba(24,154,133,0.45)',
-          color: colour.accentDeep
-        }}>
-        <span aria-hidden="true" style={{ ...text('heading'), lineHeight: 1 }}>+</span>
-        <span>Add a booking{when}</span>
-      </button>
-
-      {/* "We need to add an extra button to the portal for add task... add it
-          somewhere useful, like under the add a booking button or similar."
-          Beside it rather than under it: the two are the same decision — what
-          is happening on this day — and a second full-width row pushes the
-          cases further down every screen for the sake of a button.
-
-          Narrower, because a booking is the commoner thing, and in the task
-          colour so it is obvious which one does which. */}
-      <button type="button" onClick={() => onAddTask(day)}
-        style={{
-          ...base, flexGrow: 0, flexShrink: 0, whiteSpace: 'nowrap',
-          background: 'rgba(213,0,0,0.08)',
-          border: '1px dashed rgba(213,0,0,0.38)',
-          color: colour.ink
-        }}>
-        <span aria-hidden="true" style={{ ...text('heading'), lineHeight: 1 }}>+</span>
-        <span>Task</span>
-      </button>
-    </div>
+    <button type="button" onClick={() => onAdd(day)} aria-label={when ? `Add a booking to ${when}` : 'Add a booking'}
+      style={{
+        minHeight: inline ? 36 : 44, flexShrink: 0, borderRadius: inline ? radius.pill : radius.control, cursor: 'pointer',
+        ...text(inline ? 'caption' : 'bodyStrong'), fontWeight: 700, padding: `0 ${space.md}px`, whiteSpace: 'nowrap',
+        border: `1px solid ${colour.accent}`, background: colour.accentSoft, color: colour.accentDeep,
+        marginBottom: inline ? 0 : space.md, alignSelf: 'flex-start'
+      }}>
+      + Booking
+    </button>
   )
 }
 
@@ -785,7 +1014,7 @@ function shortSupply(supply) {
 // the screen moved — a sheet opening, a notice appearing — and each redraw
 // re-parsed the kit line. The callbacks below are all useCallback or
 // setState, so this actually holds.
-const WeekCase = React.memo(function WeekCase({ surgicalCase, onOpen, onSetPlace, onPreferences, hasPreferences }) {
+const WeekCase = React.memo(function WeekCase({ surgicalCase, date, onOpen, onSetPlace, onPreferences, hasPreferences }) {
   const off = Boolean(surgicalCase.cancelled)
   const spare = Boolean(surgicalCase.notRequired) && !off
   const place = describeListPlace(surgicalCase.listPlace)
@@ -819,6 +1048,7 @@ const WeekCase = React.memo(function WeekCase({ surgicalCase, onOpen, onSetPlace
   // and poll, for an answer that cannot change unless the booking does.
   const label = useMemo(() => patientLabel(surgicalCase), [surgicalCase])
   const supplies = useMemo(() => suppliesFor(surgicalCase), [surgicalCase])
+  const stages = useMemo(() => stagesOf(surgicalCase), [surgicalCase])
   const question = useMemo(() => implantQuestion(surgicalCase), [surgicalCase])
 
   return (
@@ -826,7 +1056,7 @@ const WeekCase = React.memo(function WeekCase({ surgicalCase, onOpen, onSetPlace
     // right, and a button inside a button is invalid HTML that browsers
     // resolve by dropping one — which is how a control looks perfectly fine
     // and does nothing at all.
-    <div style={{
+    <div data-week-case={surgicalCase.id} data-case-id={surgicalCase.id} style={{
       marginBottom: 4, borderRadius: radius.control, overflow: 'hidden',
       border: `1px solid ${off ? colour.line : 'transparent'}`,
       background: fill,
@@ -860,7 +1090,7 @@ const WeekCase = React.memo(function WeekCase({ surgicalCase, onOpen, onSetPlace
 
         {/* Two lines at most. A week is read by scanning down a column, and a
             case that takes nine lines stops the column being scannable. */}
-        {surgicalCase.operation && (
+        {stages ? <Stages stages={stages} ink={ink} compact /> : surgicalCase.operation && (
           <span style={{
             ...text('micro'), display: '-webkit-box', WebkitLineClamp: 2,
             WebkitBoxOrient: 'vertical', overflow: 'hidden', textTransform: 'none',
@@ -884,7 +1114,7 @@ const WeekCase = React.memo(function WeekCase({ surgicalCase, onOpen, onSetPlace
             whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
           }}>
             <strong style={{ fontWeight: 700 }}>{entry.system}</strong>
-            {entry.supply ? (
+            {entry.navigation ? null : entry.supply ? (
               <span style={{
                 fontWeight: 400, color: entry.inferred ? ink.faint : ink.muted
               }}>
@@ -893,6 +1123,7 @@ const WeekCase = React.memo(function WeekCase({ surgicalCase, onOpen, onSetPlace
             ) : (
               <span style={{ color: ink.ink, fontWeight: 700 }}> supply?</span>
             )}
+            {entry.note && <span style={{ color: ink.muted }}> · {entry.note}</span>}
           </span>
         ))}
 
@@ -915,11 +1146,13 @@ const WeekCase = React.memo(function WeekCase({ surgicalCase, onOpen, onSetPlace
             kind of drift the parity rule exists to stop and did not, because
             that rule asked whether both cards carried a thing and never
             whether they carried it in the same order. */}
-        {place?.headline && (
+        {(place?.headline || surgicalCase.etbs || surgicalCase.inSitu || surgicalCase.inSituNote) && (
           <span style={{
             ...text('micro'), display: 'block', textTransform: 'none',
             fontWeight: 700, color: ink.ink
-          }}>{place.headline}</span>
+          }}>{[place?.headline, surgicalCase.etbs ? 'ETBS' : ''].filter(Boolean).join(' · ')}
+            {surgicalCase.inSitu && <>{place?.headline || surgicalCase.etbs ? ' · ' : ''}<InSituTagText id={surgicalCase.id} /></>}
+            {surgicalCase.inSituNote && <span data-in-situ-note>{place?.headline || surgicalCase.etbs || surgicalCase.inSitu ? ' · ' : ''}{surgicalCase.inSituNote}</span>}</span>
         )}
 
         {!off && <NavigationNote surgicalCase={surgicalCase} ink={ink} compact />}
@@ -958,39 +1191,27 @@ const WeekCase = React.memo(function WeekCase({ surgicalCase, onOpen, onSetPlace
           fifth of a week column, and this one is driven with a mouse. */}
     </div>
 
-      {/* Offered whether or not anything is recorded — including where this is
-          our only case at that hospital, which is exactly where the arrows can
-          say nothing and the list order still matters. */}
-      {onPreferences && !off && hasPreferences?.(surgicalCase) && (
-        <button type="button"
-          aria-label={`Preferences for ${surgicalCase.surgeon || 'this case'}`}
-          onClick={() => onPreferences(surgicalCase)}
-          style={{
-            display: 'block', width: '100%', cursor: 'pointer', textAlign: 'left',
-            padding: '3px 7px 4px', border: 'none',
-            borderTop: `1px solid ${ink.line}`,
-            background: 'none', ...text('micro'), textTransform: 'none',
-            color: ink.faint
-          }}>
-          ★ Preferences
-        </button>
-      )}
-
-      {onSetPlace && !off && (
-        <button type="button"
-          aria-label={`Set where ${label} is on the list`}
-          onClick={() => onSetPlace(surgicalCase)}
-          style={{
-            display: 'block', width: '100%', cursor: 'pointer', textAlign: 'left',
-            padding: '3px 7px 4px', border: 'none',
-            borderTop: `1px solid ${ink.line}`,
-            background: 'none', ...text('micro'), textTransform: 'none',
-            color: place ? ink.ink : ink.faint,
-            fontWeight: place ? 700 : 400
-          }}>
-          {place ? 'Change list order' : '＋ List order'}
-        </button>
-      )}
+      {/* One row of three, not three rows (Brent, 4 Nov 2026). */}
+      <div style={{ display: 'flex', alignItems: 'center', borderTop: `1px solid ${ink.line}` }}>
+        {onPreferences && !off && hasPreferences?.(surgicalCase) && (
+          <button type="button"
+            aria-label={`Preferences for ${surgicalCase.surgeon || 'this case'}`}
+            onClick={() => onPreferences(surgicalCase)}
+            style={weekAction(ink)}>★</button>
+        )}
+        {onSetPlace && !off && (
+          <button type="button"
+            aria-label={`Set where ${label} is on the list`}
+            onClick={() => onSetPlace(surgicalCase)}
+            style={{ ...weekAction(ink), color: place ? ink.ink : ink.faint, fontWeight: place ? 700 : 400 }}>
+            {/* The icon only: the place is already written in the card above
+                it, and repeating it here wrapped onto three lines in a week
+                column (Brent, 29 Nov 2026). */}
+            <ListOrderIcon size={14} />
+          </button>
+        )}
+        <CopyCase surgicalCase={surgicalCase} date={date} ink={ink} iconOnly style={weekAction(ink)} />
+      </div>
     </div>
   )
 })
@@ -1012,23 +1233,51 @@ const WeekCase = React.memo(function WeekCase({ surgicalCase, onOpen, onSetPlace
  * the single noisiest thing on the screen; and the reorder arrows themselves,
  * which belong in the day view where there is room to use them.
  */
-function WeekGrid({ plan, today, onOpen, onSetPlace, onPreferences, hasPreferences, onTaskDone, dueFor, onDueDone }) {
+/**
+ * The week's column widths, shared by the team strip and the case columns so
+ * the two line up. A weekend day with nothing booked is half width (option B,
+ * Brent 29 Nov 2026) — two empty full-width columns were most of the glass.
+ * minmax(0, …), not 1fr: without it a long operation name pushes its column
+ * wider and the week stops being a grid.
+ */
+export function weekColumns(days = []) {
+  return days.map(day => {
+    const weekend = [0, 6].includes(new Date(`${day.date}T00:00:00Z`).getUTCDay())
+    const booked = (day.casesByHospital || []).some(g => (g.cases || []).length)
+    return `minmax(0, ${weekend && !booked ? '0.5fr' : '1fr'})`
+  }).join(' ')
+}
+
+function WeekGrid({ plan, today, onOpen, onSetPlace, onPreferences, hasPreferences, onTaskDone, dueFor, onDueDone, leaderChip, onPickDay, teamStrip, gutter }) {
+  const columns = weekColumns(plan.days || [])
   return (
-    <div style={{
+    <>
+    {/* Who's where for the whole week, once, over the columns — not a row of
+        pills in every column (option B, Brent 29 Nov 2026). */}
+    {teamStrip && teamStrip(columns)}
+    {/* A left gutter as wide as the team strip's names column and padding,
+        so each case column sits under its day in the strip; + Booking lives
+        in it. */}
+    <div style={{ display: 'flex', alignItems: 'flex-start', gap: space.sm, paddingRight: teamStrip ? space.sm + 1 : 0 }}>
+    {teamStrip && (
+      <div style={{ width: 1 + space.sm + TEAM_LABEL_WIDTH, boxSizing: 'border-box', flexShrink: 0, paddingLeft: space.sm, position: 'sticky', top: space.sm }}>{gutter}</div>
+    )}
+    <div data-week-grid style={{
+      flex: 1, minWidth: 0,
       display: 'grid',
-      // minmax(0, 1fr), not 1fr: without it a long operation name pushes its
-      // column wider and the week stops being a grid.
-      gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
+      gridTemplateColumns: columns,
       gap: space.sm,
       alignItems: 'start'
     }}>
       {(plan.days || []).map(day => (
         <WeekColumn key={day.date} day={day} today={today} onOpen={onOpen}
-          onSetPlace={onSetPlace} onPreferences={onPreferences}
+          onSetPlace={onSetPlace} onPreferences={onPreferences} leaderChip={leaderChip} onPickDay={onPickDay}
           hasPreferences={hasPreferences} onTaskDone={onTaskDone}
           due={dueFor(day.date)} onDueDone={onDueDone} />
       ))}
     </div>
+    </div>
+    </>
   )
 }
 
@@ -1038,14 +1287,20 @@ function WeekGrid({ plan, today, onOpen, onSetPlace, onPreferences, hasPreferenc
  * Its own component because each column keeps its own running order while the
  * calendar catches up, and a hook cannot be called inside a map.
  */
-function WeekColumn({ day, today, onOpen, onSetPlace, onPreferences, hasPreferences, onTaskDone, due, onDueDone }) {
+function WeekColumn({ day, today, onOpen, onSetPlace, onPreferences, hasPreferences, onTaskDone, due, onDueDone, leaderChip, onPickDay, teamFaces }) {
   const isToday = day.date === today
         const weekend = [0, 6].includes(new Date(`${day.date}T00:00:00Z`).getUTCDay())
         const groups = day.casesByHospital || []
         const everythingElse = [...(day.nonSurgeonItems || []), ...(day.otherRollup || [])]
-        const away = everythingElse.filter(i => i.kind === 'leave')
-        const alerts = (day.flags || []).filter(f =>
-          ['clinicalAlert', 'kitTask'].includes(f.kind))
+        void everythingElse
+        // Every flag the phone shows, in the same order and the same two tones
+        // (8 Nov 2026: the desktop showed only the red ones — the two must
+        // never differ). Leave, away, training, hours and on call are in the
+        // day's who's-where faces and its Team sheet now, as on a phone
+        // (Brent, 27 Nov 2026).
+        const away = []
+        const alerts = caseFlags(day.flags, true)
+        const danger = f => ['clinicalAlert', 'kitTask', 'inSitu'].includes(f.kind)
 
   return (
           // Named so a test can count seven of them. The grid is a grid by its
@@ -1060,23 +1315,33 @@ function WeekColumn({ day, today, onOpen, onSetPlace, onPreferences, hasPreferen
               borderBottom: `1px solid ${colour.line}`,
               background: isToday ? colour.accentSoft : 'transparent'
             }}>
-              <span style={{
-                ...text('micro'), display: 'block',
-                color: isToday ? colour.accentDeep : colour.inkFaint
-              }}>{weekdayName(day.date)}</span>
-              <span style={{
-                ...text('bodyStrong'), display: 'block',
-                color: isToday ? colour.accentDeep : colour.ink
-              }}>{dayNum(day.date)} {monthOf(day.date).slice(0, 3)}</span>
+              {/* The column's date is the day picker on a desktop: the strip
+                  that repeated these seven dates above has gone. */}
+              <button type="button" onClick={() => onPickDay?.(day.date)}
+                aria-label={`${weekdayName(day.date)} ${dayNum(day.date)} ${monthOf(day.date)}`}
+                style={{ display: 'block', background: 'none', border: 'none', padding: 0, textAlign: 'left', cursor: 'pointer', width: '100%' }}>
+                <span style={{
+                  ...text('micro'), display: 'block',
+                  color: isToday ? colour.accentDeep : colour.inkFaint
+                }}>{weekdayName(day.date)}</span>
+                <span style={{
+                  ...text('bodyStrong'), display: 'block',
+                  color: isToday ? colour.accentDeep : colour.ink
+                }}>{dayNum(day.date)} {monthOf(day.date).slice(0, 3)}</span>
+              </button>
+              {leaderChip && <div style={{ marginTop: 4 }}>{leaderChip(day.date)}</div>}
+              {teamFaces && teamFaces(day)}
             </div>
 
             <div style={{ padding: 7 }}>
               {/* The things that change the day, first and briefly. */}
-              {alerts.map((flag, i) => (
-                <div key={i} style={{
+              {alerts.map((flag, i) => flag.inSituCase ? <InSituFlag key={i} flag={flag} compact /> : (
+                <div key={i} data-day-flag={flag.kind} style={{
                   ...text('micro'), textTransform: 'none', fontWeight: 600,
-                  lineHeight: 1.35, color: colour.danger, background: colour.dangerSoft,
-                  border: `1px solid ${colour.dangerLine}`, borderRadius: radius.control,
+                  lineHeight: 1.35,
+                  color: danger(flag) ? colour.danger : colour.warning,
+                  background: danger(flag) ? colour.dangerSoft : colour.warningSoft,
+                  border: `1px solid ${danger(flag) ? colour.dangerLine : colour.warningLine}`, borderRadius: radius.control,
                   padding: '5px 7px', marginBottom: 4
                 }}>{flag.text}</div>
               ))}
@@ -1093,16 +1358,10 @@ function WeekColumn({ day, today, onOpen, onSetPlace, onPreferences, hasPreferen
               {/* Kit to move, trays to get back, things to restock. Above the
                   cases, because a job that has to happen before the list
                   starts is the thing somebody needs to see first. */}
-              {(day.tasks || []).map(task => (
+              {kitJobs(day.tasks).map(task => (
                 <TaskRow key={task.id} task={task} onDone={onTaskDone} compact />
               ))}
-
-              {/* And what falls due off the project board. Same row as the day
-                  view uses, so the two cannot drift apart. */}
-              {(due || []).map(task => (
-                <DueRow key={task.id} task={task} today={today}
-                  onDone={onDueDone} compact />
-              ))}
+              {/* Project items stay in My To Do (Brent, 17 Nov 2026). */}
 
               {groups.map(group => {
                 // The order the list will run in, and whether it is worth
@@ -1116,7 +1375,7 @@ function WeekColumn({ day, today, onOpen, onSetPlace, onPreferences, hasPreferen
                     {' · '}{group.cases.length}
                   </div>
                   {group.cases.map(c => (
-                    <WeekCase key={c.id} surgicalCase={c} onOpen={onOpen}
+                    <WeekCase key={c.id} surgicalCase={c} date={day.date} onOpen={onOpen}
                       onSetPlace={onSetPlace}
                       onPreferences={onPreferences}
                       hasPreferences={hasPreferences} />
@@ -1145,7 +1404,7 @@ function WeekColumn({ day, today, onOpen, onSetPlace, onPreferences, hasPreferen
  * one running order and everybody is reading it.
  */
 
-function DayPanel({ day, onOpen, onSetPlace, leader, onPreferences, hasPreferences, onTaskDone, due, today, onDueDone }) {
+function DayPanel({ day, onOpen, onSetPlace, leader, onPreferences, hasPreferences, onTaskDone, due, today, onDueDone, hideAway, hideKitJobs, hideOthers }) {
   const groups = day.casesByHospital || []
   const everythingElse = [...(day.nonSurgeonItems || []), ...(day.otherRollup || [])]
   // Who is away is read before the list, not after it. It changes who covers
@@ -1165,12 +1424,29 @@ function DayPanel({ day, onOpen, onSetPlace, leader, onPreferences, hasPreferenc
   // the week and this answered it for the day. On the day that is on screen
   // those are the same sentence twice, a few centimetres apart — and the one
   // that can be acted on is the other one.
-  const empty = !groups.length && !others.length && !away.length
-    && !attention.length && !(day.flags || []).length && !(day.tasks || []).length
+  const empty = !groups.length && (hideOthers || !others.length) && !away.length
+    && !attention.length && !caseFlags(day.flags, hideOthers).length && (hideKitJobs || !kitJobs(day.tasks).length)
 
   return (
     <>
-      {away.length > 0 && (
+      {/* First on the day, as on the desktop column (8 Nov 2026): who is not
+          there at the start, alerts, kit on the move. */}
+      {/* Kit on the move is drawn like an alert on purpose. It is a thing
+          somebody has to physically do, on that day, and it used to sit at the
+          foot of the page under "Also on" — below the cases, which is where a
+          task goes to be forgotten. */}
+      {caseFlags(day.flags, hideOthers).length > 0 && (
+        <div style={{ marginBottom: space.sm }}>
+          {caseFlags(day.flags, hideOthers).map((flag, i) => flag.inSituCase ? <InSituFlag key={i} flag={flag} /> : (
+            <Banner key={i}
+              tone={['clinicalAlert', 'kitTask'].includes(flag.kind) ? 'danger' : 'warning'}>
+              {flag.text}
+            </Banner>
+          ))}
+        </div>
+      )}
+
+      {away.length > 0 && !hideAway && (
         <div style={{
           display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: space.sm
         }}>
@@ -1193,30 +1469,11 @@ function DayPanel({ day, onOpen, onSetPlace, leader, onPreferences, hasPreferenc
           because a job that has to happen before the list starts is the thing
           somebody needs to see first. Same component as the week column, so
           the two cannot drift apart. */}
-      {(day.tasks || []).map(task => (
+      {/* In the Team sheet instead on the day view (option B, 25 Nov 2026). */}
+      {!hideKitJobs && kitJobs(day.tasks).map(task => (
         <TaskRow key={task.id} task={task} onDone={onTaskDone} />
       ))}
-
-      {/* And whatever falls due today off the project board, so the morning
-          view is one place to look rather than two. */}
-      {(due || []).map(task => (
-        <DueRow key={task.id} task={task} today={today} onDone={onDueDone} />
-      ))}
-
-      {/* Kit on the move is drawn like an alert on purpose. It is a thing
-          somebody has to physically do, on that day, and it used to sit at the
-          foot of the page under "Also on" — below the cases, which is where a
-          task goes to be forgotten. */}
-      {(day.flags || []).length > 0 && (
-        <div style={{ marginBottom: space.sm }}>
-          {day.flags.map((flag, i) => (
-            <Banner key={i}
-              tone={['clinicalAlert', 'kitTask'].includes(flag.kind) ? 'danger' : 'warning'}>
-              {flag.text}
-            </Banner>
-          ))}
-        </div>
-      )}
+      {/* Project items stay in My To Do (Brent, 17 Nov 2026). */}
 
       {groups.map(group => {
         const cases = group.cases
@@ -1224,7 +1481,7 @@ function DayPanel({ day, onOpen, onSetPlace, leader, onPreferences, hasPreferenc
           <div key={group.hospital}>
             <Heading>{group.hospital} · {cases.length} case{cases.length === 1 ? '' : 's'}</Heading>
             {cases.map(c => (
-              <CaseCard key={c.id} surgicalCase={c} onOpen={onOpen}
+              <CaseCard key={c.id} surgicalCase={c} date={day.date} onOpen={onOpen}
                 onSetPlace={onSetPlace} />
             ))}
           </div>
@@ -1242,7 +1499,8 @@ function DayPanel({ day, onOpen, onSetPlace, leader, onPreferences, hasPreferenc
         </>
       )}
 
-      {others.length > 0 && (
+      {/* In the Team sheet on the day view (Brent, 25 Nov 2026: "Cases is just cases"). */}
+      {!hideOthers && others.length > 0 && (
         <>
           <Heading>{groups.length ? 'Also on' : 'On today'}</Heading>
           {others.map((item, i) => <ItemRow key={i} item={item} />)}
@@ -1276,22 +1534,59 @@ export function onlyMine(plan, name) {
   }
 }
 
-export default function CaseWeek({ user, switcher, promptBanner, spoken, onSpokenDone }) {
+/**
+ * Who is on call that day, on the day itself (Brent, 5 Dec 2026: "The on call
+ * person for a weekend should appear in the cases page (you shouldn't need to
+ * tap the day or the team tab to see who is on call"). Tapping opens the
+ * on-call roster and swaps.
+ */
+function OnCallChip({ name, onOpen }) {
+  return (
+    <button type="button" data-on-call-chip onClick={onOpen}
+      aria-label={`On call: ${name}. Open on-call swaps`}
+      style={{
+        display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 9px',
+        borderRadius: radius.pill, border: `1px solid ${colour.accent}`,
+        background: colour.accentSoft, color: colour.accentDeep, cursor: 'pointer',
+        ...text('caption'), fontWeight: 700, whiteSpace: 'nowrap'
+      }}>
+      <span aria-hidden="true">☎</span> On call: {name}
+    </button>
+  )
+}
+
+export default function CaseWeek({ user, promptBanner, spoken, onSpokenDone, onNavigate = () => {} }) {
   // A week in columns on a desktop, a list on a phone — different shapes of
   // screen, different right answer.
   const desktop = useIsDesktop()
   // The booking being edited, if any. Tapping a case opens the sheet; the sheet
   // loads it fresh from the calendar rather than editing what is on screen.
   const [editing, setEditing] = useState(null)
+  // A booking starts loading as a finger lands on its card, so the sheet has
+  // it by the time the tap ends (Brent, 11 Nov 2026: speed).
+  useEffect(() => {
+    const early = e => {
+      const card = e.target?.closest?.('[data-case-id]')
+      if (card?.dataset.caseId) prefetchBooking(card.dataset.caseId, user?.token)
+    }
+    document.addEventListener('pointerdown', early, true)
+    return () => document.removeEventListener('pointerdown', early, true)
+  }, [user?.token])
   // The search sheet. A result opens the same edit sheet a card does.
   const [searching, setSearching] = useState(false)
+  // The day whose team leader sheet is open from the band's "leading" tile.
   // The day the sheet should open on, or null when it is closed.
   const [adding, setAdding] = useState(null)
+  // + Booking asks how first: type it, say it, or check the inbox (Brent, 25 Nov 2026).
+  const [choosing, setChoosing] = useState(null)
+  const [addStart, setAddStart] = useState('type')
   // Fields from a booking spoken at the mic, applied when the form opens.
   const [spokenBooking, setSpokenBooking] = useState(null)
   // The day a task is being added to, or null. Separate from `adding` so that
   // opening one does not look like opening the other.
   const [addingTask, setAddingTask] = useState(null)
+  // The Team sheet (option B, Brent 25 Nov 2026): who's where, kit jobs, + Task, Inbox.
+  const [teamOpen, setTeamOpen] = useState(false)
   // A tapped task opens rather than ticking itself. See cases/TaskSheet.jsx.
   const [openTask, setOpenTask] = useState(null)
   const prefs = useMemo(() => readPrefs(), [])
@@ -1336,8 +1631,36 @@ export default function CaseWeek({ user, switcher, promptBanner, spoken, onSpoke
   // to. Everything else on the day — leave, reminders — stays, because it is
   // still the day they are working in.
   const me = firstNameFor(user?.email)
-  const [mine, setMine] = useState(() => Boolean(readPrefs().mineOnly))
-  const plan = useMemo(() => (mine && me && fullPlan ? onlyMine(fullPlan, me) : fullPlan), [fullPlan, mine, me])
+  // Only ever the week on screen (Brent, 6 Nov 2026: "the portal says nothing
+  // booked when there is"). Stepping to another week kept drawing the last
+  // week's plan until the new one arrived — on hospital 5G, seconds of every
+  // day reading "Nothing booked", and for good if the fetch failed. The saved
+  // copy of the new week stands in while it loads; with none, it says Loading.
+  const basePlan = useMemo(() => {
+    if (fullPlan?.weekStart === window_.startDate) return fullPlan
+    return readCachedPlan(window_.startDate)?.plan || null
+  }, [fullPlan, window_])
+  // Day jobs nobody ticked on an earlier day, shown again on today (Brent,
+  // 10 Nov 2026: "they should carry over if not completed"). Read from the
+  // calendar every minute like the week; only today's column gets them.
+  const [carried, setCarried] = useState([])
+  const loadCarried = useCallback(async () => {
+    try {
+      const res = await fetch('/api/calendar/today?action=opentasks', {
+        headers: user?.token ? { Authorization: `Bearer ${user.token}` } : {}
+      })
+      if (!res.ok) return
+      const data = await res.json()
+      setCarried(Array.isArray(data.tasks) ? data.tasks : [])
+    } catch { /* offline: today shows its own jobs, as before */ }
+  }, [user])
+  useLiveRefresh(loadCarried, [loadCarried])
+  const weekPlan = useMemo(() => {
+    if (!basePlan || !carried.length || !(basePlan.days || []).some(d => d.date === today)) return basePlan
+    return { ...basePlan, days: basePlan.days.map(d => d.date === today ? { ...d, tasks: withCarried(d.tasks, carried) } : d) }
+  }, [basePlan, carried, today])
+  // "Mine" came off the header (Brent, 6 Nov 2026: "I don't think it helps").
+  const plan = weekPlan
   const [status, setStatus] = useState('loading')
   const [stale, setStale] = useState(false)
   const [checkedAt, setCheckedAt] = useState(null)
@@ -1404,7 +1727,21 @@ export default function CaseWeek({ user, switcher, promptBanner, spoken, onSpoke
   useEffect(() => { loadWorklist() }, [loadWorklist])
 
   useEffect(() => { load(window_) }, [window_, load])
-  useLiveRefresh(useCallback(() => load(window_, { quiet: true }), [window_, load]), [window_, load])
+  useLiveRefresh(useCallback(() => load(window_, { quiet: true }), [window_, load]), [window_, load], { every: WEEK_POLL_MS })
+  // Who's where (option B, Brent 25 Nov 2026): the portal's own status
+  // entries for the week, polled like the week itself.
+  const [statusEntries, setStatusEntries] = useState([])
+  const loadStatuses = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/calendar/today?action=away&from=${window_.startDate}&to=${window_.endDate}`, {
+        headers: user?.token ? { Authorization: `Bearer ${user.token}` } : {}
+      })
+      if (!res.ok) return
+      const data = await res.json()
+      setStatusEntries(Array.isArray(data.entries) ? data.entries : [])
+    } catch { /* offline: the strip reads the plan alone */ }
+  }, [user, window_])
+  useLiveRefresh(loadStatuses, [loadStatuses])
 
   /**
    * Writes the day's running order to the calendar.
@@ -1474,7 +1811,11 @@ export default function CaseWeek({ user, switcher, promptBanner, spoken, onSpoke
       if (!res.ok) return
       const data = await res.json()
       // Both halves: who is on, and whether that is the rota or a cover.
-      setLeader(data.leader ? { ...data.leader, source: data.source, rostered: data.rostered } : null)
+      // Each weekday's leader on its own (byDay): turns run Friday to Thursday,
+      // so the Friday on screen already belongs to the next one.
+      setLeader(data.leader || data.days || data.byDay
+        ? { ...(data.leader || {}), source: data.source, rostered: data.rostered, days: data.days || {}, byDay: data.byDay || {} }
+        : null)
     } catch {
       // A rota that will not load is not worth an error on the week view. The
       // cases underneath are what somebody came for.
@@ -1482,15 +1823,67 @@ export default function CaseWeek({ user, switcher, promptBanner, spoken, onSpoke
   }, [leaderWeek, token])
 
   useEffect(() => { loadLeader() }, [loadLeader])
+  // And kept current like the week itself (Brent, 8 Nov 2026: "there cannot be
+  // discrepancies between the desktop and phone versions"). It was fetched once
+  // per week shown, so a change made on the desktop never reached a phone that
+  // already had the week open. Now: every minute while in view, and the moment
+  // the app is looked at again.
+  useLiveRefresh(loadLeader, [loadLeader])
 
-  const setTeamLeader = useCallback(async email => {
+  // A whole turn (Friday to Thursday): the one `from` falls in.
+  const setTeamLeader = useCallback(async (email, from) => {
     await fetch(`/api/calendar/today?action=leader&week=${leaderWeek}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify({ email, from })
+    })
+    await loadLeader()
+  }, [leaderWeek, token, loadLeader])
+
+  // One day changed, over the week's leader (Brent, 4 Nov 2026).
+  const setDayLeader = useCallback(async (day, email) => {
+    await fetch(`/api/calendar/today?action=leader&week=${leaderWeek}&day=${day}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: JSON.stringify({ email })
     })
     await loadLeader()
   }, [leaderWeek, token, loadLeader])
+
+  /** The chip under a weekday's date: that day's leader, the week's otherwise. */
+  const leaderChip = (day, { sheetOnly = false, onSheetClose } = {}) => {
+    const weekday = civilWeekday(parseDateStr(day)) <= 5
+    // A weekend has no leader chip, but it does have who is on call (Brent,
+    // 5 Dec 2026: Saturday showed nothing) — so no early return here.
+    // That day's leader, and the turn it sits in — worked out per day by the
+    // server, because Monday to Thursday and Friday are different turns.
+    const mine = leader?.byDay?.[day]
+    const own = mine ? (mine.source === 'day' ? mine : null) : leader?.days?.[day]
+    const turn = mine?.turnLeader || (leader?.email ? leader : null)
+    const onCallName = sheetOnly ? null : (plan?.days || []).find(d => d.date === day)?.onCall
+    const strip = !weekday && !sheetOnly ? null : (
+      <TeamLeaderStrip day={day}
+        leader={own ? { ...own, source: 'day' } : turn}
+        weekLeader={turn}
+        away={plan?.away || []}
+        onChange={email => setDayLeader(day, email)}
+        onChangeWeek={email => setTeamLeader(email, day)}
+        week={window_.startDate}
+        today={today}
+        hour={new Date().getHours()}
+        sheetOnly={sheetOnly}
+        onSheetClose={onSheetClose}
+        onOpenGuide={onNavigate ? () => onNavigate({ tab: 'cases', sub: 'teamlead' }) : undefined} />
+    )
+    if (!onCallName) return strip
+    if (!strip) return <OnCallChip name={onCallName} onOpen={() => onNavigate({ tab: 'me', sub: 'oncall' })} />
+    return (
+      <span style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+        {strip}
+        <OnCallChip name={onCallName} onOpen={() => onNavigate({ tab: 'me', sub: 'oncall' })} />
+      </span>
+    )
+  }
 
   const remember = next => writePrefs({ ...readPrefs(), ...next })
 
@@ -1716,15 +2109,20 @@ export default function CaseWeek({ user, switcher, promptBanner, spoken, onSpoke
       })
       if (!res.ok) return null
       const data = await res.json()
-      await load(window_, { quiet: true })
+      await Promise.all([load(window_, { quiet: true }), loadCarried()])
       return data
     } catch {
       // A tick that did not save leaves the task where it was, which is the
       // safe direction: somebody sees it still outstanding and taps again.
       return null
     }
-  }, [user, load, window_])
-  const openTaskSheet = useCallback(task => setOpenTask(task), [])
+  }, [user, load, window_, loadCarried])
+  // A suggested dispatch opens Add a task, filled in; a real task, its sheet.
+  const [taskPreset, setTaskPreset] = useState(null)
+  const openTaskSheet = useCallback(task => {
+    if (task?.suggested) { setTaskPreset(task); setAddingTask(task.date); return }
+    setOpenTask(task)
+  }, [])
 
   const countQueue = useCallback(async () => {
     try {
@@ -1741,10 +2139,39 @@ export default function CaseWeek({ user, switcher, promptBanner, spoken, onSpoke
 
   useEffect(() => { countQueue() }, [countQueue])
 
+  // The band's greeting (desktop).
+  const hour = Number(new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Hobart', hour: 'numeric', hourCycle: 'h23' }).format(new Date()))
+  const greeting = `${hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'}${me ? `, ${me}` : ''} · ${weekdayName(today)} ${dayNum(today)} ${monthOf(today)}`
   const caseCount = day => (day?.casesByHospital || []).reduce(
     (n, g) => n + g.cases.filter(c => !c.cancelled).length, 0)
 
+  // Each day of the week view: its who's-where faces, opening that day's
+  // Team sheet (Brent, 27 Nov 2026 — the same on a phone and a desktop).
+  const teamFaces = day => plan ? (
+    <TeamFaces date={day.date} days={plan.days || []} away={plan.away || []}
+      entries={statusEntries}
+      notes={teamNotes(day.flags).length + otherItemsWorthListing([...(day.nonSurgeonItems || []), ...(day.otherRollup || [])]).length}
+      onClick={d => setTeamOpen(d)} />
+  ) : null
+  const teamStrip = columns => plan ? (
+    <WeekTeam days={plan.days || []} away={plan.away || []} entries={statusEntries}
+      columns={columns}
+      notesFor={day => teamNotes(day.flags).length + otherItemsWorthListing([...(day.nonSurgeonItems || []), ...(day.otherRollup || [])]).length}
+      onClick={d => setTeamOpen(d)} />
+  ) : null
+  const teamDate = typeof teamOpen === 'string' ? teamOpen : activeDay
+  const teamDay = (plan?.days || []).find(d => d.date === teamDate)
+
+  // The Team button (option B, Brent 25 Nov 2026): faces of who's where, and
+  // a count of kit jobs and bookings waiting in the Inbox.
+  const teamButton = plan ? (
+    <TeamButton date={activeDay} days={plan.days || []} away={plan.away || []}
+      entries={statusEntries} onClick={() => setTeamOpen(true)}
+      waiting={kitJobs(dayPlan?.tasks).length + queueCount} />
+  ) : null
+
   return (
+    <InSituProvider plan={plan} token={user?.token}>
     <Page
       // tm-wide turns off the reading measure. A measure is right for a screen
       // of prose and wrong for a week in columns — capping it is exactly what
@@ -1756,35 +2183,39 @@ export default function CaseWeek({ user, switcher, promptBanner, spoken, onSpoke
       {/* No "This week" eyebrow any more: it said the same thing as the week
           range two rows below it, and the top of the screen had four things
           competing before the week itself appeared. */}
-      <Header title="Cases" compact
-        // The standing line goes on a desktop. "Every booking, as the calendar
-        // has it" is true on the first open and furniture on every one after,
-        // and it was costing a row of the screen the week could have had. A
-        // real summary — how many cases, how many days — still earns its line.
-        subtitle={plan?.summaryLine || (desktop ? undefined : 'Every booking, as the calendar has it')}
+      {/* No summary line under the title any more ("It's pretty busy") — each
+          day says its own count — and the header stays pinned, so the week
+          arrows are always in reach however far down the week is scrolled. */}
+      {/* Desktop: the wordmark over the field of the logo's tiles. Phone: just
+          the tile mark — the scattered tiles were too busy there (Brent,
+          6 Nov 2026). */}
+      <Header title="Cases" compact sticky art={desktop ? true : 'subtle'}
+        // On a phone the Team button sits beside the mark: the title row has
+        // no room for it beside the search and Day/Week/Lists at 360px.
+        logo={desktop ? <BandLogo height={40} /> : (
+          <div style={{ display: 'flex', alignItems: 'center', gap: space.md }}>
+            <BandMark size={40} />
+            {teamButton}
+          </div>
+        )}
+        eyebrow={desktop ? greeting : undefined}
         right={(
           <div style={{ display: 'flex', alignItems: 'center', gap: space.sm }}>
+            {desktop && teamButton}
             <SearchButton onClick={() => setSearching(true)} />
-            {me && (
-              <button type="button" aria-pressed={mine} onClick={() => {
-                setMine(m => { writePrefs({ ...readPrefs(), mineOnly: !m }); return !m })
-              }} style={{
-                height: 36, padding: '0 12px', flexShrink: 0, borderRadius: radius.pill, cursor: 'pointer',
-                border: '1px solid rgba(255,255,255,0.18)', ...text('caption'), fontWeight: 700,
-                background: mine ? 'white' : 'rgba(255,255,255,0.08)', color: mine ? colour.navy : 'white'
-              }}>Mine</button>
-            )}
             <SpanToggle span={span}
               options={desktop ? ['week', 'lists'] : ['day', 'week', 'lists']}
               onChange={next => { setSpan(next); remember({ caseSpan: next }) }} />
           </div>
         )}>
-        {switcher}
 
         {/* Moving between weeks is the most-used control here and was the
             smallest thing on the screen. Three items now, not four — the
             Day/Week pair moved up beside the title — so the range has room to
             be read and the arrows have room to be hit. */}
+        {/* No glance line on a phone any more (Brent, 25 Nov 2026: "The Team
+            leader is written twice. The date is written twice"). The strip
+            says the day; the line under it says the count and who leads. */}
         <div style={{ display: 'flex', alignItems: 'center', gap: space.sm, marginBottom: space.sm }}>
           <button onClick={() => goWeek(-1)} aria-label="Previous week" style={arrowStyle}>‹</button>
           <button onClick={goToday}
@@ -1818,7 +2249,13 @@ export default function CaseWeek({ user, switcher, promptBanner, spoken, onSpoke
             "Cases each day" label that had to explain them — the week below
             says how busy a day is by being long, and a number in a circle was
             a second, smaller way of saying the same thing. */}
-        <div style={{ background: 'rgba(0,0,0,0.15)', borderRadius: '12px 12px 0 0', padding: '4px 8px 0' }}>
+        {/* Not on the desktop week: the seven columns below are headed by
+            their dates, and the strip was saying the same seven dates again
+            (Brent, 4 Nov 2026). On a phone it is how a day is picked. */}
+        {!(desktop && span === 'week') && (
+        // Solid and above the band's tiles (Brent, 6 Nov 2026: "don't have
+        // them encroaching on to the days and dates tab").
+        <div data-day-strip style={{ position: 'relative', zIndex: 1, background: colour.navyDeep, borderRadius: '16px 16px 0 0', padding: '6px 6px 8px', boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.06)' }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7,1fr)', gap: 2 }}>
             {days.map(day => {
               const on = day === activeDay
@@ -1831,27 +2268,30 @@ export default function CaseWeek({ user, switcher, promptBanner, spoken, onSpoke
                   aria-current={on ? 'date' : undefined}
                   style={{
                     display: 'flex', flexDirection: 'column', alignItems: 'center',
-                    padding: '5px 2px 7px', border: 'none', cursor: 'pointer',
-                    borderRadius: '8px 8px 0 0',
-                    background: on ? 'rgba(24,154,133,0.25)' : 'transparent',
-                    borderBottom: on ? `3px solid ${colour.accent}` : '3px solid transparent'
+                    padding: '6px 2px 7px', border: 'none', cursor: 'pointer',
+                    borderRadius: 12,
+                    // The chosen day is a solid teal tile, not a tint and an
+                    // underline — one clear "you are here".
+                    background: on ? colour.accent : 'transparent',
+                    boxShadow: on ? '0 3px 10px rgba(24,154,133,0.45)' : 'none'
                   }}>
                   {/* The whole name where there is room for it. Seven columns
                       of "Wednesday" do not fit across a phone. */}
                   <span style={{
                     ...text('micro'), textTransform: 'none',
                     whiteSpace: 'nowrap', overflow: 'hidden',
-                    color: isToday ? colour.accent : 'rgba(255,255,255,0.55)'
+                    color: on ? 'rgba(255,255,255,0.85)' : isToday ? colour.accent : 'rgba(255,255,255,0.55)'
                   }}>{desktop ? DAY_NAMES[weekday] : DAY_LABELS[weekday]}</span>
                   <span style={{
                     ...text('bodyStrong'), marginTop: 1,
-                    color: isToday ? colour.accent : 'white'
+                    color: on ? 'white' : isToday ? colour.accent : 'white'
                   }}>{ordinal(dayNum(day))}</span>
                 </button>
               )
             })}
           </div>
         </div>
+        )}
       </Header>
 
       {/* tm-measure keeps the week in one column on a wide screen while the
@@ -1877,6 +2317,14 @@ export default function CaseWeek({ user, switcher, promptBanner, spoken, onSpoke
         )}
         {status === 'loading' && !plan && (
           <div style={{ textAlign: 'center', padding: space.xl, color: colour.inkFaint }}>Loading…</div>
+        )}
+        {status === 'error' && !plan && (
+          <div style={{ textAlign: 'center', padding: space.xl, color: colour.inkFaint }}>
+            This week could not be loaded — it is not that nothing is booked.{' '}
+            <button type="button" onClick={() => load(window_)} style={{
+              background: 'none', border: 'none', color: colour.accent, cursor: 'pointer', ...text('caption'), padding: 0
+            }}>Try again</button>
+          </div>
         )}
 
         {sourceErrors.map(({ source, error, shareWith }) => (
@@ -1907,56 +2355,44 @@ export default function CaseWeek({ user, switcher, promptBanner, spoken, onSpoke
           </Banner>
         ))}
 
-        {/* Who is on this week. It was up in the navy header with the week
-            arrows, which made it look like part of the navigation rather than
-            a thing you can change. Down here it sits with the other entry
-            points — the inbox, adding a booking — which is what it is. */}
-        <TeamLeaderStrip
-          leader={leader}
-          away={plan?.away || []}
-          onChange={setTeamLeader}
-          week={window_.startDate}
-          today={today}
-          hour={new Date().getHours()} />
-
-        {/* The bookings inbox. Always in the same place, whether or not anything
-            is waiting — an entry point that only appears when there is something
-            behind it cannot be checked, and "did that booking come through?" is
-            a question asked most often when the answer is no. */}
-        <button onClick={() => setShowQueue(true)}
-          style={{
-            display: 'flex', alignItems: 'center', gap: space.sm, width: '100%',
-            textAlign: 'left', cursor: 'pointer', marginBottom: space.md,
-            background: queueCount > 0 ? colour.warningSoft : 'transparent',
-            border: `1px solid ${queueCount > 0 ? colour.warningLine : colour.line}`,
-            borderRadius: radius.card, padding: queueCount > 0 ? space.md : space.sm
-          }}>
-          <span style={{
-            ...text(queueCount > 0 ? 'bodyStrong' : 'caption'),
-            color: queueCount > 0 ? colour.ink : colour.inkFaint, flex: 1
-          }}>
-            {/* Never "nothing waiting": this count is only what has already been
-                read, and the mailbox may hold more — opening it checks. */}
-            Check the bookings inbox
-            {queueCount > 0 ? ` · ${queueCount} to confirm` : ''}
-          </span>
-          <span style={{ ...text('body'), color: colour.inkFaint }}>›</span>
-        </button>
+        {/* One row for the three ways in — a booking, a task, the inbox —
+            instead of three full-width bars above the cases. The team leader
+            is no longer a bar here: it sits under each day's date. */}
+        {/* Cases is just cases (option B, Brent 25 Nov 2026): + Task and the
+            Inbox are in the Team sheet; + Booking sits on the day's line, and
+            above the week in week view. */}
+        {span !== 'day' && !(desktop && span === 'week') && <AddBooking day={activeDay} onAdd={setChoosing} />}
 
         {plan && span === 'day' && (
           <>
-            <div style={{ marginBottom: space.md }}>
-              <div style={{ ...text('title'), color: colour.ink }}>
-                {activeDay === today ? 'Today' : weekdayName(activeDay)}
+            {/* One line: the strip above already picked the day, so this
+                only says which, how busy, and who is leading it. */}
+            {/* The date and its count stacked, the leader chip beside them:
+                in one wrapping row the chip fell onto a line of its own on a
+                phone and left a gap above the day (Brent, 6 Nov 2026). */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: space.sm, marginBottom: space.sm }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                {/* The date only on a desktop: on a phone the day strip above
+                    already says it (Brent, 25 Nov 2026: "The date is written
+                    twice"). */}
+                {desktop && (
+                <div style={{ ...text('heading'), color: colour.ink }}>
+                  {activeDay === today ? 'Today' : weekdayName(activeDay)} {dayNum(activeDay)} {monthOf(activeDay).slice(0, 3)}
+                </div>
+                )}
+                {dayPlan?.caseCountLine && (
+                  <div style={{ ...text('caption'), color: colour.inkFaint }}>{dayPlan.caseCountLine}</div>
+                )}
               </div>
-              <div style={{ ...text('caption'), color: colour.inkFaint }}>
-                {dayNum(activeDay)} {monthOf(activeDay)} {parseDateStr(activeDay).year}
-                {dayPlan?.caseCountLine ? ` · ${dayPlan.caseCountLine}` : ''}
-              </div>
+              {desktop && <span style={{ flexShrink: 0 }}>{leaderChip(activeDay)}</span>}
+              <AddBooking day={activeDay} onAdd={setChoosing} inline />
             </div>
-            <AddBookingRow day={activeDay} onAdd={setAdding} onAddTask={setAddingTask} />
+            {/* On a phone the chips get a row of their own under the count —
+                squeezed beside it, "4 cases — 1 RHH, 3 Calvary" broke one word
+                a line (Brent, 7 Dec 2026). */}
+            {!desktop && <div data-day-chips style={{ marginBottom: space.md }}>{leaderChip(activeDay)}</div>}
             {dayPlan
-              ? <DayPanel day={dayPlan} onOpen={setEditing}
+              ? <DayPanel day={dayPlan} onOpen={setEditing} hideAway hideKitJobs hideOthers
                   due={dueFor(activeDay)} today={today} onDueDone={openDueSheet}
                   onSetPlace={setPlacing} leader={leader}
                   onPreferences={openPreferences}
@@ -1966,7 +2402,6 @@ export default function CaseWeek({ user, switcher, promptBanner, spoken, onSpoke
           </>
         )}
 
-        {plan && span === 'week' && <AddBookingRow day={activeDay} onAdd={setAdding} onAddTask={setAddingTask} />}
 
         {/* Seven columns on a desktop, the familiar list on a phone. A week
             read side by side shows which day is heavy without scrolling, which
@@ -1976,6 +2411,10 @@ export default function CaseWeek({ user, switcher, promptBanner, spoken, onSpoke
             dueFor={dueFor} onDueDone={openDueSheet}
             plan={plan}
             today={today}
+            leaderChip={leaderChip}
+            teamStrip={teamStrip}
+            gutter={<AddBooking day={activeDay} onAdd={setChoosing} stacked />}
+            onPickDay={pickDay}
             onOpen={setEditing}
             onSetPlace={setPlacing}
             onPreferences={openPreferences}
@@ -1984,7 +2423,9 @@ export default function CaseWeek({ user, switcher, promptBanner, spoken, onSpoke
         )}
 
         {plan && span === 'week' && !desktop && (plan.days || []).map(day => (
-          <div key={day.date} style={{ marginBottom: space.xl }}>
+          // Named like the desktop's columns (data-week-column), so a check
+          // can compare the two day by day.
+          <div key={day.date} data-week-day={day.date} style={{ marginBottom: space.xl }}>
             <button onClick={() => pickDay(day.date)}
               style={{
                 display: 'block', width: '100%', textAlign: 'left', background: 'none',
@@ -2002,12 +2443,13 @@ export default function CaseWeek({ user, switcher, promptBanner, spoken, onSpoke
                 </span>
               )}
             </button>
+            <div style={{ marginBottom: space.sm }}>{leaderChip(day.date)}{teamFaces(day)}</div>
             {/* Orderable here too. The running order is always set for a day
                 that is not today — the hospital rings about four o'clock about
                 tomorrow — and the week is where anybody looks ahead. Having to
                 find the day first, in a view that had no arrows, meant the one
                 thing this was built for was the awkward one. */}
-            <DayPanel day={day} onOpen={setEditing}
+            <DayPanel day={day} onOpen={setEditing} hideAway hideOthers
               due={dueFor(day.date)} today={today} onDueDone={openDueSheet}
               onSetPlace={setPlacing} leader={leader}
               onPreferences={openPreferences}
@@ -2042,7 +2484,23 @@ export default function CaseWeek({ user, switcher, promptBanner, spoken, onSpoke
           // desktop has no day view at all ("not really useful on a desktop")
           // because the glass holds all seven; a phone holds one, and tapping
           // Wednesday there has to put Wednesday on the screen.
-          <ListOrder plan={plan} today={today} day={desktop ? null : activeDay} />
+          <>
+            {/* Who is on call shows here too (Brent, 7 Dec 2026: Lists on a
+                Saturday showed nothing for Mat's weekend) — the day's chip on a
+                phone, the week's on-call people on a desktop. */}
+            {(() => {
+              const names = desktop
+                ? [...new Set((plan.days || []).map(d => d.onCall).filter(Boolean))]
+                : [(plan.days || []).find(d => d.date === activeDay)?.onCall].filter(Boolean)
+              if (!names.length) return null
+              return (
+                <div data-lists-on-call style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: space.sm }}>
+                  {names.map(n => <OnCallChip key={n} name={n} onOpen={() => onNavigate?.({ tab: 'me', sub: 'oncall' })} />)}
+                </div>
+              )
+            })()}
+            <ListOrder plan={plan} today={today} day={desktop ? null : activeDay} />
+          </>
         )}
 
         {plan && span === 'week' && (plan.notes || (plan.keyFlags || []).length > 0) && (
@@ -2088,7 +2546,8 @@ export default function CaseWeek({ user, switcher, promptBanner, spoken, onSpoke
           alreadyBooked={((plan?.days || []).find(d => d.date === adding)?.casesByHospital || [])
             .flatMap(g => g.cases)
             .filter(c => !c.cancelled)}
-          onClose={() => { setAdding(null); setSpokenBooking(null) }}
+          start={addStart}
+          onClose={() => { setAdding(null); setSpokenBooking(null); setAddStart('type') }}
           onCreated={() => load(window_, { quiet: true })} />
       )}
 
@@ -2109,10 +2568,35 @@ export default function CaseWeek({ user, switcher, promptBanner, spoken, onSpoke
         <NewTask
           user={user}
           date={addingTask}
-          onClose={() => setAddingTask(null)}
+          days={weekPlan?.days || []}
+          preset={taskPreset}
+          onClose={() => { setAddingTask(null); setTaskPreset(null) }}
           onCreated={() => load(window_, { quiet: true })} />
       )}
 
+      {teamOpen && plan && (
+        <TeamSheet date={teamDate} days={plan.days || []} away={plan.away || []}
+          entries={statusEntries} user={user}
+          onChanged={() => { loadStatuses(); load(window_, { quiet: true }) }}
+          jobs={kitJobs(teamDay?.tasks)}
+          renderJob={task => <TaskRow task={task} onDone={t => { setTeamOpen(false); openTaskSheet(t) }} />}
+          notes={teamNotes(teamDay?.flags)}
+          also={otherItemsWorthListing([...(teamDay?.nonSurgeonItems || []), ...(teamDay?.otherRollup || [])])}
+          renderItem={item => <ItemRow item={item} />}
+          onInbox={() => { setTeamOpen(false); setShowQueue(true) }}
+          queueCount={queueCount}
+          onClose={() => setTeamOpen(false)} />
+      )}
+      {choosing && (
+        <BookingChooser when={`${weekdayName(choosing)} ${dayNum(choosing)} ${monthOf(choosing)}`} queueCount={queueCount}
+          onClose={() => setChoosing(null)}
+          onPick={via => {
+            const day = choosing
+            setChoosing(null)
+            if (via === 'inbox') { setShowQueue(true); return }
+            setAddStart(via); setAdding(day)
+          }} />
+      )}
       {showQueue && (
         <BookingQueue
           user={user}
@@ -2122,10 +2606,27 @@ export default function CaseWeek({ user, switcher, promptBanner, spoken, onSpoke
           onAccepted={() => { countQueue(); load(window_, { quiet: true }) }} />
       )}
 
+
       {searching && (
         <CaseSearch user={user}
           onClose={() => setSearching(false)}
-          onOpen={result => { setSearching(false); setEditing({ id: result.id }) }} />
+          onOpen={result => {
+            setSearching(false)
+            if (result.type === 'task') openTaskSheet(result)
+            else setEditing({ id: result.id })
+          }}
+          // Anything else in the portal: go where it lives.
+          onOpenPortal={result => {
+            setSearching(false)
+            if (result.type === 'inbox') { setShowQueue(true); return }
+            if (result.type === 'chat') { onNavigate({ tab: 'me', sub: 'messages' }); return }
+            const scan = result.type === 'usage' ? 'usage' : result.type === 'resupply' ? 'resupply' : result.kind
+            if (scan) saveScanKind(scan)
+            if (result.type === 'screen') onNavigate(result.to)
+            else if (scan) onNavigate({ tab: 'scan' })
+            else if (result.type === 'kit' || result.type === 'trayline') onNavigate({ tab: 'kit', sub: 'kitroom' })
+            else if (result.type === 'pref') onNavigate({ tab: 'kit', sub: 'guides' })
+          }} />
       )}
 
       {editing && (
@@ -2144,5 +2645,6 @@ export default function CaseWeek({ user, switcher, promptBanner, spoken, onSpoke
           onSaved={() => load(window_, { quiet: true })} />
       )}
     </Page>
+    </InSituProvider>
   )
 }

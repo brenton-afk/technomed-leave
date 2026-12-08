@@ -4,6 +4,7 @@
 // which it is looking at.
 
 import { buildWeekPlan } from './buildWeekPlan.js'
+import { addCivilDays, parseDateStr, toDateStr } from './week.js'
 import { readBooking, detectHospital } from './parse.js'
 import { FIXTURE_WEEK } from './fixture.js'
 import { formatListPlace } from './listPlace.js'
@@ -44,7 +45,7 @@ export function planSignature(plan) {
     (plan.surgeons || []).join(','),
     (plan.keyFlags || []).map(f => `${f.label}:${f.text}`).join('|')]
   for (const day of plan.days || []) {
-    parts.push(day.date, day.caseCountLine || '')
+    parts.push(day.date, day.caseCountLine || '', `oncall:${day.onCall || ''}`)
     for (const flag of day.flags || []) parts.push(flag.text)
     for (const group of day.casesByHospital || []) {
       parts.push(group.hospital)
@@ -60,10 +61,13 @@ export function planSignature(plan) {
         // reached Google and the app then threw the answer away as unchanged.
         parts.push([c.id, c.patient, c.surgeon, c.operation, c.system, c.supply, c.kit,
           c.rep || '', (c.planned || []).join('/'), c.unread || '', c.cancelled ? 'off' : '',
-          formatListPlace(c.listPlace),
+          formatListPlace(c.listPlace), c.etbs ? 'etbs' : '', c.brainlab || '', c.inSitu || '', c.inSituNote || '', c.navigation || '', c.navigationNotUsed ? 'navoff' : '', c.noImplantsUsed ? 'noimplants' : '', c.selfFunding ? `sf${c.selfFundingQuote || ''}` : '',
           (c.notes || []).map(n => n.text).join('~')].join('\u0001'))
       }
     }
+    // Tasks too — a dispatch suggestion appearing, or a task ticked in Google,
+    // is a change to the day that has to reach the screen.
+    for (const t of day.tasks || []) parts.push([t.id, t.what, t.done ? 'done' : '', t.suggested ? 'suggested' : ''].join('\u0001'))
     for (const item of day.nonSurgeonItems || []) parts.push(item.text)
     for (const item of day.otherRollup || []) parts.push(item.text || String(item))
   }
@@ -209,6 +213,11 @@ export async function fetchDayCases(date, { token } = {}) {
     .filter(c => c && !c.cancelled)
 }
 
+// The hash of the week this phone last drew, per window (Brent, 11 Nov 2026:
+// battery). Sent as `seen`; when nothing has changed the server answers
+// "unchanged" and the week is not downloaded or rebuilt.
+const lastHash = new Map()
+
 export async function fetchWeekPlan(window, { token, force = false, useFixture = false } = {}) {
   if (useFixture) {
     return { plan: FIXTURE_WEEK, fromCache: false, fixture: true }
@@ -220,12 +229,20 @@ export async function fetchWeekPlan(window, { token, force = false, useFixture =
   }
 
   try {
+    const seen = cached && lastHash.get(window.startDate)
     const res = await fetch(
-      `/api/calendar/today?action=week&start=${window.startDate}&end=${window.endDate}`,
+      // Four days past the week: a TM loan kit for next Monday or Tuesday has
+      // to leave this Friday, so those bookings are read too (see dispatch.js).
+      `/api/calendar/today?action=week&start=${window.startDate}&end=${aheadOf(window.endDate)}${seen ? `&seen=${seen}` : ''}`,
       { headers: token ? { Authorization: `Bearer ${token}` } : {} }
     )
     const data = await res.json()
     if (data.error) throw new Error(data.error)
+    if (data.unchanged && cached) {
+      writeCachedPlan(window.startDate, cached.plan)
+      return { plan: cached.plan, fromCache: false, unchanged: true, sourceErrors: [] }
+    }
+    if (data.hash) lastHash.set(window.startDate, data.hash)
 
     // Derivation happens client-side from raw events, so the same pure function
     // backs the view, the text copy and the .docx.
@@ -243,4 +260,9 @@ export async function fetchWeekPlan(window, { token, force = false, useFixture =
     }
     throw err
   }
+}
+
+/** The last day fetched for a week: four days on, for kits sent ahead. */
+function aheadOf(endDate) {
+  try { return toDateStr(addCivilDays(parseDateStr(endDate), 4)) } catch { return endDate }
 }

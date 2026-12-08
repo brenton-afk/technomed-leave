@@ -1,4 +1,5 @@
 import { STAFF } from '../staffConfig.js'
+import { isDayOff } from '../publicHolidays.js'
 
 // ─── The on-call weekend ─────────────────────────────────────────────────────
 // A weekend on call runs from 17:00 Friday to 07:00 Monday. It is a rota: two
@@ -23,7 +24,9 @@ import { STAFF } from '../staffConfig.js'
 //                            ──
 //                            62
 //
-// A public holiday Monday makes no difference: it still ends at 07:00.
+// A public holiday next to the weekend extends it (Brent, 14 Nov 2026): the
+// allowance runs through the holiday and ends at 07:00 the next working day.
+// A midweek holiday is 17:00 the day before to 07:00 the day after.
 
 /** 17:00 Friday. */
 export const STARTS_AT = 17
@@ -70,18 +73,30 @@ export function weekendHours(anyDayOfIt) {
   const date = String(anyDayOfIt || '').slice(0, 10)
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return {}
 
-  const weekday = isoWeekday(date)
-  // Walk back to the Friday the weekend began on. Monday belongs to the
-  // weekend behind it, because the shift ends at seven that morning.
-  const back = weekday === 1 ? 3 : (weekday - FRIDAY + 7) % 7
-  const friday = shift(date, -back)
-
-  return {
-    [friday]: 24 - STARTS_AT,
-    [shift(friday, 1)]: 24,
-    [shift(friday, 2)]: 24,
-    [shift(friday, 3)]: ENDS_AT
+  // The run of days off the entry belongs to: the one it falls in; else the
+  // one starting the next day (a Friday, or the day before a holiday); else
+  // the one that ended the day before (a Monday, or the day after one); else
+  // the weekend behind it, as before.
+  let first
+  if (isDayOff(date)) first = date
+  else if (isDayOff(shift(date, 1))) first = shift(date, 1)
+  else if (isDayOff(shift(date, -1))) first = shift(date, -1)
+  else {
+    const weekday = isoWeekday(date)
+    const back = weekday === 1 ? 3 : (weekday - FRIDAY + 7) % 7
+    first = shift(shift(date, -back), 1)
   }
+  while (isDayOff(shift(first, -1))) first = shift(first, -1)
+  let last = first
+  while (isDayOff(shift(last, 1))) last = shift(last, 1)
+
+  // Public holidays (Brent, 14 Nov 2026): the allowance runs through them as
+  // through a weekend — from 17:00 the last working day before to 07:00 the
+  // first working day after. An Easter is Thursday evening to Tuesday morning.
+  const out = { [shift(first, -1)]: 24 - STARTS_AT }
+  for (let d = first; d <= last; d = shift(d, 1)) out[d] = 24
+  out[shift(last, 1)] = ENDS_AT
+  return out
 }
 
 /**
@@ -100,12 +115,21 @@ export function onCallHoursFor(entries, person, days) {
   const inPeriod = new Set(days || [])
   const hours = {}
   const seen = new Set()
+  const isMe = who => person?.email ? who.email === person.email : person?.firstName ? who.firstName === person.firstName : true
 
+  // A timed entry is someone covering part of a day of somebody else's
+  // weekend (Brent, 9 Dec 2026: covering Mat 10–4 on a Saturday, "Mat's
+  // hours should drop"). It is never a weekend of its own.
+  const covers = []
   for (const entry of entries || []) {
     const who = whoIsOnCall(entry?.title)
     if (!who) continue
-    if (person?.email && who.email !== person.email) continue
-    if (!person?.email && person?.firstName && who.firstName !== person.firstName) continue
+    if (entry.start && entry.end) {
+      const span = (Date.parse(entry.end) - Date.parse(entry.start)) / 3600000
+      if (span > 0 && span <= 24) covers.push({ who, date: entry.date, hours: span })
+      continue
+    }
+    if (!isMe(who)) continue
 
     const spread = weekendHours(entry.date)
     // One weekend, however many entries describe it — a Friday entry and a
@@ -118,10 +142,40 @@ export function onCallHoursFor(entries, person, days) {
       if (inPeriod.has(date)) hours[date] = (hours[date] || 0) + amount
     }
   }
+  for (const c of covers) {
+    if (!inPeriod.has(c.date)) continue
+    if (isMe(c.who)) {
+      // Covering someone else: the hours are theirs to be paid.
+      if (!hours[c.date]) hours[c.date] = c.hours
+    } else if (hours[c.date]) {
+      hours[c.date] = Math.max(0, hours[c.date] - c.hours)
+      if (!hours[c.date]) delete hours[c.date]
+    }
+  }
   return hours
 }
 
 /** What that comes to, for a line on a screen. */
 export function totalHours(byDay) {
   return Object.values(byDay || {}).reduce((n, h) => n + h, 0)
+}
+
+/**
+ * Whether this person is paid the on-call allowance (Brent, 14 Nov 2026:
+ * "Mat, Ben and Aimee will be entitled to it (not Brent even though he is on
+ * call)"). `paidOnCall` in staffConfig.js. Their on-call hours come from the
+ * roster on the calendar, never from what anyone types.
+ */
+export function paidOnCall(email) {
+  const e = String(email || '').toLowerCase()
+  return Boolean(STAFF.find(s => String(s.email).toLowerCase() === e)?.paidOnCall)
+}
+
+/**
+ * Whether this person is paid call-ins (Brent, 14 Nov 2026: "call ins … are
+ * only for April, Ben, Mat and Aimee"). `paidCallIns` in staffConfig.js.
+ */
+export function paysCallIns(email) {
+  const e = String(email || '').toLowerCase()
+  return Boolean(STAFF.find(s => String(s.email).toLowerCase() === e)?.paidCallIns)
 }

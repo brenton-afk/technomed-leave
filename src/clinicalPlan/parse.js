@@ -1,11 +1,12 @@
 import { STAFF, parseRepNames } from '../staffConfig.js'
 import { parseKitSupplies } from './kitSupply.js'
 import {
-  findSystems, findLoanSets, systemWords, findNavigation, resolveKit, isNavigationOnly
+  findSystems, findLoanSets, systemWords, findNavigation, navigationNotUsed, noImplantsUsed, resolveKit, isNavigationOnly
 } from './systems.js'
 import { parseLabelledDescription, parseKitField, hospitalCode, descriptionNotes } from './labelledFields.js'
 import { isPreOpNoise } from './preOpNoise.js'
 import { parseListPlace } from './listPlace.js'
+import { etbsFrom } from './etbs.js'
 import { attendanceNotRequired } from './attendance.js'
 // ─── Event parsing ────────────────────────────────────────────────────────────
 // Surgical cases are titled `<Patient surname> <KIT> - <Surgeon>`. Everything
@@ -57,6 +58,16 @@ const SURGEON_ALIASES = {
   // with the first name, and "- Nova" was read as no surgeon at all.
   'nova thani': 'Thani',
   'nova': 'Thani',
+
+  // "Ankush's list" is Gupta's (Brent, 1 Dec 2026).
+  'ankush gupta': 'Gupta',
+  'ankush': 'Gupta',
+
+  // "Imogen is the surgeon. Imogen Ibbett" (Brent, 8 Dec 2026): CNS's quote
+  // request said "Imogen is booking a case", and the portal took her for the
+  // booking clerk.
+  'imogen ibbett': 'Ibbett',
+  'imogen': 'Ibbett',
 
   // The orthopaedic list, written out in full the way a hospital list gives
   // them and the way Brent sent them through. The app files everybody under a
@@ -860,6 +871,15 @@ export function isCancelled(title, description) {
 // shown rather than swallowed or dropped.
 const SELF_FUNDING = /\bself[\s-]*fund(?:ing|ed)?\b/i
 
+/**
+ * The quote a self-funding booking was marked with — "Self funding: QU-0492",
+ * written by the portal once the quote is sent (api/_quoteAuto.js).
+ */
+export function selfFundingQuote(description) {
+  const m = /^\s*self[\s-]*funding\s*:\s*(QU-?\d{2,8})\b/im.exec(String(description || ''))
+  return m ? m[1].toUpperCase() : ''
+}
+
 /** Whether the patient is paying for their own implants. */
 export function isSelfFunding(title, description) {
   return SELF_FUNDING.test(`${title || ''}\n${description || ''}`)
@@ -1419,6 +1439,10 @@ export function plainDescription(description) {
   const text = String(description || '')
   if (!/[<&]/.test(text)) return text          // the common case, untouched
   return text
+    // A link keeps where it went: the portal writes this text back to the
+    // calendar when a booking is edited, and a bare word would lose the URL.
+    .replace(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi,
+      (_, href, label) => { const t = label.replace(/<[^>]*>/g, '').trim(); return !t || t === href ? href : `${t} (${href})` })
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(?:div|p|li|tr|h[1-6])>/gi, '\n')
     .replace(/<[^>]*>/g, '')
@@ -1434,7 +1458,30 @@ export function plainDescription(description) {
     .trim()
 }
 
+/**
+ * An entry that is plainly not a theatre case: a party, a dinner, a reminder,
+ * a renewal, the office shutting (audit of the calendar, 8 Nov 2026: "TechnoMed
+ * Christmas Dinner" in a surgeon's colour was read as a case with a patient
+ * called TechnoMed, and two Christmas parties were flagged as unreadable cases).
+ * Only when the notes carry no Surgeon or Patient line — a labelled booking is
+ * a booking whatever its title says.
+ */
+const SOCIAL_OR_ADMIN = /\b(christmas|xmas|party|parties|dinner|lunch|breakfast|drinks|function|celebration|farewell|birthday|bbq|barbecue|renewal|subscription|reminder|shutdown|operations resume|office closed)\b/i
+// The portal's own status entries — "Brent — Away · Appointment 12:45–1:30pm",
+// "Mat — RDO", "Aimee — Training · Melbourne", "Ben — Leave". A timed one was
+// read as a case (Brent, 28 Nov 2026: "patient Brent, surgeon Fowler" off the
+// Grape colour); they are "not here", never an operation.
+const PORTAL_STATUS = /^\s*[A-Za-z][A-Za-z'-]*\s+—\s*(?:Away|RDO|Training|Leave)\b/i
+
+export function isNotACase(title, description) {
+  if (PORTAL_STATUS.test(String(title || ''))) return true
+  if (!SOCIAL_OR_ADMIN.test(String(title || ''))) return false
+  const labelled = parseLabelledDescription(plainDescription(description))
+  return !labelled.surgeon && !labelled.patient
+}
+
 export function readBooking(title, description, { colourSurgeon, knownPatient } = {}) {
+  if (isNotACase(title, description)) return null
   // Before anything reads it. See plainDescription: a booking Google stored as
   // HTML has no line breaks the parser can see, so every labelled field runs
   // together and the card comes back blank rather than merely imperfect.
@@ -1608,8 +1655,13 @@ export function readBooking(title, description, { colourSurgeon, knownPatient } 
   // was read first, shown against both. "Mariner (DT LOAN) E4 Global PLIF
   // (Consignment)" came out as "Mariner / E4 Global PLIF · Distributor Loan",
   // saying the cages were on loan when they are on the shelf.
-  const supplies = parseKitSupplies(
-    resolveKit(labelled.kit, labelled.procedure || '') || title)
+  // With no Kit line the title is read for one — but only entries that name a
+  // system we know: "Bruce - Thani" is a patient and a surgeon, and was shown
+  // on the card as a system with "supply?" (Brent, 23 Nov 2026).
+  const kitLine = resolveKit(labelled.kit, labelled.procedure || '')
+  const supplies = kitLine
+    ? parseKitSupplies(kitLine)
+    : parseKitSupplies(title).filter(e => e.navigation || findSystems(e.system).length)
   const operation = cleanOperation(labelled.procedure, { system, context: everything })
     || inferred.operation
   const kit = isLabelled ? undefined : inferred.kit
@@ -1636,7 +1688,15 @@ export function readBooking(title, description, { colourSurgeon, knownPatient } 
     // told. Not inferred from anything — an invented running order is worse
     // than a blank one, because nobody would know to check it.
     listPlace: parseListPlace(labelled.list) || undefined,
+    // ETBS on an RHH case, shown beside the list place (etbs.js).
+    etbs: etbsFrom(labelled.etbs) || undefined,
+    // The booking's own Brainlab billing line, as written (brainlabBilling.js).
+    brainlab: String(labelled.brainlab || '').trim() || undefined,
     navigation: findNavigation(everything).join(' + ') || undefined,
+    // Booked but not used on the day (Brent, 30 Nov 2026).
+    navigationNotUsed: navigationNotUsed(everything) || undefined,
+    // "No usage" tapped on the booking (Brent, 1 Dec 2026).
+    noImplantsUsed: noImplantsUsed(everything) || undefined,
     notRequired: attendanceNotRequired(everything) || undefined,
     // The hospital told us about the case and said nobody from here is wanted
     // in the room. Worth having on the calendar — it is why a theatre is busy
@@ -1653,6 +1713,7 @@ export function readBooking(title, description, { colourSurgeon, knownPatient } 
     // The patient is paying for their own implants. Shown on the card, because
     // it changes what happens on the day and it was being lost in the parse.
     selfFunding: selfFunding || undefined,
+    selfFundingQuote: selfFundingQuote(description) || undefined,
     // What the team wrote in the notes that no field has a name for: why a case
     // moved, who called it in, what still has to be ordered. Every line goes
     // through stripIdentifiers, because free prose is exactly where a date of

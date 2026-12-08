@@ -3,9 +3,20 @@
 // calendar. Service-account JWTs are signed inline with node:crypto so the
 // googleapis dependency is not needed.
 
+import { readBooking, plainDescription, isCancelled } from '../src/clinicalPlan/parse.js'
+import { formatKitSupplies } from '../src/clinicalPlan/kitSupply.js'
+import { redis } from './_redis.js'
+
 const GOOGLE_CALENDAR_ID = process.env.GOOGLE_CALENDAR_ID || 'bookings@technomed.com.au'
 
 export const CALENDAR_SCOPE_WRITE = 'https://www.googleapis.com/auth/calendar'
+// The narrower scope used when acting as bookings@ (domain-wide delegation):
+// events only, not calendar settings or sharing.
+export const CALENDAR_SCOPE_EVENTS = 'https://www.googleapis.com/auth/calendar.events'
+// Staff Leave — "Calendar for TechnoMed Team's Approved Annual/Personal Leave",
+// owned by bookings@. GOOGLE_LEAVE_CALENDAR_ID overrides it.
+export const STAFF_LEAVE_CALENDAR_ID = 'c_3221a8751df15d78f4d747cffc90ab6b78e3218d70151dfaaf22f639f2c95639@group.calendar.google.com'
+const CALENDAR_OWNER = process.env.BOOKINGS_MAILBOX || 'bookings@technomed.com.au'
 export const CALENDAR_SCOPE_READONLY = 'https://www.googleapis.com/auth/calendar.readonly'
 
 // Google Calendar event colour ID 3 is Grape.
@@ -52,7 +63,50 @@ export function serviceAccountEmail() {
   }
 }
 
+// ─── Google sign-in, kept for its hour (Brent, 11 Nov 2026: "loading times in
+// the booking … phone battery being drained") ───────────────────────────────
+// Every request used to sign a fresh token and wait on Google's token server
+// before it could ask for a single event — a few hundred milliseconds on every
+// week load, every booking opened, every save. A token lasts an hour; it is
+// now kept in the instance's memory and in Redis (so a cold instance does not
+// have to sign again) until five minutes before it runs out.
+const TOKEN_MARGIN_S = 300
+const memoryTokens = new Map()
+const tokenCacheOn = () => !process.env.VITEST || process.env.GOOGLE_TOKEN_CACHE === 'on'
+const tokenKey = (scope, impersonate) => `google:token:${impersonate || 'sa'}:${scope}`
+
+/** Forget kept tokens — for the tests, and after Google refuses one. */
+export function forgetGoogleTokens() { memoryTokens.clear() }
+
+// ─── The calendar's version (Brent, 11 Nov 2026: speed) ──────────────────────
+// Bumped after every write the portal makes to Google, so the shared copy of
+// the week (`handleWeek` in api/calendar/today.js) is never served after the
+// portal itself has changed a booking. Fire and forget: a failed bump costs at
+// most the twenty seconds the copy lives.
+export const CAL_VERSION_KEY = 'cal:version'
+export function calendarChanged() {
+  redis('incr', CAL_VERSION_KEY).catch(() => {})
+}
+
 export async function getGoogleToken(scope = CALENDAR_SCOPE_WRITE, { impersonate } = {}) {
+  if (!tokenCacheOn()) return signGoogleToken(scope, { impersonate })
+  const key = tokenKey(scope, impersonate)
+  const now = Math.floor(Date.now() / 1000)
+  const held = memoryTokens.get(key)
+  if (held && held.exp - TOKEN_MARGIN_S > now) return held.token
+  try {
+    const raw = await redis('get', key)
+    const kept = raw ? JSON.parse(raw) : null
+    if (kept?.token && kept.exp - TOKEN_MARGIN_S > now) { memoryTokens.set(key, kept); return kept.token }
+  } catch { /* Redis unavailable: sign as before */ }
+  const { token, expiresIn } = await signGoogleToken(scope, { impersonate, withExpiry: true })
+  const entry = { token, exp: now + (Number(expiresIn) || 3600) }
+  memoryTokens.set(key, entry)
+  redis('set', key, JSON.stringify(entry), 'EX', String(Math.max(60, entry.exp - now - TOKEN_MARGIN_S))).catch(() => {})
+  return token
+}
+
+async function signGoogleToken(scope, { impersonate, withExpiry = false } = {}) {
   const serviceAccountJson = process.env.GOOGLE_SERVICE_ACCOUNT_JSON
   if (!serviceAccountJson) throw new Error('GOOGLE_SERVICE_ACCOUNT_JSON not configured')
 
@@ -112,7 +166,7 @@ export async function getGoogleToken(scope = CALENDAR_SCOPE_WRITE, { impersonate
     }
     throw new Error(`Google auth failed: ${tokenData.error_description || tokenData.error || 'unknown error'}`)
   }
-  return tokenData.access_token
+  return withExpiry ? { token: tokenData.access_token, expiresIn: tokenData.expires_in } : tokenData.access_token
 }
 
 export async function addCalendarEvent({ name, division, startDate, endDate, leaveType, reason }) {
@@ -155,19 +209,38 @@ export async function addCalendarEvent({ name, division, startDate, endDate, lea
   // only as a fallback, because a staff member filing leave at nine on a
   // Sunday night must not be told to come back when somebody has fixed a
   // sharing setting — the request still has to land somewhere.
-  const leaveCalendar = (process.env.GOOGLE_LEAVE_CALENDAR_ID || '').trim()
-  const targets = leaveCalendar
-    ? [{ id: leaveCalendar, preferred: true }, { id: GOOGLE_CALENDAR_ID, preferred: false }]
-    : [{ id: GOOGLE_CALENDAR_ID, preferred: false }]
+  //
+  // Written *as bookings@*, which owns Staff Leave, where it can be. Workspace
+  // will not let a calendar be shared for editing with an account outside the
+  // domain, and the service account is one — so "Make changes to events" is
+  // greyed out for it on Staff Leave (Brent, 2 Nov 2026). Acting as bookings@
+  // needs only the calendar.events scope added to the domain-wide delegation
+  // the bookings inbox already uses. Until that is granted, the token is
+  // refused and this carries on exactly as before.
+  const leaveCalendar = (process.env.GOOGLE_LEAVE_CALENDAR_ID || STAFF_LEAVE_CALENDAR_ID).trim()
+  const asOwner = async () => getGoogleToken(CALENDAR_SCOPE_EVENTS, { impersonate: CALENDAR_OWNER })
+  const targets = [
+    { id: leaveCalendar, preferred: true, token: asOwner },
+    { id: leaveCalendar, preferred: true, token: async () => token },
+    { id: GOOGLE_CALENDAR_ID, preferred: false, token: async () => token }
+  ]
 
   let lastError = null
   for (const target of targets) {
+    let bearer
+    try {
+      bearer = await target.token()
+    } catch (err) {
+      // Delegation not granted (yet): try the next way in.
+      lastError = { message: err.message }
+      continue
+    }
     const res = await fetch(
       `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(target.id)}/events`,
       {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${token}`,
+          Authorization: `Bearer ${bearer}`,
           'Content-Type': 'application/json'
         },
         body: JSON.stringify(event)
@@ -176,13 +249,14 @@ export async function addCalendarEvent({ name, division, startDate, endDate, lea
 
     const result = await res.json()
     if (!result.error) {
+      calendarChanged()
       return {
         eventId: result.id,
         eventLink: result.htmlLink,
         calendarId: target.id,
         // Said out loud so the caller can say it too. A silent fallback would
         // recreate the duplicate quietly, which is the bug this is fixing.
-        fellBack: !target.preferred && targets.length > 1
+        fellBack: !target.preferred
       }
     }
     lastError = result.error
@@ -193,6 +267,212 @@ export async function addCalendarEvent({ name, division, startDate, endDate, lea
   }
 
   throw new Error(lastError?.message || 'Google Calendar error')
+}
+
+// ─── TOIL taken on a timesheet, ahead of time (Brent, 12 Nov 2026) ──────────
+// "If it's prospective then we want the TOIL added to the calendar like a
+// leave day or an RDO." A day of TOIL typed on a timesheet for today or later
+// goes on the Staff Leave calendar, one all-day entry per day, written the way
+// approved leave is (as bookings@ where it can be, else the service account).
+// A day taken off the timesheet comes off the calendar; a past day is never
+// added — the leave calendar is for planning.
+
+const nextDay = d => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10) }
+const fmtHours = h => `${Math.round(Number(h) * 100) / 100}h`
+
+async function leaveCalendarWays() {
+  const leaveCalendar = (process.env.GOOGLE_LEAVE_CALENDAR_ID || STAFF_LEAVE_CALENDAR_ID).trim()
+  return [
+    { id: leaveCalendar, token: () => getGoogleToken(CALENDAR_SCOPE_EVENTS, { impersonate: CALENDAR_OWNER }) },
+    { id: leaveCalendar, token: () => getGoogleToken(CALENDAR_SCOPE_WRITE) },
+    { id: GOOGLE_CALENDAR_ID, token: () => getGoogleToken(CALENDAR_SCOPE_WRITE) }
+  ]
+}
+
+/**
+ * One request to the Staff Leave calendar, the way TOIL and leave are written
+ * (as bookings@ where it can be, else the service account, else the bookings
+ * calendar). Used by Away entries (api/_away.js). A calendarId pins it to where
+ * an entry already is. Returns { ok, calendarId, data } or { ok: false, error }.
+ */
+export async function leaveCalendarRequest(method, calendarId, path = '', body = null) {
+  const ways = await leaveCalendarWays()
+  let last = ''
+  for (const way of ways.filter(w => !calendarId || w.id === calendarId)) {
+    let bearer
+    try { bearer = await way.token() } catch (err) { last = err.message; continue }
+    const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(way.id)}/events${path}`, {
+      method, headers: { Authorization: `Bearer ${bearer}`, 'Content-Type': 'application/json' },
+      ...(body ? { body: JSON.stringify(body) } : {})
+    })
+    if (res.ok || (method === 'DELETE' && (res.status === 404 || res.status === 410))) {
+      if (method !== 'GET') calendarChanged()
+      return { ok: true, calendarId: way.id, data: method === 'DELETE' ? null : await res.json().catch(() => ({})) }
+    }
+    last = `${res.status}`
+    if (res.status !== 403 && res.status !== 404) break
+  }
+  return { ok: false, error: last }
+}
+
+/**
+ * @param {object} input
+ * @param {string} input.name        the person
+ * @param {object} input.want        { day: hours } — today and later only
+ * @param {object} input.existing    { day: { eventId, calendarId, hours } } written before
+ * @returns {Promise<{ entries: object, errors: string[] }>} the entries now on the calendar
+ */
+export async function syncToilCalendar({ name, want = {}, existing = {}, today }) {
+  const entries = { ...existing }
+  const errors = []
+  const ways = await leaveCalendarWays()
+  const call = async (method, calendarId, path, body) => {
+    let last = ''
+    for (const way of ways.filter(w => !calendarId || w.id === calendarId)) {
+      let bearer
+      try { bearer = await way.token() } catch (err) { last = err.message; continue }
+      const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(way.id)}/events${path}`, {
+        method, headers: { Authorization: `Bearer ${bearer}`, 'Content-Type': 'application/json' },
+        ...(body ? { body: JSON.stringify(body) } : {})
+      })
+      if (res.ok || (method === 'DELETE' && (res.status === 404 || res.status === 410))) {
+        return { ok: true, calendarId: way.id, data: method === 'DELETE' ? null : await res.json().catch(() => ({})) }
+      }
+      last = `${res.status}`
+      if (res.status !== 403 && res.status !== 404) break
+    }
+    return { ok: false, error: last }
+  }
+  const event = (day, hours) => ({
+    summary: `${name} — TOIL (${fmtHours(hours)})`,
+    description: [`Employee: ${name}`, 'Leave type: TOIL', `Hours: ${hours}`, '',
+      'Taken on a timesheet in the TechnoMed Portal'].join('\n'),
+    start: { date: day }, end: { date: nextDay(day) },
+    colorId: GRAPE_COLOR_ID, transparency: 'transparent'
+  })
+
+  for (const [day, was] of Object.entries(existing)) {
+    if (today && day < today) continue
+    if (Number(want[day]) > 0) continue
+    const done = await call('DELETE', was.calendarId, `/${encodeURIComponent(was.eventId)}`)
+    if (done.ok) delete entries[day]
+    else errors.push(`Could not take TOIL off the calendar for ${day}`)
+  }
+  for (const [day, hours] of Object.entries(want)) {
+    if (today && day < today) continue
+    const was = existing[day]
+    if (was && Number(was.hours) === Number(hours)) continue
+    const done = was
+      ? await call('PATCH', was.calendarId, `/${encodeURIComponent(was.eventId)}`, event(day, hours))
+      : await call('POST', null, '', event(day, hours))
+    if (done.ok) entries[day] = { eventId: was?.eventId || done.data?.id, calendarId: done.calendarId, hours: Number(hours) }
+    else errors.push(`Could not put TOIL on the calendar for ${day}`)
+  }
+  if (JSON.stringify(entries) !== JSON.stringify(existing)) calendarChanged()
+  return { entries, errors }
+}
+
+/**
+ * Moves an approved leave's calendar entry to its amended dates (Brent, 11 Nov
+ * 2026). The entry is found by the id kept at approval, or — for leave
+ * approved before ids were kept — by its title on its old first day, on the
+ * Staff Leave calendar and then the bookings one. Edited in place, never a
+ * second entry: two entries for one leave is the duplicate this calendar has
+ * already been through. Returns { updated, eventId } or { updated: false }.
+ */
+export async function updateLeaveEvent(before, after) {
+  const leaveCalendar = (process.env.GOOGLE_LEAVE_CALENDAR_ID || STAFF_LEAVE_CALENDAR_ID).trim()
+  const sa = await getGoogleToken(CALENDAR_SCOPE_WRITE)
+  const ways = [
+    async () => getGoogleToken(CALENDAR_SCOPE_EVENTS, { impersonate: CALENDAR_OWNER }),
+    async () => sa
+  ]
+  const label = LEAVE_LABELS[after.leaveType] || after.leaveType
+  const dayAfter = d => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10) }
+  const patch = {
+    summary: `${after.name} — ${label}`,
+    start: { date: after.startDate },
+    end: { date: dayAfter(after.endDate) },
+    description: [`Employee: ${after.name}`, `Division: ${after.division || ''}`, `Leave type: ${label}`,
+      ...(after.totalHours ? [`Hours: ${after.totalHours}`] : []), `Reason: ${after.reason || ''}`, '',
+      'Submitted via TechnoMed Leave Portal (amended)'].join('\n')
+  }
+
+  const candidates = before.calendar?.eventId
+    ? [{ calendarId: before.calendar.calendarId || leaveCalendar, eventId: before.calendar.eventId }]
+    : []
+  for (const calendarId of [leaveCalendar, GOOGLE_CALENDAR_ID]) {
+    if (candidates.length) break
+    for (const way of ways) {
+      let bearer
+      try { bearer = await way() } catch { continue }
+      const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events`
+        + `?timeMin=${encodeURIComponent(`${before.startDate}T00:00:00Z`)}&timeMax=${encodeURIComponent(`${dayAfter(before.startDate)}T23:59:59Z`)}`
+        + `&singleEvents=true&q=${encodeURIComponent(before.name)}`
+      const res = await fetch(url, { headers: { Authorization: `Bearer ${bearer}` } })
+      const data = await res.json().catch(() => ({}))
+      if (data.error) continue
+      const hit = (data.items || []).find(e => String(e.summary || '').startsWith(`${before.name} — `) && e.start?.date === before.startDate)
+      if (hit) { candidates.push({ calendarId, eventId: hit.id }); break }
+    }
+  }
+  for (const { calendarId, eventId } of candidates) {
+    for (const way of ways) {
+      let bearer
+      try { bearer = await way() } catch { continue }
+      const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`, {
+        method: 'PATCH', headers: { Authorization: `Bearer ${bearer}`, 'Content-Type': 'application/json' }, body: JSON.stringify(patch)
+      })
+      if (res.ok) { calendarChanged(); return { updated: true, eventId, calendarId } }
+    }
+  }
+  return { updated: false }
+}
+
+/**
+ * Takes a cancelled leave application's entry off the calendar (Erin, 1 Dec
+ * 2026: "a 'cancel leave' button … cancel the leave and keep the record").
+ * The entry kept at approval, else found by title on its first day, as
+ * updateLeaveEvent finds it. { removed, eventId } or { removed: false }.
+ */
+export async function removeLeaveEvent(app) {
+  const leaveCalendar = (process.env.GOOGLE_LEAVE_CALENDAR_ID || STAFF_LEAVE_CALENDAR_ID).trim()
+  const sa = await getGoogleToken(CALENDAR_SCOPE_WRITE)
+  const ways = [
+    async () => getGoogleToken(CALENDAR_SCOPE_EVENTS, { impersonate: CALENDAR_OWNER }),
+    async () => sa
+  ]
+  const dayAfter = d => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10) }
+  const candidates = app.calendar?.eventId
+    ? [{ calendarId: app.calendar.calendarId || leaveCalendar, eventId: app.calendar.eventId }]
+    : []
+  for (const calendarId of [leaveCalendar, GOOGLE_CALENDAR_ID]) {
+    if (candidates.length) break
+    for (const way of ways) {
+      let bearer
+      try { bearer = await way() } catch { continue }
+      const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events`
+        + `?timeMin=${encodeURIComponent(`${app.startDate}T00:00:00Z`)}&timeMax=${encodeURIComponent(`${dayAfter(app.startDate)}T23:59:59Z`)}`
+        + `&singleEvents=true&q=${encodeURIComponent(app.name)}`
+      const res = await fetch(url, { headers: { Authorization: `Bearer ${bearer}` } })
+      const data = await res.json().catch(() => ({}))
+      if (data.error) continue
+      const hit = (data.items || []).find(e => String(e.summary || '').startsWith(`${app.name} — `) && e.start?.date === app.startDate)
+      if (hit) { candidates.push({ calendarId, eventId: hit.id }); break }
+    }
+  }
+  for (const { calendarId, eventId } of candidates) {
+    for (const way of ways) {
+      let bearer
+      try { bearer = await way() } catch { continue }
+      const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`, {
+        method: 'DELETE', headers: { Authorization: `Bearer ${bearer}` }
+      })
+      // 410: already gone, which is the outcome wanted.
+      if (res.ok || res.status === 410) { calendarChanged(); return { removed: true, eventId, calendarId } }
+    }
+  }
+  return { removed: false }
 }
 
 // ─── Marking who attended a case ──────────────────────────────────────────────
@@ -256,9 +536,15 @@ export async function markAttendance({ date, patientSurname, firstName }) {
 
   const event = matches[0]
   const summary = String(event.summary || '')
+  // What the booking says was being done, for the registrar text (Brent,
+  // 4 Nov 2026: "the portal should automatically give the rep a list of the
+  // levels based on the booking"). Procedure and kit only — no identifiers.
+  const booking = bookingFacts(event)
   // Idempotent: scanning a second page, or re-saving, must not produce
   // "(Brent) (Brent)".
-  if (summary.includes(tag)) return { updated: false, reason: 'already recorded', title: summary }
+  if (summary.includes(tag) || namedInBrackets(summary, firstName)) {
+    return { updated: false, reason: 'already recorded', title: summary, booking }
+  }
 
   const title = `${summary} ${tag}`.replace(/\s+/g, ' ').trim()
   const patched = await fetch(`${base}/${encodeURIComponent(event.id)}`, {
@@ -268,9 +554,149 @@ export async function markAttendance({ date, patientSurname, firstName }) {
   })
   if (!patched.ok) {
     const detail = await patched.text()
-    return { updated: false, reason: `could not update the booking (${patched.status}): ${detail.slice(0, 160)}` }
+    return { updated: false, reason: `could not update the booking (${patched.status}): ${detail.slice(0, 160)}`, booking }
   }
-  return { updated: true, title }
+  calendarChanged()
+  return { updated: true, title, booking }
+}
+
+/**
+ * Whether the title already names this person inside a bracket of reps —
+ * "(Mat/Aimee)" names Aimee, so filing her usage must not add "(Aimee)" again
+ * (Rowley, 4 Nov 2026: "Rowley DIPLOMAT - Fowler (Mat/Aimee) (Aimee)").
+ */
+export function namedInBrackets(summary, firstName) {
+  const who = String(firstName || '').trim().toLowerCase()
+  if (!who) return false
+  return [...String(summary || '').matchAll(/\(([^)]*)\)/g)]
+    .some(m => m[1].split(/[\/,&+]|\band\b/i).map(x => x.trim().toLowerCase()).includes(who))
+}
+
+/**
+ * The procedure and kit of the one booking on that day naming this patient —
+ * read-only, for the usage review's loan check. Null when there is none, or
+ * more than one (the same rule as markAttendance: never guess between two).
+ */
+export async function findBookingFacts({ date, patientSurname }) {
+  const surname = String(patientSurname || '').trim().toLowerCase()
+  if (!surname || !/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) return null
+  const calendarId = getCalendarId()
+  if (!calendarId) return null
+  const token = await getGoogleToken(CALENDAR_SCOPE_READONLY)
+  // The day itself, then two days either side: a form's date is handwritten
+  // and is sometimes a day out (Toni, 19 Nov 2026: a form dated the 19th for a
+  // case booked on the 18th found no booking, so its kit said nothing).
+  const shift = n => { const d = new Date(`${date}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
+  const params = new URLSearchParams({
+    timeMin: `${shift(-2)}T00:00:00+11:00`,
+    timeMax: `${shift(2)}T23:59:59+10:00`,
+    singleEvents: 'true',
+    maxResults: '250'
+  })
+  const listed = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events?${params}`,
+    { headers: { Authorization: `Bearer ${token}` } })
+  if (!listed.ok) return null
+  const matches = ((await listed.json()).items || []).filter(e => String(e.summary || '').toLowerCase().includes(surname))
+  const dayOf = e => String(e.start?.dateTime || e.start?.date || '').slice(0, 10)
+  const sameDay = matches.filter(e => dayOf(e) === date)
+  if (sameDay.length) return sameDay.length === 1 ? bookingFacts(sameDay[0]) : null
+  return matches.length === 1 ? bookingFacts(matches[0]) : null
+}
+
+/**
+ * The one live booking ahead for a surname (Brent, 3 Dec 2026: a CNS quote
+ * request was held for want of the surgeon and procedure when the calendar
+ * already had the case). Searched from `from` for `days`; cancelled bookings
+ * are left out; two or more different days and nothing is guessed (null).
+ */
+export async function findUpcomingBooking({ patientSurname, from, days = 150, day = '' }) {
+  const surname = String(patientSurname || '').trim().toLowerCase()
+  if (surname.length < 2 || !/^\d{4}-\d{2}-\d{2}$/.test(String(from || ''))) return null
+  const calendarId = getCalendarId()
+  if (!calendarId) return null
+  const token = await getGoogleToken(CALENDAR_SCOPE_READONLY)
+  const dayOf = e => String(e.start?.dateTime || e.start?.date || '').slice(0, 10)
+  const ask = async params => {
+    const listed = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events?${new URLSearchParams({ singleEvents: 'true', orderBy: 'startTime', maxResults: '100', ...params })}`,
+      { headers: { Authorization: `Bearer ${token}` } })
+    if (!listed.ok) return []
+    return ((await listed.json()).items || [])
+      // A whole word of the title (Brent, 8 Dec 2026: "adam" found an
+      // "Adamson" booking months away for a quote).
+      .filter(e => new RegExp(`(^|[^a-z])${surname.replace(/[^a-z0-9]/g, m => `\\${m}`)}($|[^a-z])`).test(String(e.summary || '').toLowerCase()))
+      .filter(e => !isCancelled(String(e.summary || ''), String(e.description || '')))
+  }
+  const end = new Date(`${from}T00:00:00Z`); end.setUTCDate(end.getUTCDate() + days)
+  let live = await ask({ q: surname, timeMin: `${from}T00:00:00+11:00`, timeMax: end.toISOString() })
+  // Google's search can miss a booking made minutes ago (Brent, 3 Dec 2026:
+  // booked at 5:21pm, the quote request still held at 6pm). With the day the
+  // request names, that day is read whole instead.
+  if (!live.length && /^\d{4}-\d{2}-\d{2}$/.test(String(day || '')) && day >= from) {
+    const next = new Date(`${day}T00:00:00Z`); next.setUTCDate(next.getUTCDate() + 1)
+    live = await ask({ timeMin: `${day}T00:00:00+11:00`, timeMax: `${next.toISOString().slice(0, 10)}T00:00:00+11:00` })
+  }
+  if (!live.length || new Set(live.map(dayOf)).size > 1) return null
+  const facts = bookingFacts(live[0])
+  return facts ? { ...facts, date: dayOf(live[0]), eventId: live[0].id } : null
+}
+
+/**
+ * The self-funding line on a booking (Toni via Brent, 8 Dec 2026: "if the quote
+ * has been done and sent via portal … Apply a SELF FUNDING button/flag on the
+ * portal booking … the quote could also be hyperlinked"). One line of the
+ * description, "Self funding: QU-0492", added once; the title is left alone.
+ */
+export const selfFundingLine = number => `Self funding: ${String(number || '').trim()}`
+export function descriptionWithSelfFunding(description, number) {
+  const text = String(description || '')
+  const num = String(number || '').trim()
+  if (!num) return null
+  if (text.toLowerCase().includes(num.toLowerCase())) return null
+  return (text.trim() ? `${text.trimEnd()}\n\n` : '') + selfFundingLine(num)
+}
+
+export async function markSelfFunding({ eventId, quoteNumber }) {
+  const calendarId = getCalendarId()
+  if (!calendarId || !eventId) return { updated: false, reason: 'no booking' }
+  const token = await getGoogleToken(CALENDAR_SCOPE_WRITE)
+  const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`
+  const got = await fetch(url, { headers: { Authorization: `Bearer ${token}` } })
+  if (!got.ok) return { updated: false, reason: `could not read the booking (${got.status})` }
+  const event = await got.json()
+  const description = descriptionWithSelfFunding(plainDescription(String(event.description || '')), quoteNumber)
+  if (description === null) return { updated: false, reason: 'already on the booking' }
+  const patched = await fetch(url, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(event.etag ? { 'If-Match': event.etag } : {}) },
+    body: JSON.stringify({ description })
+  })
+  if (!patched.ok) return { updated: false, reason: `could not update the booking (${patched.status})` }
+  calendarChanged()
+  return { updated: true }
+}
+
+/** The procedure and kit a booking names, read the way the week reads it. */
+function bookingFacts(event) {
+  try {
+    const read = readBooking(String(event.summary || ''), String(event.description || ''))
+    return {
+      procedure: String(read?.operation || '').slice(0, 200),
+      // Whose case it is and where, so a usage whose form leaves the surgeon
+      // or hospital unreadable is filed under the booking's (Brent, 2 Dec
+      // 2026: "The portal knows it's booked under Dubey").
+      surgeon: String(read?.surgeon || '').slice(0, 60),
+      hospital: String(read?.hospital || event.location || '').slice(0, 60),
+      kit: String(read?.kit || read?.system || '').slice(0, 200),
+      // Each system with its supply, "Mariner MIS (Distributor Loan) / …",
+      // for the usage review's loan check (src/usageLoanCheck.js).
+      supplyKit: formatKitSupplies(read?.supplies || []).slice(0, 300),
+      // The self-funding quote sent for it (Brent, 9 Dec 2026: the quote goes
+      // with the usage email), "QU-0492" or ''.
+      selfFundingQuote: String(read?.selfFundingQuote || '')
+    }
+  } catch {
+    return null
+  }
 }
 
 
@@ -311,6 +737,7 @@ export async function updateCalendarEvent(eventId, patch, { etag } = {}) {
   if (!res.ok) {
     throw new Error(`Calendar update failed (${res.status}): ${await res.text()}`)
   }
+  calendarChanged()
   return res.json()
 }
 
@@ -323,7 +750,14 @@ export async function getCalendarEvent(eventId) {
     + `/events/${encodeURIComponent(eventId)}`,
     { headers: { Authorization: `Bearer ${token}` } })
   if (!res.ok) throw new Error(`Could not read the booking (${res.status})`)
-  return res.json()
+  const event = await res.json()
+  // Notes Google stored as HTML (touched in its web page, Outlook, a forwarded
+  // invitation) come back as plain lines. Edit booking read them raw and every
+  // field ran together — "Gupta<br>Patient: Brandall<br>Date: …" in the
+  // surgeon box and the rest blank (Brent, 11 Nov 2026). Every edit path reads
+  // the booking through here, so a save writes plain lines back.
+  if (event.description) event.description = plainDescription(event.description)
+  return event
 }
 
 
@@ -359,7 +793,7 @@ export async function getCalendarEvent(eventId) {
  * wants to be. It also keeps tidyDay away from it: that only moves entries with
  * a start time, and a task being shuffled into a theatre slot would be absurd.
  */
-export async function createTaskEvent({ summary, description, date, colorId }) {
+export async function createTaskEvent({ summary, description, date, colorId, extendedProperties }) {
   const token = await getGoogleToken(CALENDAR_SCOPE_WRITE)
   const calendarId = getCalendarId()
 
@@ -376,6 +810,7 @@ export async function createTaskEvent({ summary, description, date, colorId }) {
     transparency: 'transparent'
   }
   if (colorId) body.colorId = String(colorId)
+  if (extendedProperties) body.extendedProperties = extendedProperties
 
   const res = await fetch(
     `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events`,
@@ -386,6 +821,7 @@ export async function createTaskEvent({ summary, description, date, colorId }) {
     })
 
   if (!res.ok) throw new Error(`Could not add the task (${res.status}): ${await res.text()}`)
+  calendarChanged()
   return res.json()
 }
 
@@ -416,6 +852,7 @@ export async function createBookingEvent({
     })
 
   if (!res.ok) throw new Error(`Could not create the booking (${res.status}): ${await res.text()}`)
+  calendarChanged()
   return res.json()
 }
 
@@ -445,5 +882,6 @@ export async function deleteCalendarEvent(eventId, { etag } = {}) {
   if (!res.ok && res.status !== 410) {
     throw new Error(`Could not delete the booking (${res.status}): ${await res.text()}`)
   }
+  calendarChanged()
   return { ok: true }
 }
