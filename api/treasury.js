@@ -12,6 +12,8 @@ import {
   holdingsView, atoOutlook, cashForecast, weekStart, TRUST_CATEGORIES
 } from '../src/treasury/logic.js'
 import { mapTracker } from '../src/treasury/importMap.js'
+import { syncBas, readBas, markLodged, unmarkLodged, saveBasSettings, resetBas } from './_treasuryBas.js'
+import { lastFinishedQuarter } from '../src/treasury/bas.js'
 import { todayStr } from '../src/clinicalPlan/week.js'
 
 // ─── Treasury ────────────────────────────────────────────────────────────────
@@ -46,6 +48,9 @@ const str = (v, max = 200) => (v == null ? '' : String(v).slice(0, max))
 const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4)
 
 class Invalid extends Error {}
+
+/** A quarter as its first month, 'YYYY-01|04|07|10'; the last finished one if not given. */
+const quarterParam = v => (typeof v === 'string' && /^\d{4}-(01|04|07|10)$/.test(v) ? v : lastFinishedQuarter(today()))
 
 async function settings() {
   return { ...DEFAULT_SETTINGS, ...(await tget('settings', {})) }
@@ -370,6 +375,30 @@ const ACTIONS = {
     return res.json({ added, report })
   },
 
+  // ─── BAS ─────────────────────────────────────────────────────────────────
+  // Worked out from Xero's ledger, read-only. Lodging is done by a person on
+  // the ATO portal or in Xero; this records that it was, and what.
+
+  async bas(req, res) {
+    return res.json(await readBas({ quarter: quarterParam(req.query.quarter), today: today() }))
+  },
+  async 'bas-sync'(req, res) {
+    if (req.body?.reset === true) await resetBas()
+    return res.json(await syncBas({ today: today() }))
+  },
+  async 'bas-settings'(req, res) {
+    const out = await saveBasSettings(req.body?.settings || {}, quarterParam(req.body?.quarter))
+    if (!out) throw new Invalid('Those settings were not accepted — account codes are letters and digits, rates 0–100.')
+    return res.json(out)
+  },
+  async 'bas-lodged'(req, res) {
+    const quarter = quarterParam(req.body?.quarter)
+    if (req.body?.undo) { await unmarkLodged(str(req.body?.id, 40)); return res.json({ ok: true }) }
+    const entry = await markLodged({ quarter, id: str(req.body?.id, 40), reference: req.body?.reference, schedule: req.body?.schedule !== false, today: today() })
+    if (!entry) throw new Invalid('That statement is not part of this quarter.')
+    return res.json({ entry })
+  },
+
   async audit(req, res) { return res.json({ entries: await readAudit(300) }) },
 
   async status(req, res) {
@@ -407,6 +436,7 @@ async function cron(req, res) {
     const snaps = await tget('snapshots', [])
     if (!snaps.some(s => s.month === month && !s.imported)) out.snapshot = (await takeSnapshot()).month
   } catch { out.snapshot = 'failed' }
+  try { out.bas = (await syncBas({ today: today(), maxPages: 5 })).read } catch { out.bas = 'failed' }
   await audit({ email: 'cron', action: 'cron', ok: true })
   return res.json(out)
 }
@@ -430,7 +460,7 @@ export default async function handler(req, res) {
     if (!session) return
     if (!fn) return notFound(res)
     // Writes are POSTs. A GET that changed something could be fired by a link.
-    const reads = new Set(['access', 'home', 'price', 'bitcoin', 'xero', 'holdings', 'dca', 'cash', 'trust', 'snapshots', 'audit', 'status'])
+    const reads = new Set(['access', 'home', 'price', 'bitcoin', 'xero', 'holdings', 'dca', 'cash', 'trust', 'snapshots', 'audit', 'status', 'bas'])
     if (!reads.has(action) && req.method !== 'POST') return notFound(res)
     return await fn(req, res, session)
   } catch (err) {
