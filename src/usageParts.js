@@ -98,9 +98,42 @@ function partsOverall(items = []) {
   return out
 }
 
+// ─── Learning, scoped (Brent, 8 Dec 2026: "The portal needs to continually
+// learn … Every time we feed it information, we want it to improve") ─────────
+// A pattern is counted per system and, beside it, per system + surgeon,
+// system + kind of operation, and all three — keys "Diplomat",
+// "Diplomat|s:thani", "Diplomat|o:revision", "Diplomat|s:thani|o:revision".
+// A usage is judged against the narrowest one with enough cases.
+
+/** "revision" for a case adding to or taking out hardware already in, else "primary". */
+export function operationKind(procedure) {
+  return /revis|extens|extend|redo|re-?do|remov|r\/o\b|romw|connect|exchange|take\s*back|return to theatre|\brtt\b/i.test(String(procedure || '')) ? 'revision' : 'primary'
+}
+
+const surgeonKey = s => String(s || '').trim().toLowerCase().replace(/[^a-z-]/g, '')
+
+/** The pattern keys a usage of this system counts under, narrowest first. */
+export function scopeKeys(system, { surgeon, procedure } = {}) {
+  const s = surgeonKey(surgeon)
+  const o = operationKind(procedure)
+  const keys = []
+  if (s) keys.push(`${system}|s:${s}|o:${o}`, `${system}|s:${s}`)
+  keys.push(`${system}|o:${o}`, system)
+  return keys
+}
+
+/** Words for a scope key: "Thani's Diplomat revision", "Diplomat (not revision)", "Diplomat". */
+export function scopeWords(key, surgeonName) {
+  const [system, ...rest] = key.split('|')
+  const s = rest.find(r => r.startsWith('s:'))
+  const o = rest.find(r => r.startsWith('o:'))?.slice(2)
+  const who = s ? `${surgeonName || s.slice(2).replace(/^./, c => c.toUpperCase())}'s ` : ''
+  return `${who}${system}${o === 'revision' ? ' revision' : o === 'primary' ? ' (not revision)' : ''}`
+}
+
 /**
- * What earlier usages hold, per system: { Diplomat: { cases: 24, parts: { tulip: 23, … } } }.
- * Removed records and tests are left out. Counts usages, not items.
+ * What earlier usages hold: { key: { cases, parts: { tulip: 23, … } } } for every
+ * scope key. Removed records and tests are left out. Counts usages, not items.
  */
 export function learnPatterns(records = []) {
   const out = {}
@@ -108,30 +141,49 @@ export function learnPatterns(records = []) {
     if (!r || r.removed || r.testOnly) continue
     const bySystem = partsBySystem(r.items || [])
     for (const [system, parts] of Object.entries(bySystem)) {
-      out[system] ||= { cases: 0, parts: {} }
-      out[system].cases += 1
-      for (const p of Object.keys(parts)) out[system].parts[p] = (out[system].parts[p] || 0) + 1
+      for (const key of scopeKeys(system, { surgeon: r.surgeonSurname, procedure: r.procedure })) {
+        out[key] ||= { cases: 0, parts: {} }
+        out[key].cases += 1
+        for (const p of Object.keys(parts)) out[key].parts[p] = (out[key].parts[p] || 0) + 1
+      }
     }
   }
   return out
 }
 
-/** Only the systems this usage has — what the review screen needs. */
+/** Only the keys of this usage's systems — what the review screen needs. */
 export function patternsFor(items, patterns) {
+  const systems = new Set(Object.keys(partsBySystem(items)))
   const out = {}
-  for (const s of Object.keys(partsBySystem(items))) if (patterns?.[s]) out[s] = patterns[s]
+  for (const [k, v] of Object.entries(patterns || {})) if (systems.has(k.split('|')[0])) out[k] = v
   return out
 }
 
 export const MIN_CASES = 8
 export const USUAL_SHARE = 0.8
+// A part an amendment had to add (a miss the form really had) makes the
+// portal firmer about it; staff saying "it's right" again and again makes it
+// soften to a note.
+export const CONFIRMED_SHARE = 0.65
+export const QUIET_AFTER = 5
+
+/** Feedback for system + part from the store's flat hash ("Diplomat|tulip|dismissed": "4"). */
+export function feedbackFor(feedback, system, part) {
+  const n = k => Number(feedback?.[`${system}|${part}|${k}`]) || 0
+  return { dismissed: n('dismissed'), confirmed: n('confirmed') }
+}
+
+/** Staff have said "it's right" often enough, and amendments rarely proved it wrong. */
+export function quietened({ dismissed, confirmed }) {
+  return dismissed >= QUIET_AFTER && dismissed >= 4 * (confirmed + 1)
+}
 
 /**
  * What looks missing. Each { kind: 'rule' | 'learned' | 'count', stop, system, part, message }.
  * `stop` ones keep the usage from going until the form is scanned again or the
- * rep ticks that it is right; a count is said only.
+ * rep ticks that it is right; the rest are said only.
  */
-export function partFlags(items = [], patterns = {}) {
+export function partFlags(items = [], patterns = {}, { surgeon, procedure, feedback } = {}) {
   const flags = []
   const bySystem = partsBySystem(items)
   const overall = partsOverall(items)
@@ -149,22 +201,68 @@ export function partFlags(items = [], patterns = {}) {
   }
 
   for (const [system, parts] of Object.entries(bySystem)) {
-    const seen = patterns?.[system]
-    if (!seen || seen.cases < MIN_CASES) continue
+    const key = scopeKeys(system, { surgeon, procedure }).find(k => (patterns?.[k]?.cases || 0) >= MIN_CASES)
+    if (!key) continue
+    const seen = patterns[key]
     for (const part of LEARNED_PARTS) {
       if (parts[part]) continue
       if (part === 'setscrew' && flags.some(f => f.kind === 'rule')) continue
+      const fb = feedbackFor(feedback, system, part)
       const had = seen.parts?.[part] || 0
-      if (had / seen.cases < USUAL_SHARE) continue
+      if (had / seen.cases < (fb.confirmed ? CONFIRMED_SHARE : USUAL_SHARE)) continue
       const [, many] = PART_WORDS[part]
-      flags.push({ kind: 'learned', stop: true, system, part,
-        message: `No ${many} on this ${system} usage — ${had} of the last ${seen.cases} ${system} usages had them. Check the form.` })
+      const whose = scopeWords(key, surgeon && key.includes('|s:') ? surgeon : '')
+      const quiet = quietened(fb)
+      flags.push({ kind: 'learned', stop: !quiet, system, part, scope: key,
+        message: `No ${many} on this ${system} usage — ${had} of the last ${seen.cases} ${whose} usages had them.`
+          + (quiet ? ` Staff have usually said this is right (${fb.dismissed} times), so it is only a note.` : ' Check the form.') })
     }
   }
   return flags
 }
 
 /** The flags that stop the usage until the rep says it is right. */
-export function partsStopping(items, patterns) {
-  return partFlags(items, patterns).filter(f => f.stop)
+export function partsStopping(items, patterns, context) {
+  return partFlags(items, patterns, context).filter(f => f.stop)
+}
+
+/**
+ * Parts an amendment added that the usage lacked for that system — each a
+ * miss the check should have caught. [{ system, part }]
+ */
+export function partsAdded(before = [], after = []) {
+  const was = partsBySystem(before)
+  const now = partsBySystem(after)
+  const out = []
+  for (const [system, parts] of Object.entries(now)) {
+    for (const part of Object.keys(parts)) if (LEARNED_PARTS.includes(part) && !was[system]?.[part]) out.push({ system, part })
+  }
+  return out
+}
+
+/**
+ * What it has learned, for Admin → Usage checks: one row per system, then its
+ * surgeon and operation scopes with enough cases. Each part with its share,
+ * whether it is "usual" (checked), and what staff have said.
+ */
+export function learnedSummary(patterns = {}, feedback = {}) {
+  const systems = [...new Set(Object.keys(patterns).map(k => k.split('|')[0]))].sort()
+  return systems.map(system => {
+    const scopes = Object.entries(patterns)
+      .filter(([k]) => k.split('|')[0] === system)
+      .sort(([a], [b]) => (a === system ? -1 : b === system ? 1 : a.localeCompare(b)))
+      .map(([key, v]) => ({
+        key, words: scopeWords(key), cases: v.cases, enough: v.cases >= MIN_CASES,
+        parts: LEARNED_PARTS.map(part => {
+          const had = v.parts?.[part] || 0
+          const fb = feedbackFor(feedback, system, part)
+          const share = v.cases ? had / v.cases : 0
+          return { part, had, share, usual: v.cases >= MIN_CASES && share >= (fb.confirmed ? CONFIRMED_SHARE : USUAL_SHARE) }
+        }).filter(p => p.had > 0)
+      }))
+    const said = LEARNED_PARTS.map(part => ({ part, ...feedbackFor(feedback, system, part) }))
+      .filter(f => f.dismissed || f.confirmed)
+      .map(f => ({ ...f, quiet: quietened(f) }))
+    return { system, cases: patterns[system]?.cases || 0, scopes, said }
+  })
 }

@@ -199,6 +199,7 @@ export function OfficeHub({ user, onNavigate, treasury = false, events = false }
               <NavCard icon={IconWallet} tint="amber" label="Invoices & quotes" detail="POs, self-funding quotes, supplier quotes, sales reports" onClick={section('invoices')} />
               <NavCard icon={IconFile} tint="navy" label="Brainlab invoice" detail="Each month's AIRO and navigation cases" onClick={section('brainlab')} />
               <NavCard icon={IconFile} tint="teal" label="Price lists" detail="Every distributor's prices and rebate codes" onClick={section('prices')} />
+              <NavCard icon={IconChart} tint="slate" label="Usage checks" detail="What the portal has learned to expect on a usage" onClick={section('learning')} />
               {extras.commissions && (
                 <NavCard icon={IconChart} tint="navy" label="Commissions" detail="Worked out from Xero before the 1st" onClick={section('commissions')} />
               )}

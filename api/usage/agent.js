@@ -24,8 +24,8 @@ import { loanStampFlags, stockConflicts, withStock } from '../../src/usageLoanCh
 import { quantityGaps, quantityGapMessage } from '../../src/usageItemCheck.js'
 import { splitBoostReadings, boostPagesFromWhole, cleanBoostPages, splitPages } from '../_boostPages.js'
 import { splitDtbvReadings, dtbvPagesFromWhole, splitFormPages, DTBV_FORM_FILE } from '../_dtbvPages.js'
-import { partsStopping, patternsFor } from '../../src/usageParts.js'
-import { usagePatterns, cachedPatterns } from '../_usagePatterns.js'
+import { partsStopping, patternsFor, partsAdded } from '../../src/usageParts.js'
+import { usagePatterns, cachedPatterns, partsFeedback, recordDismissed, recordConfirmed } from '../_usagePatterns.js'
 import { snapshotAsRead, portalCorrections, unsignedForms, unsignedMessage, mustSign, boostFormMissing, BOOST_FORM_MISSING, dtbvFormMissing, DTBV_FORM_MISSING } from '../../src/usageCorrections.js'
 import {
   caseFolderPath, saveUsageFiles, dropboxConfigured,
@@ -129,6 +129,7 @@ export default async function handler(req, res) {
     if (action === 'resupply-read') return await handleResupplyRead(req, res)
     if (action === 'resupply-compare') return await handleResupplyCompare(req, res)
     if (action === 'resupply-find') return await handleResupplyFind(req, res)
+    if (action === 'parts-learned') return await handlePartsLearned(req, res)
     if (action === 'resupply-save') return await handleResupplySave(req, res, session)
     // Incident reports (Brent, 1 Dec 2026): api/_incidents.js.
     if (action === 'incidents') return await handleIncidents(req, res, session)
@@ -336,10 +337,14 @@ async function handleScan(req, res, session) {
   // What earlier usages of these systems held (Brent, 8 Dec 2026): the review
   // flags a part nearly all of them had and this one has not. Never fatal.
   try {
-    caseRecord.partPatterns = process.env.VITEST && process.env.USAGE_PATTERNS !== 'on' ? {} : patternsFor(caseRecord.items, await usagePatterns())
+    const live = !(process.env.VITEST && process.env.USAGE_PATTERNS !== 'on')
+    const [patterns, feedback] = live ? await Promise.all([usagePatterns(), partsFeedback()]) : [{}, {}]
+    caseRecord.partPatterns = patternsFor(caseRecord.items, patterns)
+    caseRecord.partFeedback = feedback
   } catch (err) {
     console.error('usage patterns failed:', err.message)
     caseRecord.partPatterns = {}
+    caseRecord.partFeedback = {}
   }
 
   // Each line against its distributor's price list (Brent, 18 Nov 2026): on
@@ -449,12 +454,15 @@ async function handleSave(req, res, session) {
   // Parts missing from the usage (Brent, 8 Dec 2026): screws with no set
   // screws, or a part nearly every earlier usage of the system had. Scanned
   // again, or the rep says the form is right.
-  if (!req.body?.partsChecked) {
-    const patterns = process.env.VITEST && process.env.USAGE_PATTERNS !== 'on' ? (incoming.partPatterns || {}) : ((await cachedPatterns()) || incoming.partPatterns || {})
-    const missing = partsStopping(caseRecord.items, patterns)
-    if (missing.length) {
-      return res.status(400).json({ error: `Check the form before it goes: ${missing.map(f => f.message).join(' ')}`, partsMissing: missing })
-    }
+  // What it says is judged against the surgeon and operation, and against
+  // what staff have told it before (src/usageParts.js).
+  const liveParts = !(process.env.VITEST && process.env.USAGE_PATTERNS !== 'on')
+  const [partPatterns, partFeedback] = liveParts
+    ? await Promise.all([cachedPatterns().then(p => p || incoming.partPatterns || {}), partsFeedback()])
+    : [incoming.partPatterns || {}, incoming.partFeedback || {}]
+  const partsMissing = partsStopping(caseRecord.items, partPatterns, { surgeon: caseRecord.surgeonSurname, procedure: caseRecord.procedure, feedback: partFeedback })
+  if (partsMissing.length && !req.body?.partsChecked) {
+    return res.status(400).json({ error: `Check the form before it goes: ${partsMissing.map(f => f.message).join(' ')}`, partsMissing })
   }
   if (blocking.length) {
     return res.status(400).json({ error: `Complete these before saving: ${blocking.join(', ')}` })
@@ -554,9 +562,14 @@ async function handleSave(req, res, session) {
     ...(stored?.amendments ? { amendments: stored.amendments } : {}),
     createdByEmail: stored?.createdByEmail || session.email,
     createdAt: stored?.createdAt || new Date().toISOString(),
-    updatedAt: new Date().toISOString()
+    updatedAt: new Date().toISOString(),
+    // The warnings the rep said were right, counted once per case.
+    ...(partsMissing.length || stored?.partsDismissed ? { partsDismissed: stored?.partsDismissed || partsMissing.map(f => ({ system: f.system, part: f.part, kind: f.kind })) } : {})
   }
+  delete record.partFeedback
   await saveUsageRecord(record)
+  // Each "it's right" teaches the check (Brent, 8 Dec 2026) — once per case.
+  if (partsMissing.length && !stored?.partsDismissed) await recordDismissed(partsMissing)
 
   const groups = groupByDistributor(record.items)
   const heldBack = record.items.filter(i => !i.excluded && (i.manualReview || !i.distributorKey))
@@ -1148,6 +1161,9 @@ async function handleAmend(req, res, session) {
       updatedAt: now
     }
     await saveUsageRecord(saved)
+    // A part the amendment had to add is a miss the check should catch —
+    // it grows firmer about it (Brent, 8 Dec 2026).
+    await recordConfirmed(partsAdded(record.items || [], amended.items || []))
   }
   const failed = results.filter(r => !r.ok)
   return res.status(failed.length && failed.length === results.length ? 502 : 200)
@@ -1295,6 +1311,16 @@ async function handleOpen(req, res) {
   const link = await temporaryLink(path, { portalFiled: usage })
   // Short-lived by design: the link is fetched per tap and never persisted.
   return res.status(200).json({ url: link.url, name: link.name, expiresInHours: 4 })
+}
+
+// ─── parts-learned: what the usage check has learned (admins) ───────────────
+// Brent, 8 Dec 2026: "so you can see why it flags what it flags". Counts only —
+// no patient, case or lot.
+async function handlePartsLearned(req, res) {
+  const session = await requireAdmin(req, res)
+  if (!session) return
+  const [patterns, feedback] = await Promise.all([usagePatterns(), partsFeedback()])
+  return res.status(200).json({ patterns, feedback })
 }
 
 // ─── list: history ─────────────────────────────────────────

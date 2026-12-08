@@ -1536,6 +1536,24 @@ only); the review shows **Something looks missing** (`data-parts-missing`)
 with **Scan the form again** or **I've checked the form — it's right**
 (`data-parts-checked` → `partsChecked`); `action=save` refuses without one
 (400, `partsMissing`). Amend is not checked. `api/usageParts.test.js`.
+**It keeps learning** (Brent, same day: "The portal needs to continually learn
+… Every time we feed it information, we want it to improve"). Patterns are
+counted per **scope** — `scopeKeys`: system + surgeon + operation kind
+(`operationKind`: revision / extension / removal → revision, else primary),
+system + surgeon, system + operation, system — and a usage is judged by the
+narrowest with `MIN_CASES` ("18 of Thani's last 19 Diplomat (not revision)
+usages"); cache key `usage:patterns:v2`. **Staff teach it**: the hash
+`usage:parts:feedback` (`api/_usagePatterns.js`) counts
+`{system}|{part}|dismissed` — each "I've checked the form — it's right" on a
+learned warning, once per case (`partsDismissed` on the record) — and
+`{system}|{part}|confirmed` — each real amendment that added a part the usage
+lacked (`partsAdded`, in `action=amend`). `quietened` (≥ `QUIET_AFTER` 5
+dismissals and 4× the confirmations + 1) turns that warning into an amber note;
+any confirmation lowers its bar to `CONFIRMED_SHARE` 0.65. The set-screw rule
+is never softened. The scan carries `partFeedback`; save re-reads it.
+**Admin → Usage checks** (`admin/UsageLearning.jsx`, `action=parts-learned`,
+admins; `learnedSummary`): every system, its scopes with each part's share
+(✓ usual), and what staff have said — counts only.
 
 ### Amending a sent usage (Aimee and Brent, 4 Nov 2026)
 

@@ -10,14 +10,15 @@ describe('parts missing from a usage', () => {
   const patterns = readFileSync(join(__dirname, '_usagePatterns.js'), 'utf8')
 
   it('the server refuses the save unless the rep checked the form, before anything is filed or emailed', () => {
-    const at = agent.indexOf('const missing = partsStopping(caseRecord.items, patterns)')
+    const at = agent.indexOf('const partsMissing = partsStopping(caseRecord.items, partPatterns')
     expect(at).toBeGreaterThan(0)
-    expect(agent.slice(at - 400, at)).toMatch(/if \(!req\.body\?\.partsChecked\)/)
-    expect(agent.slice(at, at + 300)).toMatch(/status\(400\)\.json\(\{ error: `Check the form before it goes/)
+    expect(agent.slice(at, at + 500)).toMatch(/if \(partsMissing\.length && !req\.body\?\.partsChecked\)/)
+    expect(agent.slice(at, at + 500)).toMatch(/status\(400\)\.json\(\{ error: `Check the form before it goes/)
     expect(at).toBeLessThan(agent.indexOf('const included = caseRecord.items.filter(i => !i.excluded)'))
   })
   it('the scan carries what earlier usages of its systems held', () => {
-    expect(agent).toMatch(/caseRecord\.partPatterns = .*patternsFor\(caseRecord\.items, await usagePatterns\(\)\)/)
+    expect(agent).toMatch(/caseRecord\.partPatterns = patternsFor\(caseRecord\.items, patterns\)/)
+    expect(agent).toMatch(/caseRecord\.partFeedback = feedback/)
   })
   it('learns from the portal\'s own records, cached, never the Dropbox usage tree', () => {
     expect(patterns).toMatch(/getUsageRecordsBulk\(600\)/)
@@ -31,5 +32,15 @@ describe('parts missing from a usage', () => {
     expect(screen).toMatch(/\(partsStop\.length > 0 && !caseRecord\.partsChecked\)/)
     expect(screen).toMatch(/partsChecked: Boolean\(caseRecord\.partsChecked\)/)
     expect(screen).toMatch(/data-parts-count/)
+  })
+
+  it('learns from staff: each "it\'s right" once per case, each amendment that added a part', () => {
+    expect(agent).toMatch(/if \(partsMissing\.length && !stored\?\.partsDismissed\) await recordDismissed\(partsMissing\)/)
+    expect(agent).toMatch(/await recordConfirmed\(partsAdded\(record\.items \|\| \[\], amended\.items \|\| \[\]\)\)/)
+    expect(patterns).toMatch(/'hincrby', FEEDBACK/)
+  })
+  it('what it has learned is for admins only', () => {
+    const at = agent.indexOf('async function handlePartsLearned')
+    expect(agent.slice(at, at + 200)).toMatch(/requireAdmin/)
   })
 })

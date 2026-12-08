@@ -1102,7 +1102,7 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
     const noDtbvForm = dtbvFormMissing(caseRecord)
     // Parts that look missing (Brent, 8 Dec 2026): screws and no set screws,
     // or a part nearly every earlier usage of the system had.
-    const parts = partFlags(caseRecord.items, caseRecord.partPatterns || {})
+    const parts = partFlags(caseRecord.items, caseRecord.partPatterns || {}, { surgeon: caseRecord.surgeonSurname, procedure: caseRecord.procedure, feedback: caseRecord.partFeedback || {} })
     const partsStop = parts.filter(f => f.stop)
     const partsNote = parts.filter(f => !f.stop)
     const loanBlocked = (loanFlags.length > 0 && !caseRecord.loanConfirmed) || (conflicts.length > 0 && !caseRecord.stockConfirmed)

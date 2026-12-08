@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { partOf, partsBySystem, learnPatterns, partFlags, partsStopping, patternsFor } from './usageParts.js'
+import { partOf, partsBySystem, learnPatterns, partFlags, partsStopping, patternsFor, partsAdded, learnedSummary } from './usageParts.js'
 
 const line = (productName, description, quantity = 1) => ({ productName, description, quantity })
 
@@ -72,7 +72,7 @@ describe('what earlier usages say', () => {
     const items = diplomatFull().filter(i => !/tulip/i.test(i.description))
     const flags = partFlags(items, patterns)
     expect(flags).toEqual([expect.objectContaining({ kind: 'learned', stop: true, system: 'Diplomat', part: 'tulip' })])
-    expect(flags[0].message).toBe('No tulips on this Diplomat usage — 9 of the last 10 Diplomat usages had them. Check the form.')
+    expect(flags[0].message).toBe('No tulips on this Diplomat usage — 9 of the last 10 Diplomat (not revision) usages had them. Check the form.')
   })
   it('needs enough earlier usages before it says anything', () => {
     const few = learnPatterns(history.slice(0, 5))
@@ -84,6 +84,62 @@ describe('what earlier usages say', () => {
   })
   it('skips removed usages and keeps only this usage\'s systems for the screen', () => {
     expect(learnPatterns([{ removed: true, items: diplomatFull() }])).toEqual({})
-    expect(Object.keys(patternsFor(diplomatFull(), { ...patterns, Dakota: { cases: 9, parts: {} } }))).toEqual(['Diplomat'])
+    expect(Object.keys(patternsFor(diplomatFull(), { ...patterns, Dakota: { cases: 9, parts: {} } })).sort()).toEqual(['Diplomat', 'Diplomat|o:primary'])
+  })
+})
+
+describe('it keeps learning (Brent, 8 Dec 2026)', () => {
+  const noTulips = () => diplomatFull().filter(i => !/tulip/i.test(i.description))
+  const rec = (surgeonSurname, procedure, items) => ({ surgeonSurname, procedure, items })
+
+  it('judges by the surgeon and operation once they have enough cases', () => {
+    const history = [
+      ...Array.from({ length: 8 }, () => rec('Thani', 'L4-5 PSF', diplomatFull())),
+      ...Array.from({ length: 8 }, () => rec('Gupta', 'Revision L3-4', noTulips()))
+    ]
+    const patterns = learnPatterns(history)
+    expect(patterns['Diplomat|s:thani|o:primary'].cases).toBe(8)
+    // Gupta's revisions never have tulips: nothing to say.
+    expect(partFlags(noTulips(), patterns, { surgeon: 'Gupta', procedure: 'Revision L2-3' })).toEqual([])
+    // Thani's fusions always do.
+    const flags = partFlags(noTulips(), patterns, { surgeon: 'Thani', procedure: 'L5-S1 PSF' })
+    expect(flags[0].message).toMatch(/8 of the last 8 Thani's Diplomat \(not revision\) usages had them/)
+  })
+
+  it('softens a warning staff keep saying is right, unless amendments proved it', () => {
+    const patterns = learnPatterns(Array.from({ length: 10 }, () => ({ items: diplomatFull() })))
+    const items = noTulips()
+    const quiet = partFlags(items, patterns, { feedback: { 'Diplomat|tulip|dismissed': '6' } })[0]
+    expect(quiet.stop).toBe(false)
+    expect(quiet.message).toMatch(/Staff have usually said this is right \(6 times\)/)
+    const firm = partFlags(items, patterns, { feedback: { 'Diplomat|tulip|dismissed': '6', 'Diplomat|tulip|confirmed': '2' } })[0]
+    expect(firm.stop).toBe(true)
+  })
+
+  it('is firmer about a part an amendment had to add', () => {
+    const history = Array.from({ length: 10 }, (_, n) => ({ items: n < 7 ? diplomatFull() : diplomatFull().filter(i => !/cross/i.test(i.description)) }))
+    const items = [...diplomatFull()]
+    const withLinks = history.map((h, n) => n < 7 ? { items: [...h.items, line('Diplomat', 'Cross link medium', 1)] } : h)
+    const patterns = learnPatterns(withLinks)
+    expect(partFlags(items, patterns).some(f => f.part === 'crosslink')).toBe(false)
+    expect(partFlags(items, patterns, { feedback: { 'Diplomat|crosslink|confirmed': '1' } }).some(f => f.part === 'crosslink')).toBe(true)
+  })
+
+  it('knows what an amendment added', () => {
+    const before = diplomatFull().filter(i => !/set screw/i.test(i.description))
+    expect(partsAdded(before, diplomatFull())).toEqual([{ system: 'Diplomat', part: 'setscrew' }])
+    expect(partsAdded(diplomatFull(), diplomatFull())).toEqual([])
+  })
+})
+
+describe('what it has learned, for Admin', () => {
+  it('lists each system with its scopes, usual parts and what staff said', () => {
+    const patterns = learnPatterns(Array.from({ length: 9 }, () => ({ surgeonSurname: 'Thani', procedure: 'PSF', items: diplomatFull() })))
+    const [row] = learnedSummary(patterns, { 'Diplomat|tulip|dismissed': 6 })
+    expect(row.system).toBe('Diplomat')
+    expect(row.cases).toBe(9)
+    expect(row.scopes[0].key).toBe('Diplomat')
+    expect(row.scopes[0].parts.find(p => p.part === 'tulip')).toMatchObject({ had: 9, usual: true })
+    expect(row.said).toEqual([{ part: 'tulip', dismissed: 6, confirmed: 0, quiet: true }])
   })
 })
