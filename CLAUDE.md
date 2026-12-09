@@ -3523,6 +3523,24 @@ the quote (Brent, same day). `api/selfFundingFlag.test.js`.
   (`instrquote:{id}`; "Draft another anyway"). Nothing is emailed. "Or start
   one by hand" keeps the manual form below. `api/instrumentQuotes.test.js`,
   `admin/instrumentQuotesScreen.test.jsx`.
+- **Every supplier email, sorted** (Brent, 9 Dec 2026: "it needs to be able
+  to read all supplier emails and discern which ones are which and which ones
+  require quotes to be generated"). Quote instruments now lists every email in
+  brenton@ about a quote or a price in 45 days (`INSTRUMENT_QUOTE_QUERY`: not
+  Brent's own, not Calvary / CNS / Xero / no-reply), the newest of each
+  conversation only (`newestPerThread`), each sorted once by Claude
+  (`INSTRUMENT_SORT_MODEL`, kept 60 days at `instrquote:kind:{id}`) into
+  **Needs a quote** (a maker priced something we sell on — Cody replying to our
+  request counts), **Customer asking** (no supplier price yet), **We are
+  buying** (for Supplier quotes → PO) and **Not a quote** — the last three
+  folded, each with who it is for and why (`data-instr-kind`, `data-instr-why`);
+  one the reader could not sort shows under Needs a quote, "Not sorted yet".
+  The reader takes a supplier's reply too (our quoted request says the
+  customer) and any customer — Brainlab Australia Pty Ltd is in `CUSTOMERS`,
+  another company is kept as written and looked up in Xero (`customerName`;
+  the screen's "or type a company"). On the screen: a code and ✕ per line,
+  **Back order** (`data-instr-backorder` → " – BACK ORDER" on the line, once),
+  **+ Add a line** for stock items, and the freight wording.
 - **Quote instruments** (Brent, 9 Dec 2026: "add a 40% margin to the
   instruments plus freight and do a quote … with the tap of a button"):
   Admin → Invoices → **Quote instruments** (`data-instrument-quote`, the

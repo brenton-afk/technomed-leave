@@ -31,4 +31,42 @@ describe('Quote instruments from the email (9 Dec 2026)', () => {
     expect(body.summary).toMatch(/^Attention: Kylie Testa\nManufactured/)
     expect(document.querySelector('[data-instr-made]').textContent).toMatch(/QU-0900 drafted/)
   })
+
+  it('shows the emails by kind, folds the rest, and sends back-order and stock lines', async () => {
+    const api = vi.fn(async (action) => {
+      if (action === 'instr-quotes') return {
+        kinds: { 'quote-needed': 'Needs a quote', 'customer-request': 'Customer asking', buying: 'We are buying', other: 'Not a quote' },
+        emails: [
+          { id: 'msg0000002', from: 'Maker', subject: 'Re: pins', kind: 'quote-needed', forWhom: 'Brainlab', why: 'maker priced pins' },
+          { id: 'msg0000003', from: 'Shop', subject: 'Toner quote', kind: 'buying', why: 'office toner' }
+        ]
+      }
+      if (action === 'instr-quote-read') return {
+        email: { id: 'msg0000002', subject: 'Re: pins' },
+        reading: { customer: 'Brainlab Australia Pty Ltd', attention: '', supplier: 'Maker', leadTime: '', reference: '', items: [{ code: 'H1', description: 'Slap hammer', quantity: 2, cost: 680 }], checks: [] },
+        contacts: [{ id: 'bl', name: 'Brainlab Australia Pty Ltd' }], customers: ['Brainlab Australia Pty Ltd'],
+        markup: 40, freight: 80, freightText: 'Freight – Sydney to Hobart', summary: ''
+      }
+      if (action === 'instr-quote-draft') return { quote: { number: 'QU-0901', total: 1 } }
+      return {}
+    })
+    render(<InstrumentQuotes api={api} onClose={() => {}} onByHand={() => {}} />)
+    await waitFor(() => expect(document.querySelectorAll('[data-instr-email]').length).toBe(1))
+    expect(document.querySelector('[data-instr-why]').textContent).toBe('For Brainlab · maker priced pins')
+    expect(document.querySelector('[data-instr-kind="buying"]').textContent).toMatch(/We are buying · 1/)
+    fireEvent.click(document.querySelector('[data-instr-build]'))
+    await waitFor(() => expect(document.querySelector('[data-instr-backorder]')).not.toBeNull())
+    fireEvent.click(document.querySelector('[data-instr-backorder]'))
+    fireEvent.click(document.querySelector('[data-instr-add-line]'))
+    expect(document.querySelectorAll('[data-instr-item]').length).toBe(2)
+    fireEvent.change(document.querySelector('[data-instr-freight-text]'), { target: { value: 'Freight – Hobart to Sydney' } })
+    fireEvent.change(document.querySelectorAll('[data-instr-item] textarea')[1], { target: { value: 'Pin 100mm' } })
+    fireEvent.change(document.querySelectorAll('[data-instr-cost]')[1], { target: { value: '495' } })
+    fireEvent.click(document.querySelector('[data-instr-draft]'))
+    await waitFor(() => expect(document.querySelector('[data-instr-made]')).not.toBeNull())
+    const body = api.mock.calls.find(c => c[0] === 'instr-quote-draft')[1].body
+    expect(body.items[0]).toMatchObject({ code: 'H1', backOrder: true })
+    expect(body.items[1]).toMatchObject({ description: 'Pin 100mm', cost: '495' })
+    expect(body.freightText).toBe('Freight – Hobart to Sydney')
+  })
 })

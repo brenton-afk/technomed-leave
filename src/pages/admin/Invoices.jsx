@@ -976,6 +976,7 @@ export function InstrumentQuotes({ api, onClose, onByHand }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [made, setMade] = useState(null)
+  const [shown, setShown] = useState({})
 
   const load = useCallback(async () => {
     setList({ running: true })
@@ -1036,18 +1037,32 @@ export function InstrumentQuotes({ api, onClose, onByHand }) {
       </div>
 
       {!open && <>
-        <div style={{ ...muted, marginBottom: 10 }}>Quote requests forwarded with the maker’s price (from Ben / projects@, last 45 days). Build reads the email and prices it — {DEFAULT_MARKUP}% on cost plus freight.</div>
-        {list?.running && <div style={muted}>Looking in your inbox…</div>}
+        <div style={{ ...muted, marginBottom: 10 }}>Every supplier email about a quote or a price in the last 45 days, sorted. Build reads one and prices it — {DEFAULT_MARKUP}% on cost plus freight.</div>
+        {list?.running && <div style={muted}>Reading and sorting your supplier emails…</div>}
         {list?.error && <div style={{ ...card, color: '#b42318', fontSize: 13 }}>{list.error}</div>}
-        {list?.emails && !list.emails.length && <div style={card}>No quote requests with a price found.</div>}
-        {list?.emails?.map(e => (
-          <div key={e.id} style={card} data-instr-email>
-            <div style={{ fontSize: 13, fontWeight: 700, color: NAVY }}>{e.subject || '(no subject)'}</div>
-            <div style={row}>{e.from} · {e.receivedAt ? new Date(e.receivedAt).toLocaleDateString('en-AU', { timeZone: 'Australia/Hobart', day: 'numeric', month: 'short' }) : ''}</div>
-            {e.done && <div style={{ fontSize: 12, color: ACCENT, fontWeight: 600 }}>{e.done.quoteNumber} drafted in Xero</div>}
-            <button style={{ ...btn(!e.done), marginTop: 6, padding: '6px 12px' }} data-instr-build onClick={() => build(e)}>{e.done ? 'Build it again' : 'Build the quote'}</button>
-          </div>
-        ))}
+        {list?.emails && !list.emails.length && <div style={card}>No supplier emails about a quote found.</div>}
+        {list?.emails && Object.entries(list.kinds || { 'quote-needed': 'Needs a quote' }).map(([kind, title]) => {
+          const here = list.emails.filter(e => (e.kind || 'quote-needed') === kind)
+          if (!here.length) return null
+          const folded = kind !== 'quote-needed' && !shown[kind]
+          return (
+            <div key={kind} data-instr-kind={kind} style={{ marginBottom: 10 }}>
+              <button type="button" onClick={() => kind !== 'quote-needed' && setShown(s => ({ ...s, [kind]: !s[kind] }))}
+                style={{ border: 'none', background: 'none', padding: '4px 0', fontSize: 13, fontWeight: 700, color: kind === 'quote-needed' ? NAVY : '#5a6478', cursor: kind === 'quote-needed' ? 'default' : 'pointer' }}>
+                {title} · {here.length}{kind !== 'quote-needed' && (folded ? ' ›' : ' ⌄')}
+              </button>
+              {!folded && here.map(e => (
+                <div key={e.id} style={card} data-instr-email>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: NAVY }}>{e.subject || '(no subject)'}</div>
+                  <div style={row}>{e.from} · {e.receivedAt ? new Date(e.receivedAt).toLocaleDateString('en-AU', { timeZone: 'Australia/Hobart', day: 'numeric', month: 'short' }) : ''}</div>
+                  {(e.forWhom || e.why) && <div style={row} data-instr-why>{e.forWhom ? `For ${e.forWhom}` : ''}{e.forWhom && e.why ? ' · ' : ''}{e.why}</div>}
+                  {e.done && <div style={{ fontSize: 12, color: ACCENT, fontWeight: 600 }}>{e.done.quoteNumber} drafted in Xero</div>}
+                  <button style={{ ...btn(!e.done && kind === 'quote-needed'), marginTop: 6, padding: '6px 12px' }} data-instr-build onClick={() => build(e)}>{e.done ? 'Build it again' : kind === 'quote-needed' ? 'Build the quote' : 'Build a quote anyway'}</button>
+                </div>
+              ))}
+            </div>
+          )
+        })}
         <button type="button" onClick={onByHand} style={{ border: 'none', background: 'none', color: ACCENT, fontWeight: 600, fontSize: 13, cursor: 'pointer', padding: 0, marginTop: 4 }}>Or start one by hand</button>
       </>}
 
@@ -1065,11 +1080,14 @@ export function InstrumentQuotes({ api, onClose, onByHand }) {
         <div style={card}>
           <div style={{ fontSize: 12, color: '#5a6478', marginBottom: 8 }}>From: {read.email.subject}</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
-            <div style={{ minWidth: 0 }}><label style={label}>Hospital</label>
-              <select style={input} data-instr-customer value={form.customer} onChange={e => pickCustomer(e.target.value)}>
+            <div style={{ minWidth: 0 }}><label style={label}>Customer</label>
+              <select style={input} data-instr-customer value={read.customers.includes(form.customer) ? form.customer : ''} onChange={e => pickCustomer(e.target.value)}>
                 <option value="">Choose…</option>
                 {read.customers.map(c => <option key={c} value={c}>{c}</option>)}
-              </select></div>
+              </select>
+              <input style={{ ...input, marginTop: 6 }} data-instr-customer-typed placeholder="or type a company"
+                defaultValue="" onKeyDown={e => { if (e.key === 'Enter' && e.target.value.trim()) pickCustomer(e.target.value.trim()) }}
+                onBlur={e => { if (e.target.value.trim() && e.target.value.trim() !== form.customer) pickCustomer(e.target.value.trim()) }} /></div>
             <div style={{ minWidth: 0 }}><label style={label}>Attention</label>
               <input style={input} data-instr-attention value={form.attention} onChange={e => set({ attention: e.target.value })} /></div>
           </div>
@@ -1096,7 +1114,16 @@ export function InstrumentQuotes({ api, onClose, onByHand }) {
 
         {form.items.map((it, n) => (
           <div key={n} style={card} data-instr-item>
-            <textarea rows={2} style={{ ...input, resize: 'vertical' }} value={it.description} onChange={e => setItem(n, { description: e.target.value })} />
+            <div style={{ display: 'flex', gap: 6 }}>
+              <input style={{ ...input, flex: '0 0 34%' }} placeholder="Code" value={it.code || ''} onChange={e => setItem(n, { code: e.target.value })} />
+              <span style={{ flex: 1 }} />
+              <button type="button" aria-label="Remove line" style={{ ...btn(false), padding: '4px 10px' }} onClick={() => setForm(f => ({ ...f, items: f.items.filter((_, k) => k !== n) }))}>✕</button>
+            </div>
+            <textarea rows={2} style={{ ...input, resize: 'vertical', marginTop: 6 }} value={it.description} onChange={e => setItem(n, { description: e.target.value })} />
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: NAVY, marginTop: 6 }}>
+              <input type="checkbox" style={{ fontSize: 16 }} data-instr-backorder checked={!!it.backOrder} onChange={e => setItem(n, { backOrder: e.target.checked })} />
+              Back order — the line will say so
+            </label>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8, marginTop: 8 }}>
               <div style={{ minWidth: 0 }}><label style={label}>Qty</label>
                 <input style={input} type="number" inputMode="decimal" min="0" value={it.quantity} onChange={e => setItem(n, { quantity: e.target.value })} /></div>
@@ -1108,6 +1135,9 @@ export function InstrumentQuotes({ api, onClose, onByHand }) {
           </div>
         ))}
 
+        <button type="button" data-instr-add-line style={{ ...btn(false), width: '100%', marginBottom: 10 }}
+          onClick={() => setForm(f => ({ ...f, items: [...f.items, { code: '', description: '', quantity: 1, cost: '' }] }))}>+ Add a line (e.g. from our stock)</button>
+
         <div style={card}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
             <div style={{ minWidth: 0 }}><label style={label}>Margin on cost %</label>
@@ -1115,6 +1145,8 @@ export function InstrumentQuotes({ api, onClose, onByHand }) {
             <div style={{ minWidth: 0 }}><label style={label}>Freight ex GST</label>
               <input style={input} type="number" inputMode="decimal" min="0" value={form.freight} onChange={e => set({ freight: e.target.value })} /></div>
           </div>
+          <div style={{ marginTop: 8 }}><label style={label}>Freight wording</label>
+            <input style={input} data-instr-freight-text value={form.freightText} onChange={e => set({ freightText: e.target.value })} /></div>
           <div style={{ marginTop: 10, fontSize: 14, color: NAVY }} data-instr-total>
             <b>{money(total)} ex GST</b> · {money(total * 1.1)} incl. GST
           </div>
