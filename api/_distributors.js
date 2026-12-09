@@ -181,7 +181,13 @@ const EXCLUDED_PRODUCT_PATTERNS = [
   // included".
   /\bhorizon\b/i,
   /\bweck\b/i,
-  /derma[\s-]*bond/i
+  /derma[\s-]*bond/i,
+  // Brent, 9 Dec 2026: "ignore 'Patient bone graft used' on ANY usage it
+  // means the surgeon has used autologous bone" — the patient's own bone is
+  // nobody's product. Never an allograft, Boost or DBM line.
+  /\bpatient'?s?\s+(own\s+)?bone(\s+graft)?\b/i,
+  /\bautolog(ous|ue)\b/i,
+  /\bauto[\s-]?graft/i
 ]
 
 // Ordered most-specific-first: BOOST must beat the generic Device match, and

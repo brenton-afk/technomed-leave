@@ -36,6 +36,16 @@ describe('rebate codes', () => {
 })
 
 describe('never on a scan', () => {
+  it("the patient's own bone is never on a usage", () => {
+    expect(isExcludedProduct('Patient bone graft used')).toBe(true)
+    expect(isExcludedProduct("Patient's own bone graft")).toBe(true)
+    expect(isExcludedProduct('Autologous bone')).toBe(true)
+    expect(isExcludedProduct('Local autograft')).toBe(true)
+    expect(isExcludedProduct('Boost UltraFibres 5g')).toBe(false)
+    expect(isExcludedProduct('DTBV allograft CBM 10cc')).toBe(false)
+    expect(isExcludedProduct('Global BMD PLIF cage', 'bone graft window')).toBe(false)
+  })
+
   it('Horizon (Weck) clips and Dermabond', () => {
     expect(isExcludedProduct('Horizon Medium (clip)')).toBe(true)
     expect(isExcludedProduct('Weck ligating clips')).toBe(true)

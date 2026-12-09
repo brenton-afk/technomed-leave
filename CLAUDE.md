@@ -4212,7 +4212,9 @@ Invariants worth preserving:
   and digits together and not the item's reference or lot (Calvary's form
   heads its left column "rebate code", and the reference was copied into
   both); the prompt says the same. Horizon / Weck clips and Dermabond are
-  dropped like the haemostats. `api/usageCleanup.test.js`.
+  dropped like the haemostats, and so is **"Patient bone graft used"** (Brent,
+  9 Dec 2026: autologous bone — also "patient's own bone", autologous,
+  autograft; never an allograft, Boost or DBM line), on usage and resupply. `api/usageCleanup.test.js`.
 - **Images are downscaled to 1568px client-side** (`src/pages/UsageScan.jsx`). That is both Claude's effective maximum resolution and what keeps a 3-page form under Vercel's 4.5MB request-body limit. Do not remove it and post full-resolution photos.
 
 ### Resupply scanning (Brent, 6 Nov 2026)
