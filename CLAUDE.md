@@ -824,7 +824,7 @@ accept/refuse … notify Erin of the swap … notify the rest of the clinical te
   last day is a Monday is left off that Monday; the team's older Fri–Mon
   exclusive entries end on the Sunday and show it — Sunday was missing at first), and
   on the Lists view (`data-lists-on-call`: the day's on a phone, the week's on a
-  desktop — Brent, 7 Dec 2026) — tapping opens On-call swaps. Read from any on-call
+  desktop — Brent, 7 Dec 2026) — tapping opens On-call swaps. The chip wraps the name under "On call:" in a half-width weekend column, never cut off (Brent, 9 Dec 2026). Read from any on-call
   calendar entry, so the old 2026 ones and the Christmas cover show too.
   **Part of a weekend covered** (Brent, 9 Dec 2026: covering Mat 10–4 on a
   Saturday — "a note on the portal … Mat's hours should drop"): a **timed**

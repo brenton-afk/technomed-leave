@@ -1545,12 +1545,16 @@ function OnCallChip({ name, onOpen }) {
     <button type="button" data-on-call-chip onClick={onOpen}
       aria-label={`On call: ${name}. Open on-call swaps`}
       style={{
-        display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 9px',
-        borderRadius: radius.pill, border: `1px solid ${colour.accent}`,
+        display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 4, padding: '3px 9px',
+        maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', textAlign: 'left',
+        borderRadius: 14, border: `1px solid ${colour.accent}`,
         background: colour.accentSoft, color: colour.accentDeep, cursor: 'pointer',
-        ...text('caption'), fontWeight: 700, whiteSpace: 'nowrap'
+        ...text('caption'), fontWeight: 700
       }}>
-      <span aria-hidden="true">☎</span> On call: {name}
+      {/* A half-width weekend column wraps the name under, never cuts it off
+          (Brent, 9 Dec 2026: "On call: Mat" clipped on Sat and Sun). */}
+      <span style={{ whiteSpace: 'nowrap' }}><span aria-hidden="true">☎</span> On call:</span>{' '}
+      <span data-on-call-name style={{ whiteSpace: 'nowrap', overflowWrap: 'anywhere' }}>{name}</span>
     </button>
   )
 }
