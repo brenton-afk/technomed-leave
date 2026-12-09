@@ -3913,7 +3913,7 @@ Invariants worth preserving:
   the scanner plus all of them through `attendanceTitle` in
   `_googleCalendar.js` — missing names join the rep bracket at the end
   ("(Aimee)" → "(Aimee/Ben)"), a bracket that is not our people is left alone,
-  nobody is written twice. `api/usageAttendees.test.js`.
+  nobody is written twice. The names written on the form are who attended; only when none is written does the scanner count (`attendeesFor`). `api/usageAttendees.test.js`.
 - **A test send goes to the signed-in user and nowhere else.** `testOnly: true` on
   the email action replaces every distributor recipient with `session.email`, drops
   the CC, marks the subject `[TEST]`, and says in the body who it would have gone

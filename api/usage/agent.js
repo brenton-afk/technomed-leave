@@ -16,7 +16,7 @@ import {
 } from '../_resupply.js'
 import { loadPriceBook } from '../_priceStore.js'
 import { priceCheckCase, priceCheckResupply, withListedCodes } from '../../src/usagePriceCheck.js'
-import { normaliseCase, recomputeCase, normaliseItem, nameForDistributor, usageSubject, staffOnForm, looksSwapped, knownSurgeon, fillFromBooking } from '../_usageCase.js'
+import { normaliseCase, recomputeCase, normaliseItem, nameForDistributor, usageSubject, attendeesFor, looksSwapped, knownSurgeon, fillFromBooking } from '../_usageCase.js'
 import { DISTRIBUTORS, BOOST_TRACKING, groupByDistributor, ccFor, distributorName } from '../_distributors.js'
 import { buildUsageWorkbook } from '../_usageExcel.js'
 import { buildScanPdf, stampLines } from '../_usagePdf.js'
@@ -591,12 +591,14 @@ async function handleSave(req, res, session) {
   // calendar that would not accept a title change must not cost the scan.
   let attendance = { updated: false, reason: 'not attempted' }
   try {
+    // Everyone written on the form; the scanner only when no name is written
+    // (Brent, 9 Dec 2026).
+    const attendees = attendeesFor(record.repNameOnForm, firstNameFor(session.email))
     attendance = await markAttendance({
       date: record.date,
       patientSurname: record.patientSurname,
-      firstName: firstNameFor(session.email),
-      // Everyone written on the form, not only whoever scanned it (Brent, 9 Dec 2026).
-      firstNames: staffOnForm(record.repNameOnForm)
+      firstName: attendees[0],
+      firstNames: attendees
     })
   } catch (err) {
     attendance = { updated: false, reason: err.message }

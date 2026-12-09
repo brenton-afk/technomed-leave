@@ -598,3 +598,11 @@ export function staffOnForm(written) {
   }
   return found.sort((a, b) => a.at - b.at).map(f => f.name)
 }
+
+// Who attended: the staff written on the form; only when nobody is written
+// (the rep forgot), the person who scanned it (Brent, 9 Dec 2026).
+export function attendeesFor(written, scannerFirstName) {
+  const onForm = staffOnForm(written)
+  if (onForm.length) return onForm
+  return scannerFirstName ? [scannerFirstName] : []
+}

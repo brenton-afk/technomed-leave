@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { attendanceTitle } from './_googleCalendar.js'
-import { staffOnForm } from './_usageCase.js'
+import { staffOnForm, attendeesFor } from './_usageCase.js'
 
 // Brent, 9 Dec 2026: "Aimee had written Aimee and Ben on the bottom of the
 // usage … it dropped Ben's name." Invented patient.
@@ -22,5 +22,15 @@ describe('everyone written on the usage form attended', () => {
 describe('a bracket that is not our people', () => {
   it('is left alone and the names added after it', () => {
     expect(attendanceTitle('Testa DIPLOMAT - Thani (Consignment)', ['Aimee', 'Ben'])).toBe('Testa DIPLOMAT - Thani (Consignment) (Aimee/Ben)')
+  })
+})
+
+describe('no name written on the form', () => {
+  it('falls back to whoever scanned it', () => {
+    expect(attendeesFor('', 'Mat')).toEqual(['Mat'])
+    expect(attendeesFor('illegible', 'Mat')).toEqual(['Mat'])
+  })
+  it('uses the names written, not the scanner, when there are some', () => {
+    expect(attendeesFor('Aimee and Ben', 'Toni')).toEqual(['Aimee', 'Ben'])
   })
 })
