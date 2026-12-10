@@ -22,7 +22,8 @@ import { randomUUID } from 'node:crypto'
 
 export const GMAIL_INSERT = 'https://www.googleapis.com/auth/gmail.insert'
 const VERIFIED = /@technomed\.com\.au$/i
-const TIME_LIMIT_MS = 8000
+// A usage email carries the scan and sheet (several MB): 8s was not enough.
+const TIME_LIMIT_MS = 30000
 
 export const sentCopyOn = () => process.env.SENT_COPY !== 'off' && (!process.env.VITEST || process.env.SENT_COPY === 'on')
 
@@ -116,14 +117,31 @@ export async function copyToSent(message, owner, { getToken, fetchImpl = fetch }
     return /unauthorized_client|access_denied|invalid_grant|not authorized/i.test(String(err?.message))
       ? 'not allowed yet' : 'no token'
   }
-  const raw = Buffer.from(buildMime(message), 'utf8').toString('base64url')
+  // Uploaded as the message itself (multipart upload), not base64 inside JSON:
+  // a copy with attachments — every usage email, the quote to the requester —
+  // was never filed the old way, while small notices were (Brent, 10 Dec 2026:
+  // "staff are saying they still can't see usages").
+  const mime = buildMime(message)
+  const boundary = `tm-upload-${randomUUID()}`
+  const body = [
+    `--${boundary}`,
+    'Content-Type: application/json; charset=UTF-8',
+    '',
+    JSON.stringify({ labelIds: ['SENT'] }),
+    `--${boundary}`,
+    'Content-Type: message/rfc822',
+    '',
+    mime,
+    `--${boundary}--`,
+    ''
+  ].join('\r\n')
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), TIME_LIMIT_MS)
   try {
-    const res = await fetchImpl('https://gmail.googleapis.com/gmail/v1/users/me/messages?internalDateSource=dateHeader', {
+    const res = await fetchImpl('https://gmail.googleapis.com/upload/gmail/v1/users/me/messages?uploadType=multipart&internalDateSource=dateHeader', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ raw, labelIds: ['SENT'] }),
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': `multipart/related; boundary=${boundary}` },
+      body,
       signal: ctrl.signal
     })
     if (res.ok) return 'filed'

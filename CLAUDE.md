@@ -5066,7 +5066,7 @@ by `messages.insert` acting as them (`GMAIL_INSERT`,
 domain-wide delegation — **added in Google Admin by Brent**; until then each
 send logs `sentCopy: 'not allowed yet'`). The copy has its own Message-ID (Resend's is not overridden — unverified, and
 a refused header would stop every email), so a reply may not thread with it.
-Insert only files a message, never sends one; a failure never fails the email. Admin → Email shows "✓ In the
+Insert only files a message, never sends one; a failure never fails the email. **Uploaded as the message, not as JSON** (Brent, 10 Dec 2026: staff could not see their usages in Sent): the copy is a multipart upload (`/upload/gmail/v1/users/me/messages?uploadType=multipart`, metadata `{labelIds: ['SENT']}` + `message/rfc822`) with a 30s limit — the old base64-in-JSON insert with 8s filed small notices but never an email with attachments (every usage, the quote to the requester). Admin → Email shows "✓ In the
 sender's Gmail Sent folder" or why not (`data-sent-copy`). `SENT_COPY=off`
 turns it off; off under vitest unless `SENT_COPY=on`. `api/sentCopy.test.js`.
 

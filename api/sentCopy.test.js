@@ -38,9 +38,13 @@ describe('the copy in the sender\'s Sent folder', () => {
     expect(await copyToSent(message, 'rep@technomed.com.au', { getToken, fetchImpl })).toBe('filed')
     expect(getToken).toHaveBeenCalledWith(GMAIL_INSERT, { impersonate: 'rep@technomed.com.au' })
     const [url, opts] = fetchImpl.mock.calls[0]
-    expect(url).toMatch(/\/users\/me\/messages\?/)
+    expect(url).toMatch(/\/upload\/gmail\/v1\/users\/me\/messages\?uploadType=multipart/)
     expect(url).not.toMatch(/send/)
-    expect(JSON.parse(opts.body).labelIds).toEqual(['SENT'])
+    expect(opts.headers['Content-Type']).toMatch(/^multipart\/related; boundary=/)
+    expect(opts.body).toContain('{"labelIds":["SENT"]}')
+    expect(opts.body).toContain('Content-Type: message/rfc822')
+    // The message itself, not base64 of it, so a usage's attachments fit.
+    expect(opts.body).toMatch(/Message-ID: </)
   })
 
   it('says so, and never throws, when the permission is not there yet', async () => {
