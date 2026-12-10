@@ -73,7 +73,7 @@ export default function PriceLists({ user }) {
             <span>{l.label}</span><span style={{ color: l.count ? '#042746' : '#c0392b' }}>{l.count ? `${l.count} lines` : 'none'}</span>
           </div>
         ))}
-        {meta?.notes?.['kt-rhh'] && <div style={{ fontSize: 12, color: '#856404', marginTop: 8 }}>KT (RHH): {meta.notes['kt-rhh']}</div>}
+        {meta?.notes?.['kt-rhh'] && <div style={{ fontSize: 12, color: /Confirmed accurate/.test(meta.notes['kt-rhh']) ? '#0b4f45' : '#856404', marginTop: 8 }}>KT (RHH): {meta.notes['kt-rhh']}</div>}
         <button type="button" onClick={reread} disabled={Boolean(busy)}
           style={{ marginTop: 12, padding: '10px 14px', borderRadius: 10, border: 'none', background: '#189a85', color: 'white', fontWeight: 600, fontSize: 13, cursor: 'pointer' }}>
           {busy === 'refresh' ? 'Reading…' : meta ? 'Read it again from Dropbox' : 'Read it from Dropbox'}

@@ -133,6 +133,24 @@ export async function loadPriceBook({ fresh = false } = {}) {
   return book
 }
 
+/**
+ * Lists Brent has confirmed as accurate. The workbook's own note on the KT RHH
+ * tab still says its currency is being checked with KT; Brent, 10 Dec 2026:
+ * "The KT medical pricing that Toni already supplied is accurate". A note that
+ * still names that file is shown as confirmed; a newer file's note stands.
+ */
+export const CONFIRMED_LISTS = {
+  'kt-rhh': { file: /2024_JULY_RHH/i, note: 'Source: 2024_JULY_RHH.xlsx, supplied by Ben Reynolds, KT Medical — Royal Hobart Hospital (public) pricing. Confirmed accurate by Brent, 10 Dec 2026.' }
+}
+
+export function confirmNotes(notes = {}) {
+  const out = { ...notes }
+  for (const [key, c] of Object.entries(CONFIRMED_LISTS)) {
+    if (out[key] && c.file.test(out[key]) && /caution|being checked|until confirmed/i.test(out[key])) out[key] = c.note
+  }
+  return out
+}
+
 /** Saves a parsed workbook as what the portal holds. */
 export async function savePriceBook({ file, modified, by = '' }, { lists, notes }) {
   for (const l of LISTS) {
@@ -142,7 +160,7 @@ export async function savePriceBook({ file, modified, by = '' }, { lists, notes 
   const meta = {
     file, modified, readAt: new Date().toISOString(), by,
     counts: Object.fromEntries(LISTS.map(l => [l.key, (lists[l.key] || []).length])),
-    notes: notes || {}
+    notes: confirmNotes(notes || {})
   }
   await redisSetBody(META, JSON.stringify(meta))
   memo = null

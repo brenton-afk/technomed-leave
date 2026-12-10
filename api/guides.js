@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { loadPriceBook, refreshPriceBook, searchPriceBook, LISTS, PRICE_FOLDER } from './_priceStore.js'
+import { loadPriceBook, refreshPriceBook, searchPriceBook, LISTS, PRICE_FOLDER, confirmNotes } from './_priceStore.js'
 import { readFile } from 'node:fs/promises'
 import { join, normalize } from 'node:path'
 import { requireSession } from './_auth.js'
@@ -911,7 +911,8 @@ async function handlePrices(req, res, session) {
     }
     const book = await loadPriceBook({ fresh: req.query.prices === 'status' })
     if (req.query.prices === 'status') {
-      return res.status(200).json({ meta: book?.meta || null, lists: LISTS.map(l => ({ key: l.key, label: l.label, count: book?.lists?.[l.key]?.length || 0 })), folder: PRICE_FOLDER })
+      const meta = book?.meta ? { ...book.meta, notes: confirmNotes(book.meta.notes) } : null
+      return res.status(200).json({ meta, lists: LISTS.map(l => ({ key: l.key, label: l.label, count: book?.lists?.[l.key]?.length || 0 })), folder: PRICE_FOLDER })
     }
     if (req.query.prices === 'search') return res.status(200).json({ results: searchPriceBook(book, req.query.q) })
     return res.status(400).json({ error: 'Unknown price list action' })
