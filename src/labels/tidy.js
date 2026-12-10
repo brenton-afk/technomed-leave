@@ -21,7 +21,7 @@
 
 import { hasOwnSize, trimOffset, TRIM_W, TRIM_H, MM_PER_PT, FABRIC_SIZE_MULT, itemText } from './model.js'
 
-export const TIDY_VERSION = 2
+export const TIDY_VERSION = 3
 
 /** Each maker: the words before the system, its colour, the logos on the right. */
 export const MAKERS = {
@@ -34,15 +34,17 @@ export const MAKERS = {
 const HOUSE_ACCENT = '#042746'
 
 /** A system's name, the same on every one of its labels. */
+// The maker's logo already names the maker, so the name is the system alone
+// (Brent, 10 Dec 2026: "squeezed between the logos is a bit tight").
 const SYSTEMS = [
-  { re: /diplomat/i, maker: 'signus', name: () => 'SIGNUS DIPLOMAT™' },
-  { re: /mariner/i, maker: 'seaspine', name: t => (/\bMIS\b/i.test(t) ? 'SEASPINE MARINER MIS' : 'SEASPINE MARINER') },
-  { re: /shoreline/i, maker: 'seaspine', name: () => 'SEASPINE SHORELINE® ACS' },
-  { re: /dakota/i, maker: 'e4', name: () => 'E4 SURGICAL DAKOTA' },
-  { re: /reform/i, maker: 'reform', name: () => 'PRECISION SPINE REFORM' },
-  { re: /lonestar/i, maker: 'orthofix', name: () => 'ORTHOFIX LONESTAR®' },
-  { re: /firebird/i, maker: 'orthofix', name: () => 'ORTHOFIX FIREBIRD® NXG' },
-  { re: /forza/i, maker: 'orthofix', name: () => 'ORTHOFIX FORZA® XP' }
+  { re: /diplomat/i, maker: 'signus', name: () => 'DIPLOMAT™' },
+  { re: /mariner/i, maker: 'seaspine', name: t => (/\bMIS\b/i.test(t) ? 'MARINER MIS' : 'MARINER') },
+  { re: /shoreline/i, maker: 'seaspine', name: () => 'SHORELINE® ACS' },
+  { re: /dakota/i, maker: 'e4', name: () => 'DAKOTA' },
+  { re: /reform/i, maker: 'reform', name: () => 'REFORM' },
+  { re: /lonestar/i, maker: 'orthofix', name: () => 'LONESTAR®' },
+  { re: /firebird/i, maker: 'orthofix', name: () => 'FIREBIRD® NXG' },
+  { re: /forza/i, maker: 'orthofix', name: () => 'FORZA® XP' }
 ]
 
 /**
@@ -72,15 +74,15 @@ const LOGO_MIN = 2.6
 const LOGO_GAP = 1.5
 const NAME_GAP = 1.2 // mm between the name and a logo either side
 const BLOCK_TOP = 6.4
-const BLOCK_BOTTOM = 15.6
-const RULE_FROM_BOTTOM = 5.0
+const BLOCK_BOTTOM = 14.4
+const RULE_FROM_BOTTOM = 6.2
 const RULE_H = 0.15
 const RULE_INSET = 4.2
-const REF_FROM_BOTTOM = 1.4
-const NAME_PT = 7.5
+const REF_FROM_BOTTOM = 1.2
+const NAME_PT = 8.5
 const BODY_PT = 7.5
 const SIZE_PT = 9.5 // the size line carries the write-in gaps (Brent, 10 Dec 2026)
-const REF_PT = 7
+const REF_PT = 8.5 // REF and rebate carry write-in suffixes too (Brent, 10 Dec 2026)
 const LINE_LH = 1.15
 const BLACK = '#000000'
 const FONT = 'Mulish'
@@ -318,8 +320,8 @@ export function tidyLabel(label, logos = {}) {
   if (ref || read.rebate) {
     items.push({ id: id(), t: 'rect', x: round(left + RULE_INSET), y: round(top + TRIM_H - RULE_FROM_BOTTOM), w: round(width - 2 * RULE_INSET), h: RULE_H, rot: 0, fill: accent, stroke: null })
     const refY = round(top + TRIM_H - REF_FROM_BOTTOM - lineHeight(REF_PT))
-    // REBATE needs about 20 mm; REF has the rest of the line.
-    const split = read.rebate ? Math.max(0.55, (width - 20) / width) : 1
+    // REBATE needs about 23 mm; REF has the rest of the line.
+    const split = read.rebate ? Math.max(0.55, (width - 23) / width) : 1
     if (ref) {
       items.push({ id: id(), t: 'txt', x: round(left), y: refY, w: round(width * split - (read.rebate ? 1 : 0)), h: round(lineHeight(REF_PT)), rot: 0,
         ha: 'left', va: 'top', lh: LINE_LH, ls: 0, fit: true, runs: [run('REF', REF_PT, BLACK, true), run(`  ${ref}`, REF_PT)] })

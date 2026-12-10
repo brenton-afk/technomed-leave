@@ -3756,6 +3756,11 @@ a trim edge is stretched to the new edge) — a 68 × 21 label on an L7157 place
 had been shrunk to 19.8 mm high with 2.3 mm of white above and below, cutting
 the colour band short. The one-label Epson PDF is unchanged.
 Mock-up: `claude.ai/artifact/Px8HiPcPYXSP9fY5d3LWLv`.
+Then (same day: "the space at the bottom … needs to also be a bit bigger"; "the
+distributor name being squeezed between the logos is a bit tight"):
+`TIDY_VERSION` 3 — the name is the system alone (DAKOTA, FIREBIRD® NXG,
+DIPLOMAT™; the maker's logo says the maker), 8.5 pt; REF and REBATE 8.5 pt,
+the rule moved up to make room (`RULE_FROM_BOTTOM` 6.2).
 **Print onto blank label sheets, filled** (Brent, 26 Nov 2026: "print these
 labels onto multi-label glossy sheets … generate the right number of labels
 onto the right sized sheet"). On A4, `PrintSheet.jsx` offers the label's own

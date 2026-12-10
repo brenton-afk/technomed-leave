@@ -41,9 +41,9 @@ describe('Tidy all labels (Brent, 25 Nov 2026)', () => {
     expect(imgs.map(i => i.k)).toEqual(['technomed', 'seaspine'])
     expect(imgs[0].x).toBeCloseTo(off.x + 1.8)
     expect(imgs[1].crop).toBeTruthy()
-    expect(texts(t)).toEqual(['SEASPINE MARINER MIS', 'Set Screw- Point Lock', 'REF  SEA-MD1-100016', 'REBATE  DE666'])
+    expect(texts(t)).toEqual(['MARINER MIS', 'Set Screw- Point Lock', 'REF  SEA-MD1-100016', 'REBATE  DE666'])
     const name = t.items.find(i => i.t === 'txt')
-    expect(name.runs[0]).toMatchObject({ font: 'Mulish', size: 7.5, bold: true, color: '#e8641c' })
+    expect(name.runs[0]).toMatchObject({ font: 'Mulish', size: 8.5, bold: true, color: '#e8641c' })
     expect(t.items.filter(i => i.t === 'txt').every(i => i.fit)).toBe(true)
   })
 
@@ -104,5 +104,24 @@ describe('Tidy all labels (Brent, 25 Nov 2026)', () => {
   it('logos cover about the same area: KT, nearly square, is taller than TechnoMed', () => {
     expect(logoHeight('kt', logos)).toBeGreaterThan(logoHeight('technomed', logos) * 1.4)
     expect(logoHeight('seaspine', logos)).toBeLessThan(logoHeight('technomed', logos))
+  })
+})
+
+describe('room to write (Brent, 10 Dec 2026)', () => {
+  it('REF and REBATE are 8.5 pt, below the rule, inside the label', () => {
+    for (const l of SEED_LABELS) {
+      const t = tidyLabel(l, logos)
+      if (!t.changed) continue
+      const off = trimOffset(t.label)
+      const rule = t.label.items.find(i => i.t === 'rect' && i.h === 0.15)
+      for (const i of t.label.items.filter(i => i.t === 'txt' && /^(REF|REBATE)$/.test(i.runs[0].text))) {
+        expect(i.runs[0].size).toBe(8.5)
+        expect(i.y).toBeGreaterThan(rule.y + rule.h)
+        expect(i.y + i.h).toBeLessThanOrEqual(off.y + 21)
+      }
+    }
+  })
+  it('the name leaves the maker to its logo', () => {
+    expect(texts(tidyLabel(byName('Dakota 3.5mm Screws'), logos).label)[0]).toBe('DAKOTA')
   })
 })
