@@ -81,12 +81,13 @@ function TaskCard({ task, project, column, onOpen, onMove, dragging, onDragStart
         border: `1px solid ${colour.line}`,
         borderLeft: `3px solid ${PRIORITY_COLOURS[task.priority] || colour.inkFainter}`,
         marginBottom: space.sm, overflow: 'hidden',
+        display: 'flex', alignItems: 'center',
         opacity: dragging?.id === task.id ? 0.4 : 1
       }}>
       <button type="button" onClick={() => onOpen(task)}
         style={{
-          display: 'block', width: '100%', textAlign: 'left', border: 'none',
-          background: 'none', padding: `${space.sm}px ${space.md}px 6px`, cursor: 'pointer'
+          display: 'block', flex: 1, minWidth: 0, textAlign: 'left', border: 'none',
+          background: 'none', padding: `${space.sm}px ${space.md}px`, cursor: 'pointer'
         }}>
         <span style={{ ...text('bodyStrong'), color: colour.ink, display: 'block' }}>
           {task.task}
@@ -120,10 +121,12 @@ function TaskCard({ task, project, column, onOpen, onMove, dragging, onDragStart
 
       {/* The one-handed move. Quiet, because they are pressed often and read
           never, and disabled rather than hidden at each end so the row does
-          not change width as a task travels across the board. */}
-      <div style={{
-        display: 'flex', justifyContent: 'flex-end', gap: 2,
-        padding: `0 ${space.sm}px 6px`
+          not change width as a task travels across the board. Beside the
+          words, not a row of their own (Brent, 10 Dec 2026: the empty row
+          under every card made the board look messy). */}
+      <div data-move-arrows style={{
+        display: 'flex', gap: 2, flexShrink: 0,
+        padding: `0 ${space.sm}px 0 0`
       }}>
         {[[-1, '‹', 'back'], [1, '›', 'on']].map(([by, glyph, way]) => {
           const to = columns[at + by]

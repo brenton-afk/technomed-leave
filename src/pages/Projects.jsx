@@ -30,6 +30,14 @@ function formatElapsed(seconds) {
   return `${m}:${s}`
 }
 
+// The board's three controls share one size, so they read as one row.
+const BOARD_CONTROL = {
+  ...text('caption'), height: 32, boxSizing: 'border-box',
+  padding: '0 10px', border: `1px solid ${colour.line}`,
+  borderRadius: radius.control, background: colour.surface,
+  color: colour.inkMuted
+}
+
 export default function Projects({ user, onBack, onNavigate }) {
   // Every call below carries this. The endpoint behind them holds meeting
   // recordings, their transcripts and the shared worklist, and until now none
@@ -901,51 +909,48 @@ export default function Projects({ user, onBack, onNavigate }) {
         {/* ── One project ── */}
         {board && (
           <div>
-            <div style={{
-              display: 'flex', alignItems: 'center', gap: space.sm, marginBottom: space.md
-            }}>
-              <span aria-hidden="true" style={{
-                width: 10, height: 10, borderRadius: radius.pill,
-                background: tintOf(board.colour).solid, flexShrink: 0
-              }} />
-              <span style={{ ...text('title'), color: colour.ink, flex: 1, minWidth: 0 }}>
-                {board.private ? '🔒 ' : ''}{board.name}
-              </span>
-              {!board.fixed && canPrivate && (
-                <button type="button" onClick={() => patchProject(board.id, { private: !board.private })}
-                  aria-pressed={board.private}
-                  title={board.private ? 'Only Brent and Erin see this project' : 'Everyone sees this project'}
-                  style={{
-                    ...text('caption'), background: 'none', border: `1px solid ${colour.line}`,
-                    borderRadius: radius.control, padding: '6px 10px', color: colour.inkFaint, cursor: 'pointer'
-                  }}>
-                  {board.private ? 'Private' : 'Make private'}
-                </button>
-              )}
+            {/* The name on its own line, the controls in one even row under it
+                (Brent, 10 Dec 2026: "Look how messy this looks" — at 360px the
+                name broke a word a line and "Make private" sat over it). */}
+            <div data-board-head style={{ marginBottom: space.md }}>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: space.sm }}>
+                <span aria-hidden="true" style={{
+                  width: 10, height: 10, borderRadius: radius.pill,
+                  background: tintOf(board.colour).solid, flexShrink: 0,
+                  alignSelf: 'center'
+                }} />
+                <span style={{ ...text(wide ? 'title' : 'heading'), color: colour.ink, flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
+                  {board.private ? '🔒 ' : ''}{board.name}
+                </span>
+              </div>
               {!board.fixed && (
-                <select value={board.division || ''} aria-label="Division"
-                  onChange={e => patchProject(board.id, { division: e.target.value })}
-                  style={{
-                    ...text('field'), border: `1px solid ${colour.line}`, borderRadius: radius.control,
-                    padding: '4px 8px', background: colour.surface, color: colour.inkMuted, maxWidth: 170
-                  }}>
-                  <option value="">Whole business</option>
-                  {DIVISIONS.map(d => <option key={d} value={d}>{d}</option>)}
-                </select>
-              )}
-              {!board.fixed && (
-                <button type="button"
-                  onClick={async () => {
-                    const ok = await patchProject(board.id, { archive: !board.archived })
-                    if (ok && !board.archived) setOpenId(null)
-                  }}
-                  style={{
-                    ...text('caption'), background: 'none', border: `1px solid ${colour.line}`,
-                    borderRadius: radius.control, padding: '6px 10px',
-                    color: colour.inkFaint, cursor: 'pointer'
-                  }}>
-                  {board.archived ? 'Bring back' : 'Archive'}
-                </button>
+                <div data-board-controls style={{
+                  display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center',
+                  marginTop: space.sm
+                }}>
+                  <select value={board.division || ''} aria-label="Division"
+                    onChange={e => patchProject(board.id, { division: e.target.value })}
+                    style={{ ...BOARD_CONTROL, ...text('field'), lineHeight: 1, padding: '0 22px 0 10px', maxWidth: 136 }}>
+                    <option value="">Whole business</option>
+                    {DIVISIONS.map(d => <option key={d} value={d}>{d}</option>)}
+                  </select>
+                  {canPrivate && (
+                    <button type="button" onClick={() => patchProject(board.id, { private: !board.private })}
+                      aria-pressed={board.private}
+                      title={board.private ? 'Only Brent and Erin see this project' : 'Everyone sees this project'}
+                      style={{ ...BOARD_CONTROL, cursor: 'pointer' }}>
+                      {board.private ? 'Private' : 'Make private'}
+                    </button>
+                  )}
+                  <button type="button"
+                    onClick={async () => {
+                      const ok = await patchProject(board.id, { archive: !board.archived })
+                      if (ok && !board.archived) setOpenId(null)
+                    }}
+                    style={{ ...BOARD_CONTROL, cursor: 'pointer' }}>
+                    {board.archived ? 'Bring back' : 'Archive'}
+                  </button>
+                </div>
               )}
             </div>
 
