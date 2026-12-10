@@ -94,6 +94,7 @@ export function labelStore(deps = {}) {
    * is never brought back over.
    */
   async function addExtras(labels) {
+    if (labels.some(l => l.logos?.length)) await addExtraLogos(labels.flatMap(l => l.logos || []))
     const keys = await logoKeys()
     for (const l of labels) {
       if (await redis('set', `labels:extra:${l.id}`, now(), 'NX') !== 'OK') continue
@@ -101,6 +102,30 @@ export function labelStore(deps = {}) {
       const label = { ...sanitiseLabel(l, { logoKeys: keys }), id: l.id, version: 1, createdAt: at, createdBy: 'Claude for Brent', updatedAt: at, updatedBy: 'Claude for Brent' }
       if (await redis('set', KEY(l.id), JSON.stringify(label), 'NX') === 'OK') await redis('sadd', 'labels:index', l.id)
     }
+  }
+
+  /** Pictures an added label needs, put in the library once (Blob, else kept inline). */
+  async function addExtraLogos(wanted) {
+    const logos = parse(await redis('get', 'labels:logos')) || {}
+    const missing = wanted.filter(l => !logos[l.k])
+    if (!missing.length) return
+    const { EXTRA_LOGO_DATA } = deps.extraLogos || await import('./_labelExtraLogos.js')
+    for (const logo of missing) {
+      const dataUrl = EXTRA_LOGO_DATA[logo.k]
+      if (!dataUrl) continue
+      const buf = Buffer.from(String(dataUrl).split(',')[1] || '', 'base64')
+      let url = ''
+      try { url = await put(`labels/logos/${logo.k}.png`, buf, 'image/png') } catch (err) {
+        console.error(`label logo ${logo.k} not stored in Blob:`, err.message)
+        await setBody(`labels:logodata:${logo.k}`, dataUrl)
+      }
+      logos[logo.k] = { k: logo.k, name: logo.name, w: logo.w, h: logo.h, type: 'image/png', url, addedBy: 'Claude for Brent', addedAt: now() }
+    }
+    await withLock('labels:logos:lock', async () => {
+      const current = parse(await redis('get', 'labels:logos')) || {}
+      for (const l of missing) if (logos[l.k] && !current[l.k]) current[l.k] = logos[l.k]
+      await setBody('labels:logos', JSON.stringify(current))
+    })
   }
 
   /**

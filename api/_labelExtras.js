@@ -46,4 +46,40 @@ export function printerReminderLabel() {
   }
 }
 
-export const EXTRA_LABELS = [printerReminderLabel]
+/**
+ * The 2.8 mm drill-tip K-wire (MAC Surgical MACTM28500), laid out as the
+ * Single Pin Fixator labels are (Brent, 10 Dec 2026): Avery J8162,
+ * 99.1 × 33.9 mm — the product, Ref, size, GMDN and ARTG on the left in
+ * Arial, the TechnoMed logo top right and a drawing of the wire under it.
+ * GMDN and ARTG from the TGA certificate (ARTG 398845, GMDN 35685).
+ */
+export function kwire28Label() {
+  const W = 99.1
+  const H = 33.9
+  const ink = '#000000'
+  const run = (text, size, bold = false) => ({ text, font: 'Arial', size, color: ink, bold, italic: false, underline: false })
+  const line = (id, y, text, size, bold) => ({
+    id, t: 'txt', x: 5, y, w: 46, h: size * MM_PER_PT * LINE_HEIGHT, rot: 0, ha: 'left', va: 'top', lh: LINE_HEIGHT, ls: 0,
+    runs: [run(text, size, bold)]
+  })
+  const logoW = 44
+  const wireW = 42
+  return {
+    id: 'kwire-28-mactm28500',
+    name: 'K-Wire 2.8 x 500mm Drill Tip (MACTM28500)',
+    w: W, h: H, trim: { w: W, h: H },
+    logos: [{ k: 'kwire-28', name: 'K-wire 2.8mm drill tip (drawing)', w: 1373, h: 66 }],
+    items: [
+      line('name', 3.6, 'K-WIRE DRILL TIP', 12, true),
+      line('ref', 8.9, 'Ref: MACTM28500', 10),
+      line('size', 13.1, '2.8mm x 500mm', 10),
+      line('gmdn', 21.3, 'GMDN: 35685', 8),
+      line('artg', 24.7, 'ARTG: 398845', 8),
+      { id: 'logo', t: 'img', k: 'technomed', x: 52, y: 2.2, w: logoW, h: logoW / 4.362, rot: 0,
+        crop: { l: 0.024, r: 0.026, t: 0.062, b: 0.067 } },
+      { id: 'wire', t: 'img', k: 'kwire-28', x: 52 + (logoW - wireW) / 2, y: 18.5, w: wireW, h: wireW * 66 / 1373, rot: 0 }
+    ]
+  }
+}
+
+export const EXTRA_LABELS = [printerReminderLabel, kwire28Label]

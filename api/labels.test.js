@@ -190,6 +190,33 @@ describe('labels added after the import', () => {
     expect(f.kv.get('labels:printer-reminder')).toBeUndefined()
   })
 
+  it('the 2.8 mm K-wire label brings its wire picture into the library, once', async () => {
+    const { kwire28Label } = await import('./_labelExtras.js')
+    const extraLogos = { EXTRA_LOGO_DATA: { 'kwire-28': 'data:image/png;base64,iVBORw0KGgo=' } }
+    const { s, f, put } = store({ extras: [kwire28Label], extraLogos })
+    await s.listLabels()
+    const { labels, logos } = await s.listLabels()
+    const kw = labels.find(l => l.id === 'kwire-28-mactm28500')
+    expect(kw).toMatchObject({ w: 99.1, h: 33.9, trim: { w: 99.1, h: 33.9 } })
+    expect(kw.items.map(i => i.id)).toEqual(['name', 'ref', 'size', 'gmdn', 'artg', 'wire']) // the test library has no TechnoMed logo
+    expect(logos['kwire-28']).toMatchObject({ k: 'kwire-28', w: 1373, h: 66 })
+    expect(put.mock.calls.filter(c => String(c[0]).includes('kwire-28'))).toHaveLength(1)
+    expect(f.kv.get('labels:extra:kwire-28-mactm28500')).toBeTruthy()
+  })
+
+  it('the K-wire label fits inside its J8162 label', async () => {
+    const { kwire28Label } = await import('./_labelExtras.js')
+    const { sanitiseLabel } = await import('../src/labels/model.js')
+    const { suggestedStock } = await import('../src/labels/sheetStocks.js')
+    const clean = sanitiseLabel(kwire28Label(), { logoKeys: new Set(['technomed', 'kwire-28']) })
+    expect(clean.items).toHaveLength(7)
+    for (const it of clean.items) {
+      expect(it.x).toBeGreaterThanOrEqual(1.5); expect(it.y).toBeGreaterThanOrEqual(1.5)
+      expect(it.x + it.w).toBeLessThanOrEqual(99.1 - 1.5); expect(it.y + it.h).toBeLessThanOrEqual(33.9 - 1.5)
+    }
+    expect(suggestedStock(clean)).toBe('J8162')
+  })
+
   it('the printer sign itself passes sanitiseLabel whole', async () => {
     const { printerReminderLabel } = await import('./_labelExtras.js')
     const { sanitiseLabel } = await import('../src/labels/model.js')

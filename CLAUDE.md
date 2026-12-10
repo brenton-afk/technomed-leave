@@ -3795,6 +3795,17 @@ teal up arrow made of three bars (`printerReminderLabel` in
 `labels:seeded`, goes through `sanitiseLabel`, by "Claude for Brent", and is
 written only if no label of that id exists (SET NX) — an edited or deleted one
 is never brought back. A new one-off label is another entry there.
+**The 2.8 mm K-wire label** (Brent, 10 Dec 2026: "the same size and layout as
+the label for the Single pin fixator with a little image of the wire"):
+`kwire28Label` in `api/_labelExtras.js` — Avery J8162 (99.1 × 33.9, 16 a
+sheet), as the fixator's sheet in Dropbox (`/Projects & Development/Instrument
+Production/Single Pin Fixator/Labels 6mm x 100mm.pdf`): K-WIRE DRILL TIP, Ref
+MACTM28500, 2.8mm x 500mm, GMDN 35685 and ARTG 398845 (the TGA certificate in
+`/Distributors/MAC Surgical/K-Wire 2.8x500mm Drill Tip (MACTM28500)/`) in
+Arial on the left, the TechnoMed logo top right and a line drawing of the wire
+under it. An extra label may carry `logos`; `addExtraLogos` puts each picture
+in the library once (`api/_labelExtraLogos.js`, drawn for the portal — no
+supplier artwork).
 **Print onto blank label sheets, filled** (Brent, 26 Nov 2026: "print these
 labels onto multi-label glossy sheets … generate the right number of labels
 onto the right sized sheet"). On A4, `PrintSheet.jsx` offers the label's own
