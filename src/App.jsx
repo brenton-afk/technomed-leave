@@ -20,6 +20,8 @@ const Events = React.lazy(() => import('./pages/events/Events.jsx'))
 const LabelsPage = React.lazy(() => import('./labels/LabelsPage.jsx'))
 // Case tracker (Brent, 10 Dec 2026): draft, gated by the server.
 const CaseTracker = React.lazy(() => import('./pages/ledger/CaseTracker.jsx'))
+// The instrument projects sheet (Brent, 10 Dec 2026) — Brent and Ben only.
+const InstrumentSheet = React.lazy(() => import('./pages/projects/InstrumentSheet.jsx'))
 const GuestPage = React.lazy(() => import('./pages/events/GuestPage.jsx'))
 const GUEST_TOKEN = typeof location !== 'undefined' ? (/^\/e\/([\w-]{16,40})\/?$/.exec(location.pathname) || [])[1] || null : null
 const OPEN_ON_TREASURY = 'tm_open_treasury'
@@ -87,7 +89,7 @@ const SELF_BACK = new Set([
   'notifications', 'payslips',
   // Migrated to design/Shell.jsx's Header, so they draw their own.
   'kitroom', 'projects', 'teamlead', 'timesheets', 'leave', 'treasury', 'events',
-  'myleave', 'oncall', 'policies', 'incidents', 'meetings', 'labels', 'casetracker'
+  'myleave', 'oncall', 'policies', 'incidents', 'meetings', 'labels', 'casetracker', 'instruments'
 ])
 
 // Matches the server-side session TTL in api/_auth.js.
@@ -503,7 +505,10 @@ export default function App() {
       return <ScanTab user={user} onNavigate={navigate} />
     }
 
-    if (tab === 'projects') return <Projects user={user} onNavigate={navigate} />
+    if (tab === 'projects') {
+      if (sub === 'instruments') return <React.Suspense fallback={null}><InstrumentSheet user={user} onBack={back} /></React.Suspense>
+      return <Projects user={user} onNavigate={navigate} />
+    }
 
     if (tab === 'kit') {
       switch (sub) {
