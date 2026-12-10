@@ -3689,7 +3689,7 @@ lumbar screws at $0; the standalone cage carries the price. A $0 row whose
 list note says "included in" is priced at $0 in Case billing (`INCLUDED` in
 `src/billing/model.js`, `included: true`, "In the cage's price"); the list
 rows were renamed screw and given that note through the Claude Inbox, with 11
-Device codes found on Asher's invoices (Nov 2025 – Nov 2026) appended.
+Device codes found on Asher's invoices (Nov 2025 – Nov 2026) appended. **The code knows it too** (Brent, same day: "You know that the screws for ALIF are not billed"): `CAGE_SCREWS` in `src/billing/model.js` prices a $0 71-DV or BMDSLT line at $0, included, whether or not the list note has arrived.
 **Every resupply line is checked too** (Brent, 19 Nov 2026: "the resupply
 scanner must use the list also"). `priceCheckResupply` (same file) on
 `resupply-read` (before matching, `infer: true` — a docket whose supplier was

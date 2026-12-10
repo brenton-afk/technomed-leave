@@ -72,6 +72,13 @@ const NO_CHARGE = /no charge|n\/c\b|free of charge|not charged/i
 // A $0 the list explains: the item comes in another's price (a standalone
 // cage's screws — Dakota, BMD ALIF). Priced at $0, not flagged.
 const INCLUDED = /included (?:in|with)|in the price of/i
+// Known without the list saying so (Brent, 10 Dec 2026: "the screws for ALIF
+// are not billed"): E4 bills these screws at $0 with their standalone cage —
+// Dakota self-drilling (71-DV) and BMD lumbar (BMDSLT).
+const CAGE_SCREWS = [
+  { code: /^71DV/, why: 'Included in the Dakota interbody price — E4 bills the screw at $0' },
+  { code: /^BMDSLT/, why: 'Included in the BMD ALIF standalone cage price — E4 bills the screw at $0' },
+]
 
 /**
  * One usage line, priced.
@@ -141,6 +148,8 @@ export function priceLine(item, book, index = indexPriceBook(book), { hospital =
   if (unit === 0 && chosen.some(h => INCLUDED.test(h.row.notes || ''))) {
     return { ...base, ...listed, status: 'priced', unit: 0, amount: 0, included: true, why: chosen.find(h => INCLUDED.test(h.row.notes || '')).row.notes }
   }
+  const screw = unit === 0 && CAGE_SCREWS.find(c => chosen.some(h => c.code.test(codeKey(h.row.code))))
+  if (screw) return { ...base, ...listed, status: 'priced', unit: 0, amount: 0, included: true, why: screw.why }
   if (chosen.some(h => NO_CHARGE.test(`${h.row.notes} ${h.row.setting}`))) return unpriced('no-charge', 'The list says no charge', { ...listed, unit })
   if (unit === 0) return unpriced('zero', '$0 on the list', { ...listed, unit })
   if (!qty) return unpriced('no-qty', 'No quantity on the line', { ...listed, unit })

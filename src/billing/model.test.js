@@ -15,6 +15,8 @@ const BOOK = {
       row('ZZ300-03', null),
       row('ZZ400-04', 0),
       row('ZZ410-04', 0, { notes: 'Included in the cage price — billed $0' }),
+      row('BMDSLT999999', 0),
+      row('71-DV-9999', 0),
       row('ZZ500-05', 80, { setting: 'Public (RHH)' }),
       row('ZZ600-06', 40, { supply: 'Loan' }),
       row('ZZ600-06', 45, { supply: 'Consignment' }),
@@ -67,6 +69,11 @@ describe('pricing a line', () => {
 
   it('prices at $0, unflagged, a line the list says comes in another item\'s price', () => {
     expect(priceLine(item('ZZ410-04', { quantity: 4 }), BOOK, idx, { hospital: 'CLV' })).toMatchObject({ status: 'priced', unit: 0, amount: 0, included: true })
+  })
+
+  it('prices a BMD ALIF or Dakota screw at $0 with its cage, even with no note on the list', () => {
+    expect(priceLine(item('BMDSLT999999', { quantity: 3 }), BOOK, idx, { hospital: 'RHH' })).toMatchObject({ status: 'priced', amount: 0, included: true })
+    expect(priceLine(item('71-DV-9999'), BOOK, idx, { hospital: 'CLV' })).toMatchObject({ status: 'priced', amount: 0, included: true })
   })
 
   it('flags a code the list prices by loan or consignment, rather than choosing', () => {
