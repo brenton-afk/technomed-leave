@@ -81,6 +81,11 @@ const CAGE_SCREWS = [
   // Lonestar bone screws: KT's private list has no charge for them ("-"); the
   // RHH list charges them, and there the list's own price is used.
   { code: /^833[4589]\d\d$/, why: 'Included in the Lonestar interbody price — no charge on KT\'s private list' },
+  // Pillar SA (Brent, 11 Dec 2026): its bone screws are "-" on KT's private
+  // list ("no charge on the private list (integrated cage screw)" on the RHH
+  // tab), and its cover plate has no price or rebate code on either list.
+  { code: /^495[015]\d\d$/, why: 'Included in the Pillar SA cage price — no charge on KT\'s private list' },
+  { code: /^4900\d\d$/, why: 'Included in the Pillar SA cage price — the cover plate has no price or rebate code', anyList: true },
 ]
 
 // No charge, whether or not a list carries them (Brent, 11 Dec 2026: "Fathom
@@ -126,6 +131,8 @@ export function priceLine(item, book, index = indexPriceBook(book), { hospital =
   const ours = hits.filter(h => lists.includes(h.list))
   if (!ours.length) {
     const sameDist = hits.find(h => (DISTRIBUTOR_LISTS[d] || []).includes(h.list))
+    const inCage = sameDist && CAGE_SCREWS.find(c => c.anyList && c.code.test(codeKey(code)))
+    if (inCage) return { ...base, ...lineBase, status: 'priced', unit: 0, amount: 0, included: true, why: inCage.why }
     if (sameDist) return unpriced('other-hospital', `Only on ${LIST_LABELS[sameDist.list]} — no ${priceClass(hospital) === 'RHH' ? 'RHH' : 'private hospital'} price`, lineBase)
     if (hits.length) return unpriced('other-distributor', `This code is on ${LIST_LABELS[hits[0].list] || hits[0].list}'s list, not ${distributorName(dist)}'s`, lineBase)
     return unpriced('not-listed', `Not on ${distributorName(dist)}'s price list`, lineBase)

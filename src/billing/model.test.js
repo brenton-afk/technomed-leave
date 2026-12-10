@@ -22,8 +22,8 @@ const BOOK = {
       row('ZZ600-06', 45, { supply: 'Consignment' }),
       row('ZZ0855-00150', 120)
     ],
-    'kt-private': [row('QQ-77', 500, { setting: 'Private (PL)' }), row('QQ-88', 60, { setting: 'Private (PL)' }), row('83-3414', null, { setting: 'Private (PL)' })],
-    'kt-rhh': [row('QQ-77', 480, { setting: 'Public (RHH)' }), row('83-3414', 99, { setting: 'Public (RHH)', notes: 'Charged at RHH; no charge on the private list (integrated cage screw)' }), row('83-7110', 33, { setting: 'Public (RHH)', notes: 'Charged at RHH; no charge on the private list' })],
+    'kt-private': [row('QQ-77', 500, { setting: 'Private (PL)' }), row('QQ-88', 60, { setting: 'Private (PL)' }), row('83-3414', null, { setting: 'Private (PL)' }), row('49-5130', null, { setting: 'Private (PL)' }), row('DTBVCBM10014', 700, { setting: 'Private (PL)' })],
+    'kt-rhh': [row('QQ-77', 480, { setting: 'Public (RHH)' }), row('83-3414', 99, { setting: 'Public (RHH)', notes: 'Charged at RHH; no charge on the private list (integrated cage screw)' }), row('83-7110', 33, { setting: 'Public (RHH)', notes: 'Charged at RHH; no charge on the private list' }), row('49-0040', null, { setting: 'Public (RHH)' })],
     device: [row('DV-1', 1000, { range: 'Fakeiner', description: 'Mariner screw' })]
   }
 }
@@ -82,6 +82,14 @@ describe('pricing a line', () => {
     expect(priceLine(kt('83-3414'), BOOK, idx, { hospital: 'CLV' })).toMatchObject({ status: 'priced', amount: 0, included: true })
     expect(priceLine(kt('83-3414'), BOOK, idx, { hospital: 'RHH' })).toMatchObject({ status: 'priced', unit: 99, amount: 396 })
     expect(priceLine(item('83-7110', { distributorKey: 'kt', quantity: 3 }), BOOK, idx, { hospital: 'RHH' })).toMatchObject({ status: 'priced', unit: 33, amount: 99 })
+  })
+  it('Pillar SA screws and cover plate are in the cage price at a private hospital', () => {
+    expect(priceLine(item('49-5130', { distributorKey: 'kt', quantity: 4 }), BOOK, idx, { hospital: 'CLV' })).toMatchObject({ status: 'priced', amount: 0, included: true })
+    expect(priceLine(item('49-0040', { distributorKey: 'kt' }), BOOK, idx, { hospital: 'CLV' })).toMatchObject({ status: 'priced', amount: 0, included: true })
+  })
+  it('a graft read with its allograft ID is priced by the barcode in its words', () => {
+    const l = priceLine(item('CBM-000000-25-27', { distributorKey: 'dtbv', description: 'Cancellous bone matrix (barcode DTBVCBM10014)', size: '10cc' }), BOOK, idx, { hospital: 'CLV' })
+    expect(l).toMatchObject({ status: 'priced', unit: 700, code: 'DTBVCBM10014' })
   })
 
   it('prices a DTBV graft at the RHH from its private price, while KT keeps its RHH list', () => {

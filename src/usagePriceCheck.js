@@ -94,7 +94,7 @@ function shortRead(code, rk, rowDescription, words) {
   return want.split(',').length >= 2 && want === sizesIn(rowDescription)
 }
 
-export function listedCodeFor(code, dist, book, index = indexPriceBook(book), { hospital = '', words = '' } = {}) {
+export function listedCodeFor(code, dist, book, index = indexPriceBook(book), { hospital = '', words = '', named = words } = {}) {
   const k = codeKey(code)
   if (!k || !book) return null
   const d = dist === 'device_boost' ? 'device' : dist
@@ -103,6 +103,16 @@ export function listedCodeFor(code, dist, book, index = indexPriceBook(book), { 
   const rank = l => ((hospital === 'RHH') === (l === 'kt-rhh') ? 0 : 1)
   const exact = (index.get(k) || []).filter(h => lists.includes(h.list)).sort((a, b) => rank(a.list) - rank(b.list))
   if (exact.length) return { code: exact[0].row.code, how: 'exact' }
+  // The line's own words name a list code (Brent, 11 Dec 2026: a DTBV graft
+  // read with its allograft ID as the code, "barcode DTBVCBM10014" beside it).
+  if (named) {
+    const hits = new Map()
+    for (const t of String(named).match(/[A-Z0-9][A-Z0-9.\-/]{4,}/gi) || []) {
+      const hit = (index.get(codeKey(t)) || []).find(h => lists.includes(h.list))
+      if (hit) hits.set(codeKey(t), hit.row.code)
+    }
+    if (hits.size === 1) return { code: [...hits.values()][0], how: 'corrected' }
+  }
   const found = new Map()
   for (const l of lists) {
     for (const r of book.lists[l]) {
@@ -199,7 +209,8 @@ export function priceCheckCase(items = [], book, { hospital = '' } = {}) {
 /** The line with its code as the list writes it, or put right from the list. */
 export function withListedCode(it, book, index = indexPriceBook(book), { hospital = '' } = {}) {
   const words = [it?.description, it?.size].filter(Boolean).join(' ')
-  const fix = listedCodeFor(it?.referenceCode, it?.distributorKey, book, index, { hospital, words })
+  const named = [it?.productName, it?.description, it?.size].filter(Boolean).join(' ')
+  const fix = listedCodeFor(it?.referenceCode, it?.distributorKey, book, index, { hospital, words, named })
   if (!fix || fix.code === it.referenceCode) return it
   if (fix.how === 'exact') return { ...it, referenceCode: fix.code }
   return { ...it, referenceCode: fix.code, codeAsRead: it.codeAsRead || it.referenceCode }
