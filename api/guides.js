@@ -19,6 +19,8 @@ import { randomUUID } from 'node:crypto'
 import { redis } from './_redis.js'
 import { labelStore } from './_labels.js'
 import { handleLedger } from './_ledgerRoute.js'
+import { stockStore } from './_stock.js'
+import { mayUseDraft } from '../src/draftAccess.js'
 import { codesForSystem, codeCounts } from './_resourcePrices.js'
 import { resourceCatalogue, getPicks, setPick, resourcesBySystem, filesFor, openablePath, uploadPathFor, applyResourceAdditions } from './_resources.js'
 import { sendBookingNotice, escapeHtml } from './_email.js'
@@ -311,6 +313,8 @@ export default async function handler(req, res) {
   if (req.query.labels) return handleLabels(req, res, session)
   // Case tracker: Toni's booking spreadsheet, live (api/_ledgerRoute.js). Draft users only.
   if (req.query.ledger) return handleLedger(req, res, session)
+  // Kit → Stock on hand (api/_stock.js). A draft until 14 Dec 2026: 404 for anyone else.
+  if (req.query.stock) return handleStock(req, res, session)
 
   const slug = String(req.query.guide || '').trim()
 
@@ -944,5 +948,59 @@ async function handleDropboxCallback(req, res) {
   } catch (err) {
     console.error('Dropbox connect failed:', err.message)
     return res.redirect(302, '/?dropbox=failed')
+  }
+}
+
+/**
+ * Kit → Stock on hand (Brent, 10 Dec 2026). access | overview | log (GET);
+ * set | add | take | unmatched | places (POST). Draft users only
+ * (src/draftAccess.js); everyone else the same 404 as a missing route.
+ * Adding a place is for admins. No prices anywhere.
+ */
+async function handleStock(req, res, session) {
+  if (!mayUseDraft(session.email)) return res.status(404).json({ error: 'Not found' })
+  const staff = STAFF.find(s => s.email === session.email)
+  const by = staff?.firstName || session.name || session.email
+  const what = String(req.query.stock)
+  const store = stockStore()
+  try {
+    if (what === 'access') return res.status(200).json({ ok: true, isAdmin: !!staff?.isAdmin })
+    if (what === 'overview') return res.status(200).json({ ...(await store.overview()), isAdmin: !!staff?.isAdmin })
+    if (what === 'log') {
+      return res.status(200).json({ entries: await store.movements({ system: String(req.query.system || ''), loc: String(req.query.loc || '') }) })
+    }
+    if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+    const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {})
+    if (what === 'set') {
+      const out = await store.setQty({ loc: String(body.loc || ''), key: body.key, qty: body.qty, v: body.v, why: body.why }, by)
+      if (out.missing) return res.status(404).json({ error: 'That place is no longer in the stock' })
+      if (out.conflict) return res.status(409).json({ error: `${out.current.by || 'Someone'} changed this while you had it open — it is now ${out.current.qty}`, current: out.current })
+      return res.status(200).json(out)
+    }
+    if (what === 'add') {
+      const out = await store.addStock({ loc: String(body.loc || ''), code: body.code, description: body.description, system: body.system, size: body.size, qty: body.qty }, by)
+      if (out.invalid) return res.status(400).json({ error: 'A product code and a quantity are needed' })
+      if (out.missing) return res.status(404).json({ error: 'That place is no longer in the stock' })
+      return res.status(200).json(out)
+    }
+    if (what === 'take') {
+      const out = await store.stocktake({ loc: String(body.loc || ''), counts: Array.isArray(body.counts) ? body.counts : [], note: body.note }, by)
+      if (out.missing) return res.status(404).json({ error: 'That place is no longer in the stock' })
+      return res.status(200).json(out)
+    }
+    if (what === 'unmatched') {
+      const out = await store.resolveUnmatched({ id: String(body.id || ''), op: body.op === 'place' ? 'place' : 'ignore', loc: String(body.loc || '') }, by)
+      if (out.missing) return res.status(404).json({ error: 'That has already been dealt with' })
+      return res.status(200).json(out)
+    }
+    if (what === 'places') {
+      if (!staff?.isAdmin) return res.status(403).json({ error: 'Only an admin can add a place' })
+      const out = await store.addPlace({ name: body.name, hospital: body.hospital, kind: body.kind }, by)
+      if (out.invalid) return res.status(400).json({ error: 'A name, a hospital and a kind of place are needed' })
+      return res.status(200).json(out)
+    }
+    return res.status(400).json({ error: 'Unknown stock action' })
+  } catch (err) {
+    return res.status(err.status || 500).json({ error: err.status ? err.message : 'Stock could not be read or saved — try again' })
   }
 }

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { Page, Header, Body, NavCard, NavGroup, IconTile, SectionLabel, Banner } from '../design/Shell.jsx'
 import { STAFF } from '../staffConfig.js'
+import { useStockAccess } from '../stock/access.js'
 import { colour, text, space, radius, border } from '../design/tokens.js'
 import {
   IconKit, IconStock, IconFolder, IconTasks,
@@ -15,6 +16,8 @@ import {
 export function KitHub({ user, onNavigate }) {
   // Kit is kit (Brent, 12 Nov 2026): Projects and Team leader moved to their
   // own homes. Resources came back here on 21 Nov 2026 (Brent).
+  // Stock on hand (10 Dec 2026) is a draft: its card only when the server says so.
+  const stock = useStockAccess(user)
   return (
     <Page>
       <Header eyebrow="Kit" title="Kit" subtitle="What's where, and what to bring" />
@@ -23,8 +26,8 @@ export function KitHub({ user, onNavigate }) {
           <NavCard icon={IconKit} label="Kit Room" tint="teal"
             detail="What's where, across both hospitals"
             onClick={() => onNavigate({ tab: 'kit', sub: 'kitroom' })} />
-          <NavCard icon={IconStock} label="Stock take" tint="amber"
-            detail="Not set up yet"
+          <NavCard icon={IconStock} label={stock ? 'Stock on hand' : 'Stock take'} tint="amber"
+            detail={stock ? 'Implants on every tray, restock box and shelf — count, edit, see what moved' : 'Not set up yet'}
             onClick={() => onNavigate({ tab: 'kit', sub: 'stock' })} />
           <NavCard icon={IconFolder} label="Theatre guides" tint="ocean"
             detail="Field references and surgeon preference cards"

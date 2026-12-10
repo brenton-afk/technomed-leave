@@ -3921,6 +3921,52 @@ ported from the mock-ups with the portal chrome dropped, responding to taps on
 (stocktake → count → review). Shared colours in `stock/ui.js`. The open screen is held by `AdminPortal` (`stockScreen`), so the band's back arrow (and the phone's back) returns to the stock list, not the Admin hub; the band then names the screen. When the design
 settles, the real thing is built properly and this preview is removed.
 
+### Stock on hand (Brent, 10 Dec 2026)
+
+The real thing, built from the preview's designs. **Kit → Stock on hand**
+(`{tab:'kit', sub:'stock'}`, `pages/stock/StockGate.jsx`): a **draft** — only
+people `mayUseDraft` lets in (`src/draftAccess.js`) get `?stock=access` 200,
+the card and the screens; everyone else keeps "Stock take — not set up yet"
+and the server's plain 404. Served from `api/guides.js?stock=` (access,
+overview, log; POST set, add, take, unmatched, places — places admins only);
+store `api/_stock.js`; pure rules `src/stock/model.js` (`model.test.js`,
+`api/stock.test.js`, `api/stockAccess.test.js`). **No prices anywhere.**
+- **Starting numbers: tray lists as full, then count.** Each implant line
+  (`kind: 'implant'`, a code, qty > 0) of a saved tray list is that tray's
+  stock and its **par** (`parFromLists`), at wherever the tray is now
+  (`trayPlace` — a tray moved to RHH counts at RHH). Instrument lines are not
+  stock. **A distributor's loan set (kit kind `loan`) is never counted** —
+  ours only: consignment, TM sets, restock, erectors, office.
+- **Places** (`DEFAULT_PLACES`, exactly): Calvary restock, RHH restock, Calvary
+  lumbar erector, Calvary cervical erector, RHH loans corner, TM office; admins
+  add more (`place|{id}` in `stock:meta`). They start empty; Add stock fills them.
+- **Redis**: `stock:qty` hash, field `{loc}|{codeKey}` → `{qty, v, at, by}`
+  (loc `tray:{kitId}:{tray}` or `place:{id}`; a tray field never written is at
+  par, a place's is 0); `stock:meta` hash — `item|{key}` (a code only a place
+  holds), `place|{id}`, `counted|{loc}`, `unmatched|{id}`; `stock:log` (last
+  2000); `stock:take:{id}`; `stock:applied:{usage|resupply}:{id}` (SET NX, once).
+  A read is two HGETALLs plus the kit room's (its par cached 60s per instance).
+  Every write takes `stock:lock` (NX PX 5000), re-reads and compares `v`: an
+  edit against an old number is a 409 with the current one.
+- **Automatic, pooled per hospital** (`api/_stockHooks.js`, never throws, never
+  holds the save up; off under vitest unless `STOCK=on`): `action=save` (not a
+  test send) takes each coded, non-excluded item off that hospital — trays there
+  holding it (fullest first), then its restock box, then its other places
+  (`planTake`); what it cannot find goes on **Used, not found in stock**.
+  `action=resupply-save` puts each line (less back-ordered) back — into the
+  trays there below par, then the restock box (`planPut`); no hospital known →
+  to be placed. Each logs with the case id (and surname — staff see it, the
+  server log never does).
+- **Screens** (`pages/stock/`): overview tiles per system (on hand, below par,
+  out); a system's **Size grid** (screws by diameter × length, `parseSize`),
+  **List** and **By tray**; a place filter; search over everything; any number
+  tapped opens where it is with − / + / Set (`QtyControl`); **Add stock**;
+  **Movements** (filter by system / place); **Used, not found** (take it from a
+  place, or leave it); **Start a stocktake** (`StockTake.jsx`: choose → count,
+  pre-filled with what is expected → each difference a reason chip + note →
+  Save: one `stock:take`, the counts applied, the tray marked counted).
+- The preview (`admin/stock`) stays until this is settled.
+
 ### Commissions (Brent only, 15 Nov 2026)
 
 "Build an auto commission pay calculator, based on the commission tables saved

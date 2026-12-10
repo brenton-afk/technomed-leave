@@ -19,6 +19,7 @@ import { priceCheckCase, priceCheckResupply, withListedCodes } from '../../src/u
 import { normaliseCase, recomputeCase, normaliseItem, nameForDistributor, usageSubject, attendeesFor, looksSwapped, knownSurgeon, fillFromBooking } from '../_usageCase.js'
 import { DISTRIBUTORS, BOOST_TRACKING, groupByDistributor, ccFor, distributorName } from '../_distributors.js'
 import { buildUsageWorkbook } from '../_usageExcel.js'
+import { stockAfterUsage, stockAfterResupply } from '../_stockHooks.js'
 import { buildScanPdf, stampLines } from '../_usagePdf.js'
 import { loanStampFlags, stockConflicts, withStock } from '../../src/usageLoanCheck.js'
 import { quantityGaps, quantityGapMessage } from '../../src/usageItemCheck.js'
@@ -584,6 +585,10 @@ async function handleSave(req, res, session) {
 
   const groups = groupByDistributor(record.items)
   const heldBack = record.items.filter(i => !i.excluded && (i.manualReview || !i.distributorKey))
+
+  // Stock on hand: the items come off that hospital's stock, once (never on a
+  // test send). Never throws — see api/_stockHooks.js.
+  await stockAfterUsage(record, session, { testOnly: Boolean(req.body?.send?.testOnly) })
 
   // Records on the bookings calendar that this rep was at the case. In its own
   // try/catch and reported rather than thrown, exactly like the leave side
@@ -1595,6 +1600,8 @@ async function saveClaimedResupply(req, res, session, { id, usageId, resupply: g
     at: new Date().toISOString()
   }
   await saveResupply(entry)
+  // Stock on hand: back into that hospital's trays below par, then its restock box.
+  await stockAfterResupply(entry, record?.hospital || req.body?.resupply?.hospital, session)
   return res.status(200).json({ entry, comparison, fileError, naming, case: record ? caseSummary(record) : null })
 }
 

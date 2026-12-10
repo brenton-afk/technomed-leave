@@ -26,6 +26,7 @@ const OPEN_ON_TREASURY = 'tm_open_treasury'
 import { rememberUser } from './lastUser.js'
 import { KitHub, MeHub, OfficeHub, ComingSoonSection } from './pages/Hubs.jsx'
 import PromptBanner from './pages/PromptBanner.jsx'
+import StockGate from './pages/stock/StockGate.jsx'
 import RecordingBar from './pages/projects/RecordingBar.jsx'
 import { colour, text, font, radius } from './design/tokens.js'
 import { useIsDesktop } from './design/viewport.js'
@@ -513,9 +514,9 @@ export default function App() {
         // Kit since 21 Nov 2026 (Brent), its own tab before.
         case 'resources':
           return <Resources user={user} onBack={back} onOpenKit={id => navigate({ tab: 'kit', sub: 'kitroom', kit: id, focus: 'trays' })} />
+        // Stock on hand (a draft — src/pages/stock/StockGate.jsx decides who sees it).
         case 'stock':
-          return <ComingSoonSection eyebrow="Kit and stock" title="Stock take" icon={IconStock} onBack={back}
-            detail="Counting and reconciling consignment stock will live here. The section exists so the structure is right — tell me how you count today and I'll build it." />
+          return <StockGate user={user} onBack={back} />
         default: return <KitHub user={user} onNavigate={navigate} />
       }
     }
