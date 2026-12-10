@@ -43,8 +43,33 @@ describe('Tidy all labels (Brent, 25 Nov 2026)', () => {
     expect(imgs[1].crop).toBeTruthy()
     expect(texts(t)).toEqual(['SEASPINE MARINER MIS', 'Set Screw- Point Lock', 'REF  SEA-MD1-100016', 'REBATE  DE666'])
     const name = t.items.find(i => i.t === 'txt')
-    expect(name.runs[0]).toMatchObject({ font: 'Mulish', size: 8, bold: true, color: '#e8641c' })
+    expect(name.runs[0]).toMatchObject({ font: 'Mulish', size: 7.5, bold: true, color: '#e8641c' })
     expect(t.items.filter(i => i.t === 'txt').every(i => i.fit)).toBe(true)
+  })
+
+  it('puts the name in the top row between the logos, and the size line larger (Brent, 10 Dec 2026)', () => {
+    for (const n of ['Mariner 6.5mm Screw', 'Reform Polyaxial Screw 4.0mm', 'Signus Diplomat 6.5mm Pedicle Screw']) {
+      const t = tidyLabel(byName(n), logos).label
+      const [tm, ...makers] = t.items.filter(i => i.t === 'img')
+      const name = t.items.find(i => i.t === 'txt')
+      expect(name.x).toBeGreaterThanOrEqual(tm.x + tm.w)
+      expect(name.x + name.w).toBeLessThanOrEqual(Math.min(...makers.map(i => i.x)))
+      const logoMid = tm.y + tm.h / 2
+      expect(Math.abs(name.y + name.h / 2 - logoMid)).toBeLessThan(0.01)
+      const body = t.items.filter(i => i.t === 'txt' && i !== name && !/REF|REBATE/.test(i.runs[0].text))
+      expect(body.at(-1).runs[0].size).toBe(9.5)
+      expect(body.at(-1).y).toBeGreaterThan(name.y + name.h)
+    }
+  })
+
+  it('a screw band runs the full height of the label, top to bottom, into the bleed', () => {
+    for (const n of ['Mariner 6.5mm Screw', 'Signus Diplomat 6.5mm Pedicle Screw']) {
+      const raw = byName(n)
+      const t = tidyLabel(raw, logos).label
+      const band = t.items.find(i => i.t === 'rect' && i.x === 0)
+      expect(band.y).toBeLessThanOrEqual(0)
+      expect(band.y + band.h).toBeGreaterThanOrEqual(Number(raw.h))
+    }
   })
 
   it('shows REF only where there is no rebate code — fascial blades, K-wires, guidewires', () => {

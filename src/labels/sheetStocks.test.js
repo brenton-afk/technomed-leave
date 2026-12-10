@@ -59,3 +59,28 @@ describe('label sheets', () => {
     expect(doc.getPageCount()).toBe(2)
   })
 })
+
+describe('printing into the bleed (Brent, 10 Dec 2026: screw band short top and bottom)', async () => {
+  const { bleedToSlot, fitInSlot } = await import('./sheetStocks.js')
+  const { stretchEdges } = await import('./model.js')
+  it('a 68 × 21 label on a 64 × 24.3 place fills the place, reaching into the bleed', () => {
+    const fit = fitInSlot({ w: 68, h: 21 }, { w: 64, h: 24.3 })
+    expect(fit.dy).toBeGreaterThan(2)
+    const { extend, fit: f } = bleedToSlot(fit)
+    expect(f.w).toBeCloseTo(64); expect(f.h).toBeCloseTo(24.3); expect(f.dx).toBeCloseTo(0); expect(f.dy).toBeCloseTo(0)
+    expect(extend.y).toBeCloseTo(fit.dy / fit.scale)
+  })
+  it('a design that already fills its place is printed as before', () => {
+    expect(bleedToSlot({ w: 68, h: 21, dx: 0, dy: 0, scale: 1 }).extend).toBe(null)
+  })
+  it('the colour band is stretched to the new edges; text and logos stay put', () => {
+    const label = { w: 70.7, h: 23, items: [
+      { id: 'b', t: 'rect', x: 0, y: 0, w: 5.35, h: 23, rot: 0, fill: '#fddb31' },
+      { id: 'r', t: 'rect', x: 10, y: 17, w: 40, h: 0.15, rot: 0, fill: '#000' },
+      { id: 't', t: 'txt', x: 8, y: 0, w: 20, h: 3, rot: 0, runs: [] }
+    ] }
+    const [band, rule, txt] = stretchEdges(label, { x: 0, y: 2.4 })
+    expect(band.y).toBeCloseTo(1.0 - 2.4); expect(band.y + band.h).toBeCloseTo(22 + 2.4)
+    expect(rule).toEqual(label.items[1]); expect(txt).toEqual(label.items[2])
+  })
+})

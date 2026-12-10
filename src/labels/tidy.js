@@ -21,7 +21,7 @@
 
 import { hasOwnSize, trimOffset, TRIM_W, TRIM_H, MM_PER_PT, FABRIC_SIZE_MULT, itemText } from './model.js'
 
-export const TIDY_VERSION = 1
+export const TIDY_VERSION = 2
 
 /** Each maker: the words before the system, its colour, the logos on the right. */
 export const MAKERS = {
@@ -70,14 +70,16 @@ const LOGO_ROW = 5.0
 const LOGO_AREA = 50 // mm² — TechnoMed at 3.4 mm high
 const LOGO_MIN = 2.6
 const LOGO_GAP = 1.5
-const BLOCK_TOP = 6.1
-const BLOCK_BOTTOM = 15.7
+const NAME_GAP = 1.2 // mm between the name and a logo either side
+const BLOCK_TOP = 6.4
+const BLOCK_BOTTOM = 15.6
 const RULE_FROM_BOTTOM = 5.0
 const RULE_H = 0.15
 const RULE_INSET = 4.2
 const REF_FROM_BOTTOM = 1.4
-const NAME_PT = 8
-const BODY_PT = 7
+const NAME_PT = 7.5
+const BODY_PT = 7.5
+const SIZE_PT = 9.5 // the size line carries the write-in gaps (Brent, 10 Dec 2026)
 const REF_PT = 7
 const LINE_LH = 1.15
 const BLACK = '#000000'
@@ -270,7 +272,12 @@ export function tidyLabel(label, logos = {}) {
   // Logos: TechnoMed on the left, the maker's on the right, Device's never.
   const centreY = top + LOGO_TOP + LOGO_ROW / 2
   const has = k => Boolean(logos?.[k]) || read.logos.includes(k)
-  if (has('technomed')) items.push(logoItem(id(), 'technomed', logos, left, centreY, logoHeight('technomed', logos)))
+  let nameFrom = left
+  if (has('technomed')) {
+    const tm = logoItem(id(), 'technomed', logos, left, centreY, logoHeight('technomed', logos))
+    items.push(tm)
+    nameFrom = tm.x + tm.w + NAME_GAP
+  }
   const rightKeys = m
     ? m.logos.filter(has)
     : read.logos.filter(k => k !== 'technomed' && !DROPPED_LOGOS.has(k))
@@ -282,12 +289,20 @@ export function tidyLabel(label, logos = {}) {
     items.push(logoItem(id(), k, logos, x, centreY, h))
     x -= LOGO_GAP
   }
+  const nameTo = rightKeys.length ? x + LOGO_GAP - NAME_GAP : right
 
-  // Name, description, size: centred as a block between the logos and the line.
+  // The system's name sits in the top row between the logos (Brent, 10 Dec
+  // 2026: "bring the distributor name up into the top of the label"), which
+  // leaves the middle for the description and a larger size line.
+  if (name) {
+    items.push({ id: id(), t: 'txt', x: round(nameFrom), y: round(centreY - lineHeight(NAME_PT) / 2), w: round(Math.max(4, nameTo - nameFrom)), h: round(lineHeight(NAME_PT)), rot: 0,
+      ha: 'center', va: 'top', lh: LINE_LH, ls: 0, fit: true, runs: [run(name, NAME_PT, accent, true)] })
+  }
+
+  // Description and size: centred as a block between the logos and the line.
   const block = [
-    name && { text: name, pt: NAME_PT, color: accent, bold: true },
     desc && { text: desc, pt: BODY_PT, color: BLACK, bold: false },
-    size && { text: size, pt: BODY_PT, color: BLACK, bold: false }
+    size && { text: size, pt: SIZE_PT, color: BLACK, bold: false }
   ].filter(Boolean)
   const pitch = b => b.pt * MM_PER_PT * LINE_LH
   const total = block.reduce((s, b, i) => s + (i < block.length - 1 ? pitch(b) : lineHeight(b.pt)), 0)
@@ -295,7 +310,7 @@ export function tidyLabel(label, logos = {}) {
   for (const b of block) {
     items.push({ id: id(), t: 'txt', x: round(left), y: round(y), w: round(width), h: round(lineHeight(b.pt)), rot: 0,
       ha: 'center', va: 'top', lh: LINE_LH, ls: 0, fit: true, runs: [run(b.text, b.pt, b.color, b.bold)] })
-    y += pitch(b)
+    y += pitch(b) + (b.pt === BODY_PT ? 0.6 : 0)
   }
 
   // The fine line, then REF and REBATE.

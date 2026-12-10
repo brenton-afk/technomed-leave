@@ -4,7 +4,7 @@
 // browser (import('fabric')) and in node tests (fabric/node).
 
 import { itemToSpec, objectToItem, READ_PROPS } from './fabricAdapter.js'
-import { trimOffset, trimSize, fitFactors } from './model.js'
+import { trimOffset, trimSize, fitFactors, stretchEdges } from './model.js'
 import { printPixels, printDpiFor } from './pdf.js'
 
 let fabricPromise = null
@@ -89,14 +89,16 @@ export function readObject(obj) {
  * label — printDpiFor): Fabric drawing the same objects as the editor, on
  * white, cut to the finished label.
  */
-export async function renderLabelPng(fabric, label, logos, { dpi } = {}) {
-  const size = trimSize(label)
+export async function renderLabelPng(fabric, label, logos, { dpi, extend } = {}) {
+  const trim = trimSize(label)
+  const ex = { x: Number(extend?.x) || 0, y: Number(extend?.y) || 0 }
+  const size = { w: trim.w + 2 * ex.x, h: trim.h + 2 * ex.y }
   const { width, height } = printPixels(dpi || printDpiFor(size), size)
   const k = width / size.w
   const off = trimOffset(label)
   const canvas = new fabric.StaticCanvas(null, { width, height, backgroundColor: '#ffffff', enableRetinaScaling: false, renderOnAddRemove: false })
-  canvas.setViewportTransform([k, 0, 0, height / size.h, -off.x * k, -off.y * (height / size.h)])
-  for (const item of label.items || []) canvas.add(await createObject(fabric, item, logos))
+  canvas.setViewportTransform([k, 0, 0, height / size.h, -(off.x - ex.x) * k, -(off.y - ex.y) * (height / size.h)])
+  for (const item of stretchEdges(label, ex)) canvas.add(await createObject(fabric, item, logos))
   canvas.renderAll()
   const el = canvas.getElement ? canvas.getElement() : canvas.lowerCanvasEl
   const bytes = await canvasPng(el)

@@ -3742,6 +3742,20 @@ die-cut gloss labels.
   fabric's optional dependency — else skipped), `api/labels.test.js`.
   Screenshots: `docs/label-screenshots/`.
 
+**Name in the top row, a bigger size line, bands to the edge** (Brent, 10
+Dec 2026: "bring the distributor name up into the top of the label … more
+space … for the sizing … slightly larger for the fields that we are hand
+writing"; "a full length stripe down the left hand side"). `tidyLabel`
+(`TIDY_VERSION` 2) puts the system name (SIGNUS DIPLOMAT™ …) in the logo row,
+between the TechnoMed logo and the maker's, 7.5 pt bold, fitted to that gap;
+the description is 7.5 pt and the size line 9.5 pt (`SIZE_PT`). Labels change
+only when someone runs Tidy all labels again. On A4 sheets a design smaller
+than its place is printed into its bleed (`bleedToSlot` in `sheetStocks.js`,
+`renderLabelPng({ extend })`, `stretchEdges` in `model.js`: a shape touching
+a trim edge is stretched to the new edge) — a 68 × 21 label on an L7157 place
+had been shrunk to 19.8 mm high with 2.3 mm of white above and below, cutting
+the colour band short. The one-label Epson PDF is unchanged.
+Mock-up: `claude.ai/artifact/Px8HiPcPYXSP9fY5d3LWLv`.
 **Print onto blank label sheets, filled** (Brent, 26 Nov 2026: "print these
 labels onto multi-label glossy sheets … generate the right number of labels
 onto the right sized sheet"). On A4, `PrintSheet.jsx` offers the label's own

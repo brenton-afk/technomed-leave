@@ -7,7 +7,7 @@ import { loadFabric, renderLabelPng } from './editorCanvas.js'
 import { loadLabelFonts } from './fonts.js'
 import { buildLabelPdf } from './pdf.js'
 import { trimSize, sheetLayout } from './model.js'
-import { stockById, stockLayout, fitInSlot } from './sheetStocks.js'
+import { stockById, stockLayout, fitInSlot, bleedToSlot } from './sheetStocks.js'
 
 /**
  * The sheet a label prints on: a stock from sheetStocks (by id), else the
@@ -36,7 +36,10 @@ export async function makeLabelPdf(jobs, logos, { onProgress, layout = 'label', 
     onProgress?.(`Drawing ${job.label.name} (${++n} of ${jobs.length})…`)
     const size = trimSize(job.label)
     const sheet = sheetFor(job.label, stock)
-    pngs.push({ png: await renderLabelPng(fabric, job.label, logos), qty: job.qty, name: job.label.name, size, sheet, fit: fitInSlot(size, sheet.slot, { fill }) })
+    // On a sheet, a design smaller than its place is printed into its bleed
+    // so colour bands meet the label's edges (bleedToSlot).
+    const placed = layout === 'sheet' ? bleedToSlot(fitInSlot(size, sheet.slot, { fill })) : { extend: null, fit: fitInSlot(size, sheet.slot, { fill }) }
+    pngs.push({ png: await renderLabelPng(fabric, job.label, logos, { extend: placed.extend }), qty: job.qty, name: job.label.name, size, sheet, fit: placed.fit })
   }
   onProgress?.('Making the PDF…')
   const title = jobs.length === 1 ? `${jobs[0].label.name} × ${jobs[0].qty}` : `TechnoMed labels (${jobs.length})`

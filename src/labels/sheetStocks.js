@@ -52,6 +52,20 @@ export function fitInSlot(size, slot, { fill = false } = {}) {
   return { w, h, dx: (slot.w - w) / 2, dy: (slot.h - h) / 2, scale: s }
 }
 
+/**
+ * A design smaller than its place leaves white strips (a 68 × 21 label shrunk
+ * onto a 64 × 24.3 L7157 is 2 mm short top and bottom). Printing reaches into
+ * the label's bleed instead, so the place is filled: `extend` is how far past
+ * the trim to draw (mm, in the design's own units) and `fit` covers the place.
+ * (Brent, 10 Dec 2026: the screw colour band was short at top and bottom.)
+ */
+export function bleedToSlot(fit) {
+  const s = fit.scale || 1
+  const extend = { x: Math.max(0, fit.dx) / s, y: Math.max(0, fit.dy) / s }
+  if (extend.x < 0.01 && extend.y < 0.01) return { extend: null, fit }
+  return { extend, fit: { w: fit.w + 2 * extend.x * s, h: fit.h + 2 * extend.y * s, dx: fit.dx - extend.x * s, dy: fit.dy - extend.y * s, scale: s } }
+}
+
 /** Stocks to offer for a design of `size`, best first: the ones it fits at actual size, closest first. */
 export function stocksFor(size) {
   const waste = s => (s.label.w * s.label.h) - size.w * size.h

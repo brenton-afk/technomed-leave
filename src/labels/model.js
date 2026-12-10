@@ -618,3 +618,30 @@ export function cleanSheet(sh) {
     across, down
   }
 }
+
+/**
+ * Items for a print that reaches `extend` mm past the trim: a shape that runs
+ * to (or past) an edge of the trim — a screw's colour band — is stretched out
+ * to the new edge, so it still meets the edge of the printed label. Everything
+ * else is left where it is (the extra margin stays white).
+ */
+export function stretchEdges(label, extend) {
+  const items = label?.items || []
+  if (!extend || (!extend.x && !extend.y)) return items
+  const off = trimOffset(label)
+  const t = trimSize(label)
+  const L = off.x, T = off.y, R = off.x + t.w, B = off.y + t.h
+  return items.map(it => {
+    if (!['rect', 'ellipse'].includes(it.t) || rotation(it)) return it
+    let { x, y, w, h } = { x: Number(it.x), y: Number(it.y), w: Number(it.w), h: Number(it.h) }
+    if (extend.x) {
+      if (x <= L + 0.01) { w += x - (L - extend.x); x = L - extend.x }
+      if (x + w >= R - 0.01) w = R + extend.x - x
+    }
+    if (extend.y) {
+      if (y <= T + 0.01) { h += y - (T - extend.y); y = T - extend.y }
+      if (y + h >= B - 0.01) h = B + extend.y - y
+    }
+    return { ...it, x, y, w, h }
+  })
+}
