@@ -1820,6 +1820,22 @@ suggestion on the agenda, PUT against the agenda's version). The old
 record-and-review capture screen in `Projects.jsx` is unreachable (Live
 meeting and Import minutes replaced it) and its test went with it.
 
+**A phone's Projects tab, simplified again** (Brent, 10 Dec 2026: "This is
+so messy and busy … Make it easier to navigate"). The tab is the projects by
+division and nothing else on top: no division chips, no List/Board/People
+switch, no task list. Every project's tasks (with the Filter, the views and
+the quick-add) fold behind one **All tasks** row (`data-all-tasks`,
+`allTasksOpen` in `Workspace.jsx`). Suggested emails are one slim
+"✉ N suggested from your email" row (`Suggested compact`, `data-suggested-row`),
+closed until tapped; each suggestion shows Add to my To Do and Open email with
+the rest behind **More…** (`data-suggestion-more`); other people's inboxes only
+once it is open. The instrument sheet is a row inside the Engineering group
+(`onOpenInstruments`), not a card of its own. A computer is unchanged. The
+project board's head on a phone (same day): the name on its own line, the
+Division / Make private / Archive controls in one even row under it
+(`data-board-head`, `BOARD_CONTROL`), and each card's ‹ › beside its words
+(`data-move-arrows`), not a row of their own.
+
 **Suggested emails have "✓ Already done"** (Brent, 12 Nov 2026: "we need a
 'done' option or already sorted") — `done`, reason "already sorted", and
 **done is shared** (`decisions:state:shared` in `api/_decisions.js`): an email

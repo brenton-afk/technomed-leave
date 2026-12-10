@@ -98,6 +98,9 @@ afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 const show = async () => {
   render(<Projects user={USER} onBack={() => {}} />)
   await waitFor(() => expect(screen.getAllByText('Globus onboarding').length).toBeGreaterThan(0))
+  // A phone folds every project's tasks behind one row (Brent, 10 Dec 2026).
+  const all = document.querySelector('[data-all-tasks]')
+  if (all && all.getAttribute('aria-expanded') !== 'true') fireEvent.click(all)
 }
 
 const openBoard = async () => {
@@ -105,6 +108,19 @@ const openBoard = async () => {
   fireEvent.click(screen.getByLabelText('Open the Globus onboarding board'))
   await waitFor(() => expect(screen.getByPlaceholderText('Add a task…')).toBeInTheDocument())
 }
+
+describe('a phone, simplified (Brent, 10 Dec 2026)', () => {
+  it('opens on the projects alone, the tasks folded behind All tasks', async () => {
+    render(<Projects user={USER} onBack={() => {}} />)
+    await waitFor(() => expect(screen.getAllByText('Globus onboarding').length).toBeGreaterThan(0))
+    expect(screen.queryByRole('tab', { name: 'List' })).not.toBeInTheDocument()
+    expect(screen.queryByText('All divisions')).not.toBeInTheDocument()
+    const all = document.querySelector('[data-all-tasks]')
+    expect(all).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(all)
+    expect(screen.getByRole('tab', { name: 'List' })).toBeInTheDocument()
+  })
+})
 
 describe('what the page opens on', () => {
   it('opens on the projects, not the recorder', async () => {

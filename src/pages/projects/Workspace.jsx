@@ -109,7 +109,9 @@ export default function Workspace({
   phoneTab: phoneTabGiven,
   // The next meeting's agenda: which projects are on it, and Erin's one tap
   // to put one on (Brent, 7 Dec 2026). Null when it could not be read.
-  agenda = null, onOpenMeeting = null
+  agenda = null, onOpenMeeting = null,
+  // The instrument sheet, a row inside Engineering on a phone (Brent, 10 Dec 2026).
+  onOpenInstruments = null
 }) {
   const me = STAFF.find(p => p.email === user?.email)
   const isMine = task => (me ? isAssignedTo(task, me) : peopleOn(task).includes(user?.name))
@@ -129,6 +131,9 @@ export default function Workspace({
   const phoneTab = phoneTabGiven || phoneTabOwn
   // A phone's filters stay folded until asked for (Brent, 6 Nov 2026: "way too busy").
   const [filtersOpen, setFiltersOpen] = useState(false)
+  // A phone's task list folds behind one row (Brent, 10 Dec 2026: "This is so
+  // messy and busy … Make it easier to navigate") — the page is the projects.
+  const [allTasksOpen, setAllTasksOpen] = useState(false)
   const [division, setDivisionRaw] = useState(saved.division || 'All')
   const [onlyMine, setOnlyMineRaw] = useState(Boolean(saved.onlyMine))
   // Brent, 12 Nov 2026: "filter the projects page by staff member as well as distributor".
@@ -521,6 +526,15 @@ export default function Workspace({
                   </div>
                 )
               })}
+              {d === 'Engineering' && onOpenInstruments && (
+                <button type="button" data-go-instruments onClick={onOpenInstruments}
+                  style={{ display: 'flex', alignItems: 'center', gap: space.sm, width: '100%', textAlign: 'left', cursor: 'pointer', background: colour.lineSoft, border: 'none',
+                    borderTop: `1px solid ${colour.lineSoft}`, padding: `${space.sm}px ${space.md}px`, minHeight: 48 }}>
+                  <span aria-hidden="true" style={{ width: 28, textAlign: 'center', color: colour.accentDeep, fontWeight: 700 }}>▦</span>
+                  <span style={{ ...text('body'), color: colour.ink, flex: 1 }}>Instrument projects as a sheet</span>
+                  <span aria-hidden="true" style={{ color: colour.inkFaint }}>›</span>
+                </button>
+              )}
             </div>
           </section>
         )
@@ -889,11 +903,23 @@ export default function Workspace({
     return (
       <div>
         {!phoneTabGiven && phoneTabs}
-        {filters}
         {phoneProjects}
-        <div style={{ ...text('micro'), textTransform: 'uppercase', color: colour.inkFainter, padding: `0 ${space.xs}px ${space.xs}px` }}>Tasks</div>
-        {quickAdd}
-        {content}
+        <button type="button" data-all-tasks aria-expanded={allTasksOpen} onClick={() => setAllTasksOpen(v => !v)}
+          style={{ display: 'flex', alignItems: 'center', gap: space.sm, width: '100%', textAlign: 'left', cursor: 'pointer',
+            background: colour.surface, border: `1px solid ${colour.line}`, borderRadius: radius.card,
+            padding: `${space.sm}px ${space.md}px`, minHeight: 52, marginBottom: space.md }}>
+          <span style={{ flex: 1 }}>
+            <span style={{ ...text('bodyStrong'), color: colour.ink, display: 'block' }}>All tasks</span>
+            <span style={{ ...text('caption'), color: colour.inkFaint }}>Every project's tasks, by list, board or person</span>
+          </span>
+          <span style={{ ...text('caption'), color: colour.inkFaint }}>{open.length}</span>
+          <span aria-hidden="true" style={{ color: colour.inkFaint }}>{allTasksOpen ? '⌃' : '⌄'}</span>
+        </button>
+        {allTasksOpen && <>
+          {filters}
+          {quickAdd}
+          {content}
+        </>}
       </div>
     )
   }

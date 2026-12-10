@@ -72,14 +72,18 @@ export function splitByOwner(items, mine = []) {
 const OWNER = { brent: 'Brent', toni: 'Toni', erin: 'Erin', leader: 'Team leader', clinical: 'Clinical team' }
 const SOURCE = { email: 'Email', usage: 'Usage', resupply: 'Resupply', bookings: 'Bookings' }
 
-export default function Suggested({ user, today, onAdded }) {
+export default function Suggested({ user, today, onAdded, compact = false }) {
   const [allowed, setAllowed] = useState(false)
   const [items, setItems] = useState([])
   const [mine, setMine] = useState([])
   const [othersOpen, setOthersOpen] = useState(false)
   const [reading, setReading] = useState(false)
   const [error, setError] = useState('')
-  const [open, setOpen] = useState(true)
+  // On a phone it is one slim row until tapped, and each suggestion shows its
+  // two main buttons with the rest behind More (Brent, 10 Dec 2026: "This is
+  // so messy and busy … Make it easier to navigate").
+  const [open, setOpen] = useState(!compact)
+  const [more, setMore] = useState({})
   const auth = user?.token ? { Authorization: `Bearer ${user.token}` } : {}
 
   const call = useCallback(async (action, body) => {
@@ -162,10 +166,14 @@ export default function Suggested({ user, today, onAdded }) {
         {item.link && <a href={item.link} target="_blank" rel="noreferrer" style={chip(false)}>Open email</a>}
         {/* Brent, 12 Nov 2026: "we need a 'done' option or already sorted" —
             handled already, so it comes off without becoming a to-do. */}
-        <button type="button" data-suggestion-done onClick={() => settle(item, 'done', 'already sorted')} style={chip(false)}>✓ Already done</button>
-        {!theirs && <button type="button" onClick={() => settle(item, 'later')} style={chip(false)}>Later</button>}
-        {!theirs && <button type="button" onClick={() => notNeeded(item)} style={chip(false)}>Not needed</button>}
-        <button type="button" onClick={() => settle(item, 'wrong-person')} style={chip(false)}>Not mine</button>
+        {compact && !more[item.id]
+          ? <button type="button" data-suggestion-more onClick={() => setMore(m => ({ ...m, [item.id]: true }))} style={chip(false)}>More…</button>
+          : <>
+            <button type="button" data-suggestion-done onClick={() => settle(item, 'done', 'already sorted')} style={chip(false)}>✓ Already done</button>
+            {!theirs && <button type="button" onClick={() => settle(item, 'later')} style={chip(false)}>Later</button>}
+            {!theirs && <button type="button" onClick={() => notNeeded(item)} style={chip(false)}>Not needed</button>}
+            <button type="button" onClick={() => settle(item, 'wrong-person')} style={chip(false)}>Not mine</button>
+          </>}
       </div>
     </div>
   )
@@ -180,10 +188,23 @@ export default function Suggested({ user, today, onAdded }) {
 
   return (
     <section data-suggested style={{ marginBottom: space.md }}>
-      <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open} style={toggle}>
-        <span style={label}>{ours.length} suggested from email and the portal{reading ? ' · checking inboxes…' : ''}</span>
-        <span aria-hidden="true" style={{ ...text('caption'), color: colour.inkFaint }}>{open ? 'Hide' : 'Show'}</span>
-      </button>
+      {compact ? (
+        <button type="button" data-suggested-row onClick={() => setOpen(o => !o)} aria-expanded={open}
+          style={{ display: 'flex', alignItems: 'center', gap: space.sm, width: '100%', textAlign: 'left', cursor: 'pointer',
+            background: colour.accentSoft, border: 'none', borderRadius: radius.card,
+            padding: `${space.sm}px ${space.md}px`, minHeight: 48, marginBottom: open ? space.sm : 0 }}>
+          <span aria-hidden="true" style={{ color: colour.accentDeep, fontWeight: 700 }}>✉</span>
+          <span style={{ ...text('bodyStrong'), color: colour.ink, flex: 1 }}>
+            {ours.length ? `${ours.length} suggested from your email` : 'Nothing suggested for you'}{reading ? ' · checking…' : ''}
+          </span>
+          <span aria-hidden="true" style={{ ...text('caption'), color: colour.inkFaint }}>{open ? 'Hide' : 'Show'}</span>
+        </button>
+      ) : (
+        <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open} style={toggle}>
+          <span style={label}>{ours.length} suggested from email and the portal{reading ? ' · checking inboxes…' : ''}</span>
+          <span aria-hidden="true" style={{ ...text('caption'), color: colour.inkFaint }}>{open ? 'Hide' : 'Show'}</span>
+        </button>
+      )}
       {error && <div style={{ ...text('caption'), color: colour.danger, padding: `0 ${space.xs}px ${space.xs}px` }}>{error}</div>}
       {open && ours.length === 0 && !reading && (
         <div style={{ ...text('caption'), color: colour.inkFaint, padding: space.md, ...box }}>
@@ -192,7 +213,7 @@ export default function Suggested({ user, today, onAdded }) {
       )}
       {open && ours.length > 0 && <div style={box}>{ours.map(item => row(item, false))}</div>}
 
-      {othersCount > 0 && (
+      {othersCount > 0 && (open || !compact) && (
         <div data-others style={{ marginTop: space.md }}>
           <button type="button" onClick={() => setOthersOpen(o => !o)} aria-expanded={othersOpen} style={toggle}>
             <span style={{ ...label, color: colour.inkFaint }}>

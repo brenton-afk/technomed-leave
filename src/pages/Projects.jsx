@@ -912,22 +912,6 @@ export default function Projects({ user, onBack, onNavigate }) {
           </div>
         )}
 
-        {/* The instrument sheet, on a phone: one row under the tabs. */}
-        {!board && !wide && openInstruments && at === 'projects' && phoneTab === 'projects' && (
-          <button type="button" data-go-instruments onClick={openInstruments}
-            style={{
-              width: '100%', display: 'flex', alignItems: 'center', gap: space.sm, textAlign: 'left', cursor: 'pointer',
-              background: colour.surface, border: `1px solid ${colour.line}`, borderRadius: radius.card,
-              padding: `${space.sm}px ${space.md}px`, minHeight: 52, marginBottom: space.md, color: colour.ink
-            }}>
-            <span style={{ flex: 1, minWidth: 0 }}>
-              <span style={{ ...text('bodyStrong'), display: 'block' }}>Instrument projects</span>
-              <span style={{ ...text('caption'), color: colour.inkFaint }}>The register as a sheet — MAC Surgical and the rest</span>
-            </span>
-            <span aria-hidden="true" style={{ color: colour.inkFaint }}>›</span>
-          </button>
-        )}
-
         {loadingBoard && !board && (
           <div style={{ ...text('body'), textAlign: 'center', padding: space.xxl, color: colour.inkFainter }}>
             Loading…
@@ -1044,7 +1028,7 @@ export default function Projects({ user, onBack, onNavigate }) {
             list on a phone and the table on a desktop alike. Draws nothing for
             anyone not on the trial. See projects/Suggested.jsx. */}
         {!board && at === 'projects' && !loadingBoard && (
-          <Suggested user={user} today={today} onAdded={loadWorklist} />
+          <Suggested user={user} today={today} onAdded={loadWorklist} compact={!wide} />
         )}
         {!board && at === 'projects' && !loadingBoard && (
           <Workspace
@@ -1057,7 +1041,8 @@ export default function Projects({ user, onBack, onNavigate }) {
             onAdd={addFromWorkspace}
             adding={addingTask}
             phoneTab={phoneTab} canPrivate={canPrivate}
-            agenda={agendaChips} onOpenMeeting={openMeeting} />
+            agenda={agendaChips} onOpenMeeting={openMeeting}
+            onOpenInstruments={openInstruments} />
         )}
       </div>
 
