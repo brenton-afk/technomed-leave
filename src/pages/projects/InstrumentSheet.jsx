@@ -127,15 +127,19 @@ function RowSheet({ row, staff, today, onClose, onSave, onAlso }) {
     <Overlay>
     <div data-instrument-row-sheet style={{ position: 'fixed', inset: 0, zIndex: 3000, background: 'rgba(2,27,49,0.45)', display: 'flex', justifyContent: 'flex-end' }}
       onClick={e => { if (e.target === e.currentTarget) onClose() }}>
-      <div style={{ width: '100%', maxWidth: 560, height: '100%', overflowY: 'auto', overflowX: 'hidden', background: colour.canvas, boxSizing: 'border-box', padding: space.lg }}>
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: space.sm, marginBottom: space.md }}>
+      <div style={{ width: '100%', maxWidth: 560, height: '100%', display: 'flex', flexDirection: 'column', background: colour.canvas, boxSizing: 'border-box' }}>
+        {/* The head never scrolls and sits below the clock, so Close is always in reach (Brent, 10 Dec 2026). */}
+        <div data-row-sheet-head style={{ flex: 'none', display: 'flex', alignItems: 'flex-start', gap: space.sm, background: colour.surface, borderBottom: border.hairline,
+          padding: `calc(env(safe-area-inset-top, 0px) + ${space.sm}px) ${space.lg}px ${space.sm}px` }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ ...text('micro'), color: colour.inkFaint, textTransform: 'uppercase' }}>{row.project.name}</div>
-            <div style={{ ...text('title'), color: colour.ink, overflowWrap: 'anywhere' }}>{row.task.task}</div>
+            <div style={{ ...text('heading'), color: colour.ink, overflowWrap: 'anywhere' }}>{row.task.task}</div>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" data-row-sheet-close
-            style={{ ...text('heading'), width: 40, height: 40, borderRadius: radius.pill, border: border.hairline, background: colour.surface, cursor: 'pointer' }}>✕</button>
+            style={{ ...text('heading'), flex: 'none', width: 44, height: 44, borderRadius: radius.pill, border: border.hairline, background: colour.surface, cursor: 'pointer' }}>✕</button>
         </div>
+        <div data-row-sheet-body style={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch',
+          padding: `${space.md}px ${space.lg}px calc(env(safe-area-inset-bottom, 0px) + ${space.xl}px)` }}>
         <div style={{ background: colour.surface, border: border.hairline, borderRadius: radius.card }}>
           {SHEET_COLUMNS.map((col, i) => (
             <div key={col.key} style={{ display: 'grid', gridTemplateColumns: 'minmax(96px, 34%) minmax(0, 1fr)', gap: space.sm, padding: `${space.sm}px ${space.md}px`, borderTop: i ? `1px solid ${colour.lineSoft}` : 'none', alignItems: 'start' }}>
@@ -183,6 +187,9 @@ function RowSheet({ row, staff, today, onClose, onSave, onAlso }) {
               <strong>{c.by || 'Update'}</strong> <span style={{ color: colour.inkFainter }}>{String(c.at).slice(0, 10)}</span><br />{c.text}
             </div>
           ))}
+        </div>
+        <button type="button" onClick={onClose} data-row-sheet-done
+          style={{ ...text('bodyStrong'), width: '100%', marginTop: space.lg, padding: `${space.sm}px ${space.md}px`, borderRadius: radius.control, border: border.hairline, background: colour.surface, color: colour.ink, cursor: 'pointer' }}>Close</button>
         </div>
       </div>
     </div>
