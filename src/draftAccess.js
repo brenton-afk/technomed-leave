@@ -5,11 +5,10 @@
 // (`DRAFT_OPEN=on` in Vercel opens it to everyone without a deploy).
 // Shared by the server (404 for anyone else) and the screens (no card).
 
+// Brent alone until he has tested it all (10 Dec 2026: "Make sure it's only
+// live for me"); then Erin, Mat and Toni for the workshop.
 export const DRAFT_USERS = [
-  'brenton@technomed.com.au',
-  'erin@technomed.com.au',
-  'mat@technomed.com.au',
-  'toni@technomed.com.au'
+  'brenton@technomed.com.au'
 ]
 
 /** May this person see the draft Case tracker and Stock on hand? */
