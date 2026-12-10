@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import { useIsDesktop } from '../../../../design/viewport.js'
 import { ink, muted, line, hair, ground, navySoft, teal, tealSoft, redSoft, redInk, blueSoft, blueInk, amberSoft, amberInk, restockGrey, font, band, chip, primary, secondary, notBuilt } from '../ui.js'
 
 // Case billing from usage, desktop — from DesktopBilling.dc.html. Admins only.
@@ -35,6 +36,7 @@ export default function DesktopBilling({ go }) {
   const [selected, setSelected] = useState('Whitlock')
   const [settled, setSettled] = useState({})
   const [msg, setMsg] = useState('')
+  const wide = useIsDesktop()
 
   const kindOf = r => (settled[r.id] ? 'ok' : r.kind)
   const statusOf = r => (settled[r.id] ? '✓ Checked by hand' : r.status)
@@ -53,7 +55,7 @@ export default function DesktopBilling({ go }) {
       <header style={{ background: band, color: '#fff', padding: '22px 22px 18px', display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
         <div style={{ flex: '1 1 320px' }}>
           <div style={{ fontSize: 12, fontWeight: 700, color: '#7fe0cd' }}>ADMINS ONLY</div>
-          <h1 style={{ margin: '2px 0 0', fontSize: 26 }}>Case billing · November 2026</h1>
+          <h1 style={{ margin: '2px 0 0', fontSize: wide ? 26 : 22 }}>Case billing · November 2026</h1>
           <p style={{ margin: '6px 0 0', fontSize: 14, color: '#b9cfe1' }}>Priced from each usage scan with the hospital's price list · checked against each distributor's sales report when it arrives</p>
         </div>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
@@ -74,7 +76,32 @@ export default function DesktopBilling({ go }) {
             ))}
             {dist && <button onClick={() => setDist(null)} style={{ ...chip(true), background: teal }}>{dist} only ✕</button>}
           </div>
-          <div style={{ background: '#fff', border: `1px solid ${line}`, borderRadius: 14, overflow: 'hidden' }}>
+          {!wide && (
+            <div data-billing-cards style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {rows.length === 0 && <div style={{ padding: 16, fontSize: 13, color: muted, background: '#fff', border: `1px solid ${line}`, borderRadius: 14 }}>No cases match.</div>}
+              {rows.map(r => {
+                const on = r.id === selected
+                const [bg, fg] = KIND[kindOf(r)]
+                return (
+                  <div key={r.id} onClick={() => setSelected(r.id)} data-billing-row={r.id} style={{
+                    background: '#fff', border: on ? `1.5px solid ${teal}` : `1px solid ${line}`, borderRadius: 14, padding: '12px 14px', cursor: 'pointer',
+                    display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0, fontSize: 13
+                  }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'baseline' }}>
+                      <span style={{ fontSize: 15, fontWeight: 700, minWidth: 0, overflowWrap: 'anywhere' }}>pt {r.pt} <span style={{ fontWeight: 400, color: muted }}>· {r.surgeon}</span></span>
+                      <span style={{ fontSize: 12, fontWeight: 600, color: muted, whiteSpace: 'nowrap' }}>{r.date}</span>
+                    </div>
+                    <div style={{ color: muted, overflowWrap: 'anywhere' }}>{r.hosp} · {r.sys} · {r.dists}</div>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                      <span style={{ fontSize: 12, fontWeight: 600, borderRadius: 999, padding: '4px 9px', background: bg, color: fg }}>{statusOf(r)}</span>
+                      <span style={{ fontSize: 12, color: restockGrey }}>Sales $ [amount] · commission $ [amount]</span>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+          {wide && <div style={{ background: '#fff', border: `1px solid ${line}`, borderRadius: 14, overflow: 'hidden' }}>
             <div style={{ overflowX: 'auto' }}>
               <div style={{ minWidth: 920 }}>
                 <div style={{ display: 'grid', gridTemplateColumns: COLS, gap: 12, padding: '12px 18px', fontSize: 11, fontWeight: 700, letterSpacing: '.05em', color: muted, borderBottom: `1px solid ${hair}`, background: '#fafbfc' }}>
@@ -92,16 +119,16 @@ export default function DesktopBilling({ go }) {
                       <span style={{ fontWeight: 600 }}>{r.date}</span>
                       <span><strong>pt {r.pt}</strong><span style={{ display: 'block', color: muted, fontSize: 12 }}>{r.surgeon} · {r.sys}</span></span>
                       <span>{r.hosp}</span>
-                      <span style={{ color: muted }}>{r.dists}</span>
+                      <span style={{ color: muted, minWidth: 0, overflowWrap: 'anywhere' }}>{r.dists}</span>
                       <span style={{ color: restockGrey }}>$ [amount]</span>
                       <span style={{ color: restockGrey }}>$ [amount]</span>
-                      <span style={{ fontSize: 12, fontWeight: 600, borderRadius: 999, padding: '4px 9px', justifySelf: 'start', background: bg, color: fg }}>{statusOf(r)}</span>
+                      <span style={{ fontSize: 12, fontWeight: 600, borderRadius: 999, padding: '4px 9px', justifySelf: 'start', maxWidth: '100%', background: bg, color: fg }}>{statusOf(r)}</span>
                     </div>
                   )
                 })}
               </div>
             </div>
-          </div>
+          </div>}
         </section>
 
         <aside style={{ flex: '1 1 300px', maxWidth: '100%', display: 'flex', flexDirection: 'column', gap: 12 }}>
