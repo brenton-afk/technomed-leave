@@ -3679,6 +3679,17 @@ Mariner "SEA-MF1-2550" unpriced — the list has SEA-MF1-255050, 5.50 x 50):
 nothing else fits, the one list code of the same family (before the last hyphen)
 that holds the read characters in order and whose description gives the same
 sizes is used. Two or more, or no sizes on the line, and nothing changes. `src/usageCodeFix.test.js`.
+**…or with the maker's prefix left off** (same day: "12-1065", "99-1018-12" for
+SEA-12-1065, SEA-99-1018-12): a list code that is the read code plus a short
+letter prefix (`2SEA-`, `SEA-`) is a candidate like any other.
+**A cage's screws are $0, not a problem** (Brent, same day: Dakota 71-DV
+"Self-Drilling … Pin" flagged "$0 on the list" — "It shouldn't be listed as a
+pin"). E4's sales reports bill the Dakota self-drilling screws and the BMD
+lumbar screws at $0; the standalone cage carries the price. A $0 row whose
+list note says "included in" is priced at $0 in Case billing (`INCLUDED` in
+`src/billing/model.js`, `included: true`, "In the cage's price"); the list
+rows were renamed screw and given that note through the Claude Inbox, with 11
+Device codes found on Asher's invoices (Nov 2025 – Nov 2026) appended.
 **Every resupply line is checked too** (Brent, 19 Nov 2026: "the resupply
 scanner must use the list also"). `priceCheckResupply` (same file) on
 `resupply-read` (before matching, `infer: true` — a docket whose supplier was

@@ -69,3 +69,20 @@ describe('a code read short is found by its sizes', () => {
     expect(priceCheckCase([d('SEA-MD1-2550', { size: '5.5 x 50' })], dbook)[0].referenceCode).toBe('SEA-MD1-2550')
   })
 })
+
+// Brent, 10 Dec 2026: "12-1065", "12-2075", "99-1018-12" read without SeaSpine's SEA-.
+describe("the maker's prefix left off", () => {
+  const dbook = { lists: { device: [
+    { code: 'SEA-12-1065', description: 'PRECONTOURED ROD, 5.5 x 65mm' },
+    { code: 'SEA-12-2075', description: 'Contoured Crossbar, Large' },
+    { code: 'SEA-99-1018-12', description: 'Parallel, Top/Side-Loading, 10mm' }
+  ] } }
+  it('is put back', () => {
+    const got = priceCheckCase(['12-1065', '12-2075', '99-1018-12'].map(c => ({ referenceCode: c, distributorKey: 'device', quantity: 1 })), dbook)
+    expect(got.map(g => g.referenceCode)).toEqual(['SEA-12-1065', 'SEA-12-2075', 'SEA-99-1018-12'])
+    expect(got.every(g => g.priceCheck.status === 'listed')).toBe(true)
+  })
+  it('digits in front are not a prefix', () => {
+    expect(priceCheckCase([{ referenceCode: '2-1065', distributorKey: 'device' }], dbook)[0].referenceCode).toBe('2-1065')
+  })
+})

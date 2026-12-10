@@ -101,6 +101,8 @@ export function listedCodeFor(code, dist, book, index = indexPriceBook(book), { 
       const rk = codeKey(r.code)
       if (!rk) continue
       if (oneApart(k, rk) || (k.length >= 6 && rk.startsWith(k) && rk.length - k.length <= 3)) found.set(rk, r.code)
+      // The maker's prefix left off (Brent, 10 Dec 2026: "12-1065" for SEA-12-1065).
+      else if (k.length >= 5 && rk.endsWith(k) && /^\d?[A-Z]{2,4}$/.test(rk.slice(0, rk.length - k.length))) found.set(rk, r.code)
     }
   }
   if (found.size !== 1 && String(code).includes('-') && words) {

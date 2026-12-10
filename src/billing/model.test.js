@@ -14,6 +14,7 @@ const BOOK = {
       row('ZZ200-02', 300, { setting: 'Private (PL)' }),
       row('ZZ300-03', null),
       row('ZZ400-04', 0),
+      row('ZZ410-04', 0, { notes: 'Included in the cage price — billed $0' }),
       row('ZZ500-05', 80, { setting: 'Public (RHH)' }),
       row('ZZ600-06', 40, { supply: 'Loan' }),
       row('ZZ600-06', 45, { supply: 'Consignment' }),
@@ -62,6 +63,10 @@ describe('pricing a line', () => {
     // A DTBV graft with no line on KT's list is flagged, never guessed.
     expect(priceLine(item('GRAFT-1', { distributorKey: 'dtbv' }), BOOK, idx, { hospital: 'CLV' })).toMatchObject({ status: 'unpriced', reason: 'not-listed' })
     expect(priceLine(item('QQ-77', { distributorKey: 'e4' }), BOOK, idx, { hospital: 'CLV' })).toMatchObject({ status: 'unpriced', reason: 'no-list' })
+  })
+
+  it('prices at $0, unflagged, a line the list says comes in another item\'s price', () => {
+    expect(priceLine(item('ZZ410-04', { quantity: 4 }), BOOK, idx, { hospital: 'CLV' })).toMatchObject({ status: 'priced', unit: 0, amount: 0, included: true })
   })
 
   it('flags a code the list prices by loan or consignment, rather than choosing', () => {

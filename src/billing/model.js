@@ -69,6 +69,9 @@ export function listsFor(dist, hospital) {
 }
 
 const NO_CHARGE = /no charge|n\/c\b|free of charge|not charged/i
+// A $0 the list explains: the item comes in another's price (a standalone
+// cage's screws — Dakota, BMD ALIF). Priced at $0, not flagged.
+const INCLUDED = /included (?:in|with)|in the price of/i
 
 /**
  * One usage line, priced.
@@ -135,6 +138,9 @@ export function priceLine(item, book, index = indexPriceBook(book), { hospital =
   }
   if (!prices.length) return unpriced('no-price', 'No price on the list (blank or "-")', listed)
   const unit = prices[0]
+  if (unit === 0 && chosen.some(h => INCLUDED.test(h.row.notes || ''))) {
+    return { ...base, ...listed, status: 'priced', unit: 0, amount: 0, included: true, why: chosen.find(h => INCLUDED.test(h.row.notes || '')).row.notes }
+  }
   if (chosen.some(h => NO_CHARGE.test(`${h.row.notes} ${h.row.setting}`))) return unpriced('no-charge', 'The list says no charge', { ...listed, unit })
   if (unit === 0) return unpriced('zero', '$0 on the list', { ...listed, unit })
   if (!qty) return unpriced('no-qty', 'No quantity on the line', { ...listed, unit })

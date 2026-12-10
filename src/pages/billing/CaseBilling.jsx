@@ -300,6 +300,7 @@ function Line({ l }) {
         {l.listLabel ? ` · ${l.listLabel}${l.setting ? ` (${l.setting})` : ''}` : ''}
         {l.commission != null ? ` · commission ${Math.round(l.commissionRate * 1000) / 10}% ${money(l.commission)}` : ''}
       </div>
+      {ok && l.included && <div data-included style={{ ...text('caption'), color: colour.inkFaint, marginTop: 2 }}>In the cage's price — no charge of its own</div>}
       {!ok && <div data-unpriced-why style={{ ...text('caption'), color: colour.warning, marginTop: 2 }}>{l.why}</div>}
     </div>
   )
