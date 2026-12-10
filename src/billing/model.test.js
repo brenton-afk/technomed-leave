@@ -22,8 +22,8 @@ const BOOK = {
       row('ZZ600-06', 45, { supply: 'Consignment' }),
       row('ZZ0855-00150', 120)
     ],
-    'kt-private': [row('QQ-77', 500, { setting: 'Private (PL)' }), row('QQ-88', 60, { setting: 'Private (PL)' })],
-    'kt-rhh': [row('QQ-77', 480, { setting: 'Public (RHH)' })],
+    'kt-private': [row('QQ-77', 500, { setting: 'Private (PL)' }), row('QQ-88', 60, { setting: 'Private (PL)' }), row('83-3414', null, { setting: 'Private (PL)' })],
+    'kt-rhh': [row('QQ-77', 480, { setting: 'Public (RHH)' }), row('83-3414', 99, { setting: 'Public (RHH)' })],
     device: [row('DV-1', 1000, { range: 'Fakeiner', description: 'Mariner screw' })]
   }
 }
@@ -65,6 +65,12 @@ describe('pricing a line', () => {
     // A DTBV graft with no line on KT's list is flagged, never guessed.
     expect(priceLine(item('GRAFT-1', { distributorKey: 'dtbv' }), BOOK, idx, { hospital: 'CLV' })).toMatchObject({ status: 'unpriced', reason: 'not-listed' })
     expect(priceLine(item('QQ-77', { distributorKey: 'e4' }), BOOK, idx, { hospital: 'CLV' })).toMatchObject({ status: 'unpriced', reason: 'no-list' })
+  })
+
+  it('prices a Lonestar bone screw at $0 at a private hospital, and at the RHH list price', () => {
+    const kt = c => item(c, { distributorKey: 'kt', quantity: 4 })
+    expect(priceLine(kt('83-3414'), BOOK, idx, { hospital: 'CLV' })).toMatchObject({ status: 'priced', amount: 0, included: true })
+    expect(priceLine(kt('83-3414'), BOOK, idx, { hospital: 'RHH' })).toMatchObject({ status: 'priced', unit: 99, amount: 396 })
   })
 
   it('prices a DTBV graft at the RHH from its private price, while KT keeps its RHH list', () => {

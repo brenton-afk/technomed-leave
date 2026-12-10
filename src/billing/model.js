@@ -78,6 +78,9 @@ const INCLUDED = /included (?:in|with)|in the price of/i
 const CAGE_SCREWS = [
   { code: /^71DV/, why: 'Included in the Dakota interbody price — E4 bills the screw at $0' },
   { code: /^BMDSLT/, why: 'Included in the BMD ALIF standalone cage price — E4 bills the screw at $0' },
+  // Lonestar bone screws: KT's private list has no charge for them ("-"); the
+  // RHH list charges them, and there the list's own price is used.
+  { code: /^833[4589]\d\d$/, why: 'Included in the Lonestar interbody price — no charge on KT\'s private list' },
 ]
 
 /**
@@ -148,13 +151,13 @@ export function priceLine(item, book, index = indexPriceBook(book), { hospital =
     if (supplies.size > 1) return unpriced('by-supply', 'The list prices this code differently for loan and consignment — the price should not change; check the list', listed)
     return unpriced('two-prices', `The list has ${prices.length} prices for this code at ${hospitalName(hospital)}`, listed)
   }
+  const unit = prices.length ? prices[0] : null
+  const screw = (unit === 0 || unit === null) && CAGE_SCREWS.find(c => chosen.some(h => c.code.test(codeKey(h.row.code))))
+  if (screw) return { ...base, ...listed, status: 'priced', unit: 0, amount: 0, included: true, why: screw.why }
   if (!prices.length) return unpriced('no-price', 'No price on the list (blank or "-")', listed)
-  const unit = prices[0]
   if (unit === 0 && chosen.some(h => INCLUDED.test(h.row.notes || ''))) {
     return { ...base, ...listed, status: 'priced', unit: 0, amount: 0, included: true, why: chosen.find(h => INCLUDED.test(h.row.notes || '')).row.notes }
   }
-  const screw = unit === 0 && CAGE_SCREWS.find(c => chosen.some(h => c.code.test(codeKey(h.row.code))))
-  if (screw) return { ...base, ...listed, status: 'priced', unit: 0, amount: 0, included: true, why: screw.why }
   if (chosen.some(h => NO_CHARGE.test(`${h.row.notes} ${h.row.setting}`))) return unpriced('no-charge', 'The list says no charge', { ...listed, unit })
   if (unit === 0) return unpriced('zero', '$0 on the list', { ...listed, unit })
   if (!qty) return unpriced('no-qty', 'No quantity on the line', { ...listed, unit })
