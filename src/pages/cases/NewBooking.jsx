@@ -10,9 +10,10 @@ import DictateBooking from './DictateBooking.jsx'
 import PasteMessage from './PasteMessage.jsx'
 import { colour, text, space, radius } from '../../design/tokens.js'
 import { SURGEON_SERVICES, GOOGLE_COLOR_HEX, guideColorIdFor } from '../../clinicalPlan/colours.js'
-import { INVENTORY, loanNeed, kitArrivalBy, dayShortfall, SYSTEM_BUTTONS } from '../../clinicalPlan/inventory.js'
+import { INVENTORY, loanNeed, kitArrivalBy, dayShortfall, SYSTEM_BUTTONS, askBeforeBorrowing, inventoryFor } from '../../clinicalPlan/inventory.js'
 import { drawsOnLocalStock, SUPPLY_OPTIONS } from '../../clinicalPlan/kitSupply.js'
 import { systemsInKit } from '../../clinicalPlan/systems.js'
+import BorrowChoice from './BorrowChoice.jsx'
 import { todayStr, parseDateStr, toDateStr, addCivilDays, civilWeekday, weekdayName } from '../../clinicalPlan/week.js'
 import { useBackLayer } from '../../backButton.js'
 
@@ -143,7 +144,7 @@ function Choice({ options, value, onChange, idOf = o => o, labelOf = o => o }) {
  * discovered later. `unknown` is deliberately loud: a wrong "nothing needed" is
  * a case with no instruments on the day.
  */
-function LoanVerdict({ system, hospital, date }) {
+function LoanVerdict({ system, hospital, date, supply = '', onChoose }) {
   const verdict = useMemo(
     () => (system && hospital ? loanNeed(system, hospital) : null), [system, hospital])
   if (!verdict) return null
@@ -170,11 +171,15 @@ function LoanVerdict({ system, hospital, date }) {
         {system}{' — '}
         {verdict.need === 'order' ? 'a loan set has to be requested'
           : verdict.need === 'move' ? 'check where the kit is'
-            : verdict.need === 'ask' ? 'borrow the tray, or order a loan?'
+            : verdict.need === 'ask' ? 'asked, not taken'
             : verdict.need === 'unknown' ? 'not sure, check this one'
               : 'nothing to order'}
       </strong>
       <div>{verdict.reason}</div>
+      {verdict.need === 'ask' && verdict.choices && onChoose && (
+        <BorrowChoice question={verdict.question} choices={verdict.choices} value={supply}
+          onChoose={onChoose} />
+      )}
       {by && (
         <div style={{ marginTop: 2 }}>
           Kit needs to arrive by <strong>{weekdayName(by.date)} {by.date}, {by.time}</strong>
@@ -186,6 +191,7 @@ function LoanVerdict({ system, hospital, date }) {
     </div>
   )
 }
+
 
 /** RHH or CLV, from any of the ways a hospital is written. */
 function siteOf(text) {
@@ -299,6 +305,13 @@ export default function NewBooking({ user, date: openOn, alreadyBooked = [], spo
    */
   const supplyFor = (name, at = hospital) => {
     if (!at) return ''
+    // Past the shelf that day with only RHH's trauma kit in reach: no supply
+    // until somebody answers the question (Brent, 10 Dec 2026).
+    const site = siteOf(at)
+    const onShelf = alreadyBooked.filter(c => siteOf(c.hospital) === site
+      && systemsInKit(`${c.system || ''} ${c.kit || ''}`).includes(name)
+      && drawsOnLocalStock(c.kit || c.system, name)).length
+    if (askBeforeBorrowing(name, at, onShelf + 1)) return ''
     const need = loanNeed(name, at).need
     return need === 'none' ? 'Consignment' : need === 'order' ? 'Distributor Loan' : ''
   }
@@ -633,7 +646,9 @@ export default function NewBooking({ user, date: openOn, alreadyBooked = [], spo
                 consigned at Calvary while the E4 cages have to come from a loan
                 set. A single combined answer would hide the one that matters. */}
             {systems.map(chosen => (
-              <LoanVerdict key={chosen.name} system={chosen.name} hospital={hospital} date={date} />
+              <LoanVerdict key={chosen.name} system={chosen.name} hospital={hospital} date={date}
+                supply={chosen.supply}
+                onChoose={value => setSystems(list => list.map(s => s.name === chosen.name ? { ...s, supply: value } : s))} />
             ))}
 
             {/* Louder than the per-system verdict, because it contradicts it: a
@@ -644,13 +659,21 @@ export default function NewBooking({ user, date: openOn, alreadyBooked = [], spo
                 borderRadius: radius.control, padding: space.sm, marginBottom: space.sm
               }}>
                 <div style={{ ...text('bodyStrong'), color: colour.danger }}>
-                  {short.from
-                    ? `Borrow a ${short.system} kit from ${short.from}`
-                    : `A ${short.system} loan set is needed`}
+                  {short.ask
+                    ? `A ${short.system} kit is needed — which one?`
+                    : short.from
+                      ? `Borrow a ${short.system} kit from ${short.from}`
+                      : `A ${short.system} loan set is needed`}
                 </div>
                 <div style={{ ...text('caption'), color: colour.ink, marginTop: 2 }}>
                   {short.reason}
                 </div>
+                {short.ask && (
+                  <BorrowChoice question={short.question} choices={short.choices}
+                    value={systems.find(s => inventoryFor(s.name)?.system === short.system)?.supply || ''}
+                    onChoose={value => setSystems(list => list.map(s =>
+                      inventoryFor(s.name)?.system === short.system ? { ...s, supply: value } : s))} />
+                )}
               </div>
             ))}
 

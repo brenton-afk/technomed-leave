@@ -666,6 +666,29 @@ function setChanged(had, now) {
   return key(had) !== key(now)
 }
 
+/**
+ * What else a loan request asks for, per system (Brent, 10 Dec 2026: "The
+ * request for the distributor Mariner loan must include Brainlab navigation
+ * instruments and Nav adapters"). A row per rule: the distributor, which of
+ * the sets asked for it applies to, and the line. Another system's extras are
+ * another row. Pure.
+ */
+export const LOAN_EXTRAS = [
+  {
+    distributor: 'device',
+    // Mariner MIS or Open — never the Outrigger on its own.
+    systems: /\bmariner\b(?!\s*outrigger)/i,
+    label: 'Also needed',
+    line: 'Brainlab navigation instruments and navigation adapters'
+  }
+]
+
+/** The extras a request for these sets carries, as [{label, line}]. */
+export function loanExtrasFor(distributor, systems = []) {
+  return LOAN_EXTRAS.filter(x => x.distributor === distributor
+    && (systems || []).some(s => x.systems.test(String(s))))
+}
+
 export function loanRequestsFor({ kind, before, after, eventId, settings, sent = {} }) {
   const out = []
   const contacts = new Map(settings.contacts.map(c => [c.id, c]))
@@ -689,6 +712,7 @@ export function loanRequestsFor({ kind, before, after, eventId, settings, sent =
     const systems = status === 'cancel' ? (had?.systems || []) : after.loans[d]
     const arrive = b?.startIso ? kitArrivalBy(b.startIso) : null
     const rush = b?.startIso ? isRush(b.startIso) : false
+    const extras = loanExtrasFor(d, systems)
     const subject = `${LOAN_WORD[status]} — ${systems.join(' + ')} — ${b?.hospital || ''} ${shortDate(b?.date)}`
       + ` — ${b?.surgeon || ''} — Pt ${b?.patient || 'TBC'}`
     const ask = status === 'request'
@@ -699,18 +723,21 @@ export function loanRequestsFor({ kind, before, after, eventId, settings, sent =
           + `${had.hospital !== b.hospital ? ` Hospital: ${had.hospital} → ${b.hospital}.` : ''}`
           + `${setChanged(had.systems, systems) ? ` Set: ${(had.systems || []).join(' + ') || '—'} → ${systems.join(' + ')}.` : ''}`
         : `This case ${kind === 'cancelled' ? 'has been cancelled' : 'no longer needs the loan set'} — please do not send ${systems.join(' + ')}, or recall it if it is on its way.`
+    const also = status !== 'cancel' && extras.length
+      ? `Please include the ${extras.map(x => x.line).join(' and the ')} with the set.` : ''
     const rows = [
       ['Patient', b?.patient || 'To be confirmed'], ['Surgeon', b?.surgeon],
       ['Date', shortDate(b?.date)], ['Hospital', b?.hospital], ['Procedure', b?.procedure],
       [status === 'cancel' ? 'Loan set (not needed)' : 'Loan set', systems.join(' + ')],
+      ...(status !== 'cancel' ? extras.map(x => [x.label, x.line]) : []),
       ...(status !== 'cancel' && arrive ? [['Needed at the hospital by', rush
         ? 'As soon as possible — less than 48 hours to surgery'
         : `${shortDate(arrive.date)} ${arrive.time}`]] : [])
     ]
     const greeting = `Hi ${contact.name.split(/[\s(/]/)[0]} team,`
-    const text = [greeting, '', ask, '', ...rows.map(([l, v]) => `${l}: ${v || '—'}`), '',
+    const text = [greeting, '', ask, ...(also ? ['', also] : []), '', ...rows.map(([l, v]) => `${l}: ${v || '—'}`), '',
       'Please reply to confirm.'].join('\n')
-    const html = [para(greeting), para(ask, { strong: true }), factsPanel(rows.map(([l, v]) => [l, v || '—'])), para('Please reply to confirm.')].join('\n')
+    const html = [para(greeting), para(ask, { strong: true }), also ? para(also, { strong: true }) : '', factsPanel(rows.map(([l, v]) => [l, v || '—'])), para('Please reply to confirm.')].join('\n')
     out.push({ ruleId: `loan-${d}`, contactId: contact.id, name: `${contact.name} — ${LOAN_WORD[status].toLowerCase()}`,
       to: contact.to, cc: contact.cc, subject, text, html, badge: LOAN_WORD[status], autoSend: false, eventId, kind,
       label: [`${LOAN_WORD[status]} → ${contact.name}`, systems.join(' + '), b?.surgeon, b?.hospital, shortDate(b?.date)].filter(Boolean).join(' · '),

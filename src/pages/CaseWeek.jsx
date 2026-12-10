@@ -71,6 +71,17 @@ const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday',
 // surgeon's colour (Brent, 9 Nov 2026).
 const IN_SITU_CHIP = { color: colour.danger, background: colour.surface }
 
+// "RHH kit? Ask" (Brent, 10 Dec 2026): a Calvary case put on RHH's trauma kit
+// before the portal knew to ask, or waiting for the answer. Edit booking asks
+// the question. Only for a day not yet gone.
+const RHH_ASK_CHIP = { color: colour.warning, background: colour.warningSoft, border: `1.5px solid ${colour.warningLine}` }
+function rhhKitAskFor(surgicalCase, date) {
+  const list = surgicalCase?.rhhKitAsk
+  if (!list?.length || surgicalCase.cancelled) return null
+  if (date && date < todayStr()) return null
+  return list
+}
+
 // What is in situ stays on the booking's tag, not as a box at the top of the
 // day (Brent, 17 Nov 2026: "too much going on at the top … leave it in the
 // booking until we can set up the Dropbox search"). The flag still travels in
@@ -836,6 +847,13 @@ const CaseCard = React.memo(function CaseCard({ surgicalCase, date, onOpen, busy
             padding: '0 8px', borderRadius: radius.pill,
             border: `1.5px solid ${IN_SITU_CHIP.color}`
           }}><InSituTagText id={surgicalCase.id} /></span>}
+          {rhhKitAskFor(surgicalCase, date) && !off && <span data-rhh-kit-ask
+            title={`${rhhKitAskFor(surgicalCase, date).join(' + ')}: a Distributor loan kit, or borrow the RHH kit? Open the booking to answer.`}
+            style={{
+              ...text('caption'), fontWeight: 700, ...RHH_ASK_CHIP,
+              display: 'inline-flex', alignItems: 'center',
+              padding: '0 8px', borderRadius: radius.pill
+            }}>RHH kit? Ask</span>}
           {surgicalCase.inSituNote && !off && <span data-in-situ-note style={{
             ...text('caption'), fontWeight: 700, ...IN_SITU_CHIP,
             display: 'inline-flex', alignItems: 'center',
@@ -1126,6 +1144,14 @@ const WeekCase = React.memo(function WeekCase({ surgicalCase, date, onOpen, onSe
             {entry.note && <span style={{ color: ink.muted }}> · {entry.note}</span>}
           </span>
         ))}
+
+        {!off && rhhKitAskFor(surgicalCase, date) && (
+          <span data-rhh-kit-ask style={{
+            ...text('micro'), display: 'inline-block', textTransform: 'none',
+            letterSpacing: 0, lineHeight: 1.35, fontWeight: 700, ...RHH_ASK_CHIP,
+            padding: '0 6px', borderRadius: radius.pill, marginTop: 2
+          }}>RHH kit? Ask</span>
+        )}
 
         {/* The same question as the phone card. Implants are going in and the
             booking has not said what. */}

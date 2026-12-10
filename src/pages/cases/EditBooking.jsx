@@ -4,6 +4,8 @@ import KitAfterCase from './KitAfterCase.jsx'
 import KitPicker from './KitPicker.jsx'
 import OutriggerOptOut from './OutriggerOptOut.jsx'
 import InSituPicker from './InSituPicker.jsx'
+import BorrowChoice from './BorrowChoice.jsx'
+import { rhhKitQuestions, kitWithSupplyFor, notesWithRhhKitConfirmed } from '../../clinicalPlan/traumaKits.js'
 import SelfFundingQuote from './SelfFundingQuote.jsx'
 import { notesWithOutriggerOptOut, kitWithoutOutrigger } from '../../clinicalPlan/outrigger.js'
 import { Overlay } from '../../design/Shell.jsx'
@@ -745,6 +747,15 @@ export default function EditBooking({
     }).filter(Boolean)
   }, [fields.hospital, fields.kit, fields.system, dayCases, eventId])
 
+  // RHH's Mariner and Reform are trauma kits (Brent, 10 Dec 2026): a Calvary
+  // case put on one without anybody saying so, or waiting for an answer, asks
+  // — Book a Distributor loan, or Keep the RHH kit.
+  const rhhAsks = useMemo(() => rhhKitQuestions({
+    hospital: fields.hospital, kit: fields.kit || '', notes, cancelled: calledOff,
+    date: when.date, today: todayStr(),
+    sameDay: dayCases.filter(c => c.id !== eventId)
+  }), [fields.hospital, fields.kit, notes, calledOff, when.date, dayCases, eventId])
+
   const repsChanged = Boolean(loaded && reps.join('/') !== (loaded.reps || []).join('/'))
   const plannedChanged = Boolean(loaded && planned.join('/') !== (loaded.planned || []).join('/'))
 
@@ -1194,6 +1205,29 @@ export default function EditBooking({
                           setNotes(n => notesWithOutriggerOptOut(n, on))
                           if (on) setFields(c => ({ ...c, kit: kitWithoutOutrigger(c.kit) }))
                         }} />
+                    )}
+                    {f.key === 'kit' && rhhAsks.length > 0 && (
+                      <div data-rhh-kit-question style={{
+                        background: colour.warningSoft, border: `1px solid ${colour.warningLine}`,
+                        borderRadius: radius.control, padding: space.sm, marginBottom: space.md
+                      }}>
+                        <div style={{ ...text('caption'), color: colour.ink }}>
+                          {rhhAsks.some(a => !a.unanswered)
+                            ? 'The portal put this case on the RHH kit before it knew to ask. RHH’s Mariner and Reform are trauma kits.'
+                            : 'Calvary’s set is on another case that day, and RHH’s is a trauma kit — it is not taken unless you say so.'}
+                        </div>
+                        {rhhAsks.map(a => (
+                          <BorrowChoice key={a.name} system={a.system} question={a.question} choices={a.choices}
+                            labels={{ 'RHH Loan': 'Keep the RHH kit' }}
+                            onChoose={option => {
+                              setFields(c => ({ ...c, kit: kitWithSupplyFor(c.kit, a.system, option) }))
+                              setNotes(n => notesWithRhhKitConfirmed(n, a.system, option === 'RHH Loan'))
+                            }} />
+                        ))}
+                        <div style={{ ...text('caption'), color: colour.inkFaint, marginTop: space.xs }}>
+                          Saved with the booking. A Distributor loan offers the loan request to the distributor once you tap Save.
+                        </div>
+                      </div>
                     )}
                   </React.Fragment>
                 ))}

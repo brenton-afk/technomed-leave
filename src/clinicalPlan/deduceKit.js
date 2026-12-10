@@ -31,7 +31,7 @@ import { isCranialCase } from './cranial.js'
 import { systemsToSupply } from './kitSupply.js'
 import { findImplantProcedures } from './procedureImplants.js'
 import { preferenceFor, hasRecordedPreferences } from './surgeonPreferences.js'
-import { inventoryFor, siteCode, suggestSupply, suggestSupplyOnDay, consignedAt } from './inventory.js'
+import { inventoryFor, siteCode, suggestSupply, suggestSupplyOnDay, consignedAt, askBeforeBorrowing } from './inventory.js'
 import { suggestSystems, SYSTEM_GROUPS } from './systemSuggestions.js'
 
 /**
@@ -184,6 +184,18 @@ export function assumedKit({ surgeon, procedure, hospital, kit, fromRules = true
       supply: daySupply,
       kit: `${preference.system} (${daySupply})`,
       why: `${preference.system} — ${surgeon ? `${surgeon}'s kit` : 'the kit'} for ${/^[AEIOUaeiou]/.test(what) ? 'an' : 'a'} ${what}. Case ${nth} with it at ${site === 'CLV' ? 'Calvary' : site} that day, so ${daySupply === 'TM Loan' ? 'the TM loan kit' : `the ${daySupply.replace(' Loan', '')} kit, moved the day before`}.`
+    }
+  }
+  // Past the shelf with only another hospital's trauma kit within reach: no
+  // supply — the person accepting the card is asked (Brent, 10 Dec 2026).
+  const ask = askBeforeBorrowing(preference.system, hospital, nth)
+  if (ask) {
+    return {
+      system: preference.system,
+      supply: null,
+      ask,
+      kit: preference.system,
+      why: `${preference.system} — ${surgeon ? `${surgeon}'s kit` : 'the kit'} for ${/^[AEIOUaeiou]/.test(what) ? 'an' : 'a'} ${what}. ${ask.reason} ${ask.question}`
     }
   }
   const supply = held > 0 ? 'Consignment' : suggestSupply(preference.system, hospital)

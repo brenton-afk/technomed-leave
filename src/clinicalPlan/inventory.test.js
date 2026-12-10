@@ -22,7 +22,8 @@ describe('where the sets are', () => {
     ['Mariner MIS', 'CLV', 'none'],
     ['Mariner Open', 'CLV', 'ask'],   // only MIS at Calvary — borrow RHH's Open tray, or a loan?
     ['Reform Cervical', 'RHH', 'none'],
-    ['Reform Cervical', 'CLV', 'order'],   // RHH only, so Calvary must request
+    // RHH only, and a trauma kit there: Calvary asks (Brent, 10 Dec 2026)
+    ['Reform Cervical', 'CLV', 'ask'],
     ['Catenary ALIF', 'CLV', 'none'],
     ['Catenary ALIF', 'RHH', 'order'],   // Calvary only
     ['MOBIS', 'CLV', 'none'],
@@ -411,9 +412,10 @@ describe('working out the supply from what is where', () => {
 
   it('only sends somebody to RHH for a kit that actually travels', () => {
     // Athlet's instrument kit is recorded as moving between sites. Reform is
-    // recorded as RHH-only with a loan requested for Calvary, in those words.
+    // RHH-only and a trauma kit there, so a Calvary case is asked, never
+    // given one (Brent, 10 Dec 2026).
     expect(suggestSupply('Athlet', 'CLV')).toBe('RHH Loan')
-    expect(suggestSupply('Reform', 'CLV')).toBe('Distributor Loan')
+    expect(suggestSupply('Reform', 'CLV')).toBeNull()
   })
 
   it('sends a mainland-only system to the mainland', () => {

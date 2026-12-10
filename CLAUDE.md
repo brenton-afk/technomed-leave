@@ -2091,6 +2091,45 @@ more not ours"; more named than the hospital's number allows: listed
 unnumbered. Only words nothing recognises fall back to a count, with the words
 beside it — two craniotomies and two carpal tunnels are very different waits.
 
+### RHH trauma kits are asked for, never taken (Brent, 10 Dec 2026)
+
+"The portal has auto booked the RHH Mariner kit for the second case. We need
+a rule set to not pull the RHH kit unless we ask … we don't really want to pull
+the RHH Mariner or Reform kits out for Calvary bookings as they are trauma
+kits" (Gupta's two L4/5 PLIFs at Calvary, Fri 8 Jan 2027: the second was given
+"Mariner (RHH Loan)" by itself). `traumaKit: { RHH: true }` on Mariner and
+Reform Cervical in `inventory.js`; `traumaKitElsewhere` / `askBeforeBorrowing`
+there decide it. A Calvary case past Calvary's own sets that day (or with none
+— Reform, Mariner Open) gets **no supply**: `suggestSupply`,
+`suggestSupplyOnDay`, so `kitWithDaySupplies` (writeBooking, handleSave, Inbox,
+a pasted message), `withDaySupplies`, `tmLoanDispatches` (no transfer task),
+`turnAround` and the inferred loan in `describeBooking` all leave it alone.
+`loanNeed` says `need: 'ask'` with `question` — **"Do you want to book a
+Distributor loan kit, or borrow the RHH kit?"** (`BORROW_QUESTION`) — and
+`choices` Distributor Loan / RHH Loan (the Mariner Open add-on path carries the
+same); `dayShortfall` says `ask` instead of "borrow one from RHH". Asked as two
+buttons (`cases/BorrowChoice.jsx`, `data-borrow-question`, `data-borrow-choice`)
+on Add booking (the system's verdict and the day's shortfall box; `supplyFor`
+leaves it blank), the Inbox card (`KitBorrowQuestions`, outside "Change the
+system", with the card's `nth`), KitPicker (the question over the supply
+buttons) and Edit booking. RHH cases are unchanged (a second RHH Mariner still
+borrows Calvary's). A supply a person picked is never changed.
+**Bookings already on the RHH kit** (`src/clinicalPlan/traumaKits.js`, pure):
+`rhhKitUndecided` — a live Calvary booking, today or later, with Mariner or
+Reform on "RHH Loan" and no "Mariner: RHH kit confirmed" notes line, or one the
+week marked `ask` (no supply, past the shelf). `withDaySupplies` puts it on the
+case as `rhhKitAsk` (in `planSignature`); both cards draw an amber **RHH kit?
+Ask** (`data-rhh-kit-ask`). Edit booking (`rhhKitQuestions`, the day's cases
+counted, `data-rhh-kit-question`) asks the question: **Book a Distributor loan**
+(`kitWithSupplyFor` — on Save the loan request is offered through the notice
+sheet, the set being new) or **Keep the RHH kit** (`notesWithRhhKitConfirmed`).
+Nothing on the calendar changes until Save. **The Mariner loan request names
+the navigation kit**: `LOAN_EXTRAS` / `loanExtrasFor` in `_bookingNotices.js`
+— every request or update to Device with a Mariner set (MIS or Open, not the
+Outrigger) says "Please include the Brainlab navigation instruments and
+navigation adapters with the set." and has an "Also needed" row; another
+system's extras are another row. `clinicalPlan/traumaKits.test.js`.
+
 ### The Mariner Outrigger on standby (Brent, 19 Nov 2026)
 
 "Extension, revision and connecting cases get an automatic allocation of

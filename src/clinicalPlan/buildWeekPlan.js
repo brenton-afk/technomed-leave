@@ -18,7 +18,8 @@ import {
 } from './week.js'
 import { tmLoanDispatches, alreadyTasked, dispatchTask } from './dispatch.js'
 import { bySession } from './listPlace.js'
-import { inventoryFor, suggestSupplyOnDay } from './inventory.js'
+import { inventoryFor, suggestSupplyOnDay, askBeforeBorrowing } from './inventory.js'
+import { rhhKitUndecided } from './traumaKits.js'
 import { STAFF } from '../staffConfig.js'
 import { whoIsOnCall } from './onCall.js'
 
@@ -420,9 +421,15 @@ function withDaySupplies(cases, hospital) {
       if (entry.supply && entry.supply !== 'Consignment') return entry
       const nth = (taken.get(item) || 0) + 1
       taken.set(item, nth)
-      return entry.supply ? entry : { ...entry, suggested: suggestSupplyOnDay(entry.system, c.hospital || hospital, nth) }
+      if (entry.supply) return entry
+      // Past the shelf with only RHH's trauma kit in reach: asked, not given
+      // (Brent, 10 Dec 2026) — `ask` is what the card's "RHH kit? Ask" reads.
+      const ask = askBeforeBorrowing(entry.system, c.hospital || hospital, nth)
+      return { ...entry, suggested: suggestSupplyOnDay(entry.system, c.hospital || hospital, nth), ...(ask ? { ask: true } : {}) }
     })
-    return { ...c, supplies }
+    const rhhKitAsk = rhhKitUndecided({ hospital: c.hospital || hospital, supplies,
+      notes: (c.notes || []).map(n => n.text) }).map(x => x.name)
+    return { ...c, supplies, ...(rhhKitAsk.length ? { rhhKitAsk } : {}) }
   })
 }
 

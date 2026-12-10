@@ -76,6 +76,9 @@ export const INVENTORY = [
     // RHH also holds one Mariner Open add-on tray (Brent, 21 Nov 2026), so a
     // Mariner Open case at Calvary asks: borrow that tray, or a Device loan?
     addOnTrays: { RHH: ['Open'] },
+    // RHH's set is a trauma kit (Brent, 10 Dec 2026): never taken for a
+    // Calvary case on its own — the booking asks instead (askBeforeBorrowing).
+    traumaKit: { RHH: true },
     note: 'One at RHH, with a Mariner Open add-on tray; one Mariner MIS at Calvary — a Mariner Open case at Calvary borrows the RHH tray or needs a loan set.'
   },
   {
@@ -130,8 +133,11 @@ export const INVENTORY = [
     system: 'Reform Cervical', distributor: 'e4',
     aka: ['Reform', 'Reform POCT', 'POCT'],
     consigned: { RHH: 1 },
+    // A trauma kit, like RHH's Mariner (Brent, 10 Dec 2026): a Calvary case
+    // asks — a distributor loan, or borrow the RHH kit.
+    traumaKit: { RHH: true },
     note: 'POCT. Lateral mass screws — the two names are the same product. '
-      + 'RHH only, so a Calvary case has to have a loan kit requested.'
+      + 'RHH only, and a trauma kit there — a Calvary case asks: a distributor loan kit, or borrow the RHH kit.'
   },
 
   // ── KT Medical ──
@@ -314,6 +320,57 @@ export function addOnElsewhere(item, site, system = '') {
   return named ? { site: other, variant: named } : null
 }
 
+// ─── RHH trauma kits are asked for, never taken (Brent, 10 Dec 2026) ───────
+// "We need a rule set to not pull the RHH kit unless we ask … Generally
+// speaking we don't really want to pull the RHH Mariner or Reform kits out for
+// Calvary bookings as they are trauma kits." An item's `traumaKit` names the
+// hospitals whose sets are never borrowed automatically for a case at the
+// other one: the supply is left blank and the person booking is asked.
+
+/** The question, word for word. */
+export function borrowQuestion(from = 'RHH') {
+  return `Do you want to book a Distributor loan kit, or borrow the ${from === 'CLV' ? 'Calvary' : from} kit?`
+}
+export const BORROW_QUESTION = borrowQuestion('RHH')
+
+/**
+ * The other Hobart hospital, when a case here would have to borrow its set
+ * and that set is a trauma kit; else null.
+ */
+export function traumaKitElsewhere(item, site, system = '') {
+  if (!item?.traumaKit || !(site === 'CLV' || site === 'RHH')) return null
+  const other = site === 'RHH' ? 'CLV' : 'RHH'
+  if (!item.traumaKit[other] || !(consignedAt(item, other, system) > 0)) return null
+  return other
+}
+
+/**
+ * Whether the `nth` case with this system at this hospital that day has to
+ * ask rather than be given a supply: the shelf here is used up (or holds none
+ * of this variant) and the only set within reach is the other hospital's
+ * trauma kit. The answer is one of `choices`, picked by a person. Pure.
+ */
+export function askBeforeBorrowing(system, hospital, nth = 1) {
+  const item = inventoryFor(system)
+  const site = siteCode(hospital)
+  const from = traumaKitElsewhere(item, site, system)
+  if (!from) return null
+  const held = consignedAt(item, site, system)
+  if (nth <= held) return null
+  const where = from === 'CLV' ? 'Calvary' : 'RHH'
+  const here = site === 'CLV' ? 'Calvary' : site
+  return {
+    system: item.system,
+    site,
+    from,
+    question: borrowQuestion(from),
+    choices: ['Distributor Loan', `${where} Loan`],
+    reason: held > 0
+      ? `${held === 1 ? 'The' : `All ${held}`} ${here} ${item.system} ${held === 1 ? 'set is' : 'sets are'} on another case that day, and ${where}'s is a trauma kit — it is not taken unless you say so.`
+      : `No ${String(system).trim() || item.system} set at ${here}, and ${where}'s is a trauma kit — it is not taken unless you say so.`
+  }
+}
+
 export function inventoryFor(system) {
   const name = String(system || '').trim().toLowerCase()
   if (!name) return null
@@ -403,8 +460,14 @@ export function loanNeed(system, hospital) {
     return {
       need: 'ask',
       reason: `${where} has a ${item.system} ${addOn.variant} add-on tray — borrow it (${where} Loan), or ask the distributor for a loan set?`,
+      question: borrowQuestion(addOn.site),
+      choices: ['Distributor Loan', `${where} Loan`],
       item
     }
+  }
+  const trauma = consigned > 0 ? null : askBeforeBorrowing(system, site)
+  if (trauma) {
+    return { need: 'ask', reason: trauma.reason, question: trauma.question, choices: trauma.choices, item }
   }
   if (consigned > 0) {
     // Consignment and a long-term loan both mean the kit is on the shelf and
@@ -516,6 +579,17 @@ export function dayShortfall(system, hospital, demand) {
   const spareElsewhere = consignedAt(item, other, system)
   const otherName = other === 'CLV' ? 'Calvary' : 'RHH'
 
+  // The other hospital's set is a trauma kit: never "borrow one", a question
+  // (Brent, 10 Dec 2026).
+  if (traumaKitElsewhere(item, site, system) && !item.floating) {
+    return {
+      system: item.system, site, held, demand, short: demand - held, from: null,
+      ask: true, question: borrowQuestion(other), choices: ['Distributor Loan', `${otherName} Loan`],
+      reason: `${demand} ${item.system} cases at ${site} that day and ${held} kit${held === 1 ? '' : 's'} there. `
+        + `${otherName}'s is a trauma kit — it is not taken unless you say so.`
+    }
+  }
+
   return {
     system: item.system,
     site,
@@ -617,6 +691,9 @@ export function suggestSupply(system, hospital) {
   // An add-on tray at the other hospital: a question for a person, not a
   // guess (the Mariner Open tray at RHH).
   if (addOnElsewhere(item, site, system)) return null
+  // Nor is another hospital's trauma kit, or a distributor's loan in its
+  // place: the person booking chooses (Brent, 10 Dec 2026).
+  if (traumaKitElsewhere(item, site, system)) return null
 
   // Ours to move, and only where the kit actually travels.
   //
@@ -664,6 +741,8 @@ export function suggestSupplyOnDay(system, hospital, nth = 1) {
   if (nth <= held) return first
   const over = nth - held
   if (item.floating && item.floatingAt === 'office' && over <= item.floating) return 'TM Loan'
+  // The other hospital's set is a trauma kit: asked for, never taken.
+  if (traumaKitElsewhere(item, site, system)) return null
   const other = site === 'RHH' ? 'CLV' : site === 'CLV' ? 'RHH' : null
   if (other && consignedAt(item, other, system) > 0) return other === 'RHH' ? 'RHH Loan' : 'Calvary Loan'
   return 'Distributor Loan'

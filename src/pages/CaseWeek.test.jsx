@@ -1387,10 +1387,11 @@ describe('a supply on every booking', () => {
     expect(card).not.toMatch(/Consignment\?/)
   })
 
-  it('knows a Calvary Reform case (RHH only) needs a distributor set', async () => {
-    // Which is what Loane and O'Brien both actually have.
+  it('asks rather than guesses for a Calvary Reform case (RHH trauma kit, 10 Dec 2026)', async () => {
     events = [booking('Reform Cervical', 'CLV', 'Loane')]
-    expect(await cardFor('Loane')).toMatch(/· Distributor Loan\?/)
+    const card = await cardFor('Loane')
+    expect(card).not.toMatch(/Distributor Loan\?|RHH Loan\?/)
+    expect(card).toMatch(/supply\?/)
   })
 
   it('knows the Athlet kit is one we move ourselves', async () => {

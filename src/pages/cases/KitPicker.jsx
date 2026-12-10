@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react'
 import { colour, text, space, radius } from '../../design/tokens.js'
-import { SYSTEM_BUTTONS, variantOf, inventoryFor } from '../../clinicalPlan/inventory.js'
+import { SYSTEM_BUTTONS, variantOf, inventoryFor, askBeforeBorrowing } from '../../clinicalPlan/inventory.js'
 import { SUPPLY_OPTIONS, parseKitSupplies, formatKitSupplies } from '../../clinicalPlan/kitSupply.js'
 import { suggestSystems, SYSTEM_GROUPS } from '../../clinicalPlan/systemSuggestions.js'
 import { hospitalCode } from '../../clinicalPlan/labelledFields.js'
@@ -34,7 +34,7 @@ const same = (a, b) => {
 }
 const BUTTON_VARIANT_BASES = new Set(SYSTEM_BUTTONS.map(variantOf).filter(Boolean))
 
-export default function KitPicker({ kit, onChange, systemsOnly = false, operation = '', surgeon = '', hospital = '' }) {
+export default function KitPicker({ kit, onChange, systemsOnly = false, operation = '', surgeon = '', hospital = '', nth = 1 }) {
   const entries = parseKitSupplies(kit)
   const has = name => entries.some(e => same(e.system, name))
 
@@ -128,6 +128,13 @@ export default function KitPicker({ kit, onChange, systemsOnly = false, operatio
       {!systemsOnly && entries.filter(e => SYSTEMS.some(s => same(s, e.system))).map(e => (
         <div key={e.system} style={{ marginBottom: space.sm }}>
           <div style={{ ...text('caption'), fontWeight: 700, color: colour.ink, marginBottom: 4 }}>{e.system} — coming from</div>
+          {/* RHH's trauma kits are asked for, never taken (Brent, 10 Dec
+              2026): the question over the buttons that answer it. */}
+          {!e.supply && askBeforeBorrowing(e.system, hospital, nth) && (
+            <div data-borrow-question={e.system} style={{ ...text('caption'), color: colour.warning, fontWeight: 700, marginBottom: 4 }}>
+              {askBeforeBorrowing(e.system, hospital, nth).question} Tap Distributor Loan or {askBeforeBorrowing(e.system, hospital, nth).choices[1]}.
+            </div>
+          )}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {SUPPLY_OPTIONS.map(option => (
               <button key={option} type="button" aria-pressed={e.supply === option}

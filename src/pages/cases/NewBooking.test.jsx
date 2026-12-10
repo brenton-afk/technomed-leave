@@ -67,24 +67,33 @@ describe('the question a booking raises', () => {
     show()
     fireEvent.click(screen.getByRole('button', { name: 'Calvary' }))
     fireEvent.change(screen.getByLabelText(/Add a system/), { target: { value: 'Mariner Open' } })
-    expect((await screen.findAllByText(/borrow the tray, or order a loan\?/)).length).toBeGreaterThan(0)
+    expect((await screen.findAllByText(/asked, not taken/)).length).toBeGreaterThan(0)
     expect(screen.getByText(/RHH has a Mariner Open add-on tray/)).toBeInTheDocument()
+    expect(screen.getByText(/Do you want to book a Distributor loan kit, or borrow the RHH kit\?/)).toBeInTheDocument()
   })
 
-  it('says a Reform Cervical at Calvary needs a set ordered', async () => {
+  it('asks about a Reform Cervical at Calvary: a distributor loan, or the RHH trauma kit (10 Dec 2026)', async () => {
+    show()
+    fireEvent.click(screen.getByRole('button', { name: 'Calvary' }))
+    fireEvent.change(screen.getByLabelText(/Add a system/), { target: { value: 'Reform Cervical' } })
+    expect(await screen.findByText(/Do you want to book a Distributor loan kit, or borrow the RHH kit\?/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Book a Distributor loan' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Borrow the RHH kit' })).toBeInTheDocument()
+  })
+
+  it('says a mainland-only system at Calvary needs a set ordered', async () => {
     // The expensive thing to get wrong, answered while the booking is being
     // made rather than discovered later.
     show()
     fireEvent.click(screen.getByRole('button', { name: 'Calvary' }))
-    fireEvent.change(screen.getByLabelText(/Add a system/), { target: { value: 'Reform Cervical' } })
+    fireEvent.change(screen.getByLabelText(/Add a system/), { target: { value: 'Northstar' } })
     expect((await screen.findAllByText(/a loan set has to be requested/)).length).toBeGreaterThan(0)
-    expect(screen.getByText(/Nothing consigned at CLV/)).toBeInTheDocument()
   })
 
   it('gives the arrival deadline with it', async () => {
     show()
     fireEvent.click(screen.getByRole('button', { name: 'Calvary' }))
-    fireEvent.change(screen.getByLabelText(/Add a system/), { target: { value: 'Reform Cervical' } })
+    fireEvent.change(screen.getByLabelText(/Add a system/), { target: { value: 'Northstar' } })
     // Thursday 24 September, so the kit is due the Tuesday.
     expect(await screen.findByText(/2026-09-22/)).toBeInTheDocument()
   })
@@ -108,7 +117,18 @@ describe('the question a booking raises', () => {
   it('fills the supply in from the inventory', async () => {
     show()
     fireEvent.click(screen.getByRole('button', { name: 'Calvary' }))
+    fireEvent.change(screen.getByLabelText(/Add a system/), { target: { value: 'Northstar' } })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Distributor Loan' })).toHaveAttribute('aria-pressed', 'true'))
+  })
+
+  it('leaves an RHH trauma kit blank until somebody answers, then fills it in', async () => {
+    show()
+    fireEvent.click(screen.getByRole('button', { name: 'Calvary' }))
     fireEvent.change(screen.getByLabelText(/Add a system/), { target: { value: 'Reform Cervical' } })
+    const loan = await screen.findByRole('button', { name: 'Distributor Loan' })
+    expect(loan).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByRole('button', { name: 'RHH Loan' })).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(screen.getByRole('button', { name: 'Book a Distributor loan' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Distributor Loan' })).toHaveAttribute('aria-pressed', 'true'))
   })
 })
@@ -149,7 +169,7 @@ describe('a case needing two systems', () => {
     // One is consigned at Calvary and the other has to be ordered. A combined
     // answer would hide the one that matters.
     expect(await screen.findByText(/Diplomat — nothing to order/)).toBeInTheDocument()
-    expect(screen.getByText(/Reform Cervical — a loan set has to be requested/)).toBeInTheDocument()
+    expect(screen.getByText(/Reform Cervical — asked, not taken/)).toBeInTheDocument()
   })
 
   it('lets one be taken off again', async () => {

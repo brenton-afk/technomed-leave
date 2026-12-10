@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import { useBackLayer } from '../../backButton.js'
 import KitPicker from './KitPicker.jsx'
+import { KitBorrowQuestions } from './BorrowChoice.jsx'
 import { Overlay } from '../../design/Shell.jsx'
 import { colour, text, space, radius } from '../../design/tokens.js'
 import { SURGEON_SERVICES } from '../../clinicalPlan/colours.js'
@@ -344,11 +345,15 @@ function Candidate({ candidate, user, onDone, nth = 1 }) {
           Assumed: {assumed.why}
         </div>
       )}
+      {/* RHH's Mariner and Reform are trauma kits: asked for, never taken
+          (Brent, 10 Dec 2026). Out here, not folded away. */}
+      <KitBorrowQuestions kit={fields.kit} hospital={fields.hospital} nth={nth}
+        onChange={v => set('kit', v)} />
       <details style={{ marginBottom: space.xs }}>
         <summary style={{ ...text('caption'), color: colour.accentDeep, fontWeight: 600, cursor: 'pointer', marginBottom: space.xs }}>
           Change the system
         </summary>
-        <KitPicker kit={fields.kit} onChange={v => set('kit', v)}
+        <KitPicker kit={fields.kit} onChange={v => set('kit', v)} nth={nth}
           operation={fields.procedure} surgeon={fields.surgeon} hospital={fields.hospital} />
       </details>
       {candidate.attendance === 'No F2F' && (
