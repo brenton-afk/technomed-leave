@@ -3761,6 +3761,15 @@ distributor name being squeezed between the logos is a bit tight"):
 `TIDY_VERSION` 3 — the name is the system alone (DAKOTA, FIREBIRD® NXG,
 DIPLOMAT™; the maker's logo says the maker), 8.5 pt; REF and REBATE 8.5 pt,
 the rule moved up to make room (`RULE_FROM_BOTTOM` 6.2).
+**The printer sign** (Brent, 10 Dec 2026: Officeworks PPS78168 shipping
+labels, 199.6 × 143.5 mm, two an A4 sheet — the L7168 stock): "PLACE PAPER /
+LABEL SIDE UP / INTO PRINTER" under the TechnoMed logo and a teal rule, with a
+teal up arrow made of three bars (`printerReminderLabel` in
+`api/_labelExtras.js`). Added once by `addExtras` in `api/_labels.js`: each
+`EXTRA_LABELS` entry has a `labels:extra:{id}` marker read in the same MGET as
+`labels:seeded`, goes through `sanitiseLabel`, by "Claude for Brent", and is
+written only if no label of that id exists (SET NX) — an edited or deleted one
+is never brought back. A new one-off label is another entry there.
 **Print onto blank label sheets, filled** (Brent, 26 Nov 2026: "print these
 labels onto multi-label glossy sheets … generate the right number of labels
 onto the right sized sheet"). On A4, `PrintSheet.jsx` offers the label's own

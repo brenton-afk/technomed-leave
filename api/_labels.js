@@ -15,6 +15,7 @@
 import { randomUUID, randomBytes } from 'node:crypto'
 import { redis as realRedis, redisSetBody as realSetBody } from './_redis.js'
 import { sanitiseLabel } from '../src/labels/model.js'
+import { EXTRA_LABELS as REAL_EXTRAS } from './_labelExtras.js'
 
 const KEY = id => `labels:${id}`
 const parse = raw => { try { return raw ? JSON.parse(raw) : null } catch { return null } }
@@ -46,9 +47,12 @@ export function labelStore(deps = {}) {
 
   /** Loads the Vistaprint export once. Returns true while another request is doing it. */
   async function ensureSeeded() {
-    const [seeded, fitted] = await redis('mget', 'labels:seeded', 'labels:fit-v1') || []
+    const extras = (deps.extras || REAL_EXTRAS).map(make => make())
+    const [seeded, fitted, ...added] = await redis('mget', 'labels:seeded', 'labels:fit-v1', ...extras.map(l => `labels:extra:${l.id}`)) || []
     if (seeded) {
       if (!fitted) await fitImported()
+      const missing = extras.filter((_, i) => !added[i])
+      if (missing.length) await addExtras(missing)
       return false
     }
     if (await redis('set', 'labels:seeding', '1', 'NX', 'EX', '120') !== 'OK') return true
@@ -77,9 +81,25 @@ export function labelStore(deps = {}) {
       if (SEED_LABELS.length) await redis('sadd', 'labels:index', ...SEED_LABELS.map(l => l.id))
       await redis('set', 'labels:seeded', at)
       await redis('set', 'labels:fit-v1', at)
+      if (extras.length) await addExtras(extras)
       return false
     } finally {
       await redis('del', 'labels:seeding')
+    }
+  }
+
+  /**
+   * Labels added after the import (`_labelExtras.js`), once each. Written only
+   * when no label of that id exists — one someone has since edited or deleted
+   * is never brought back over.
+   */
+  async function addExtras(labels) {
+    const keys = await logoKeys()
+    for (const l of labels) {
+      if (await redis('set', `labels:extra:${l.id}`, now(), 'NX') !== 'OK') continue
+      const at = now()
+      const label = { ...sanitiseLabel(l, { logoKeys: keys }), id: l.id, version: 1, createdAt: at, createdBy: 'Claude for Brent', updatedAt: at, updatedBy: 'Claude for Brent' }
+      if (await redis('set', KEY(l.id), JSON.stringify(label), 'NX') === 'OK') await redis('sadd', 'labels:index', l.id)
     }
   }
 

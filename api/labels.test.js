@@ -42,7 +42,7 @@ const seedLogos = { LOGO_DATA: { seaspine: PNG_1x1 } }
 function store(extra = {}) {
   const f = fakeRedis()
   const put = vi.fn(async path => `https://x.public.blob.vercel-storage.com/${path}`)
-  return { f, put, s: labelStore({ redis: f.redis, setBody: f.setBody, put, seed, seedLogos, lockWait: 1, ...extra }) }
+  return { f, put, s: labelStore({ redis: f.redis, setBody: f.setBody, put, seed, seedLogos, lockWait: 1, extras: [], ...extra }) }
 }
 
 describe('Label Studio storage', () => {
@@ -157,5 +157,49 @@ describe('Tidy all labels: keep the old version, put it back', () => {
     expect(back.tidied).toBeUndefined()
     expect(f.kv.has('labels:prev:a')).toBe(false)
     expect(await s.restoreLabel('a', 'Brent')).toEqual({ nothing: true })
+  })
+})
+
+describe('labels added after the import', () => {
+  const extra = () => ({ id: 'printer-reminder', name: 'Printer sign', w: 199.6, h: 143.5, trim: { w: 199.6, h: 143.5 },
+    items: [{ id: 'm', t: 'txt', x: 10, y: 36, w: 179.6, h: 48, rot: 0, ha: 'center', runs: [{ text: 'PLACE PAPER', font: 'Mulish', size: 38, color: '#042746', bold: true }] }] })
+
+  it('is added once, as sanitiseLabel leaves it, by Claude for Brent', async () => {
+    const { s, f } = store({ extras: [extra] })
+    await s.listLabels()
+    await s.listLabels()
+    const { labels } = await s.listLabels()
+    const added = labels.filter(l => l.id === 'printer-reminder')
+    expect(added).toHaveLength(1)
+    expect(added[0]).toMatchObject({ version: 1, createdBy: 'Claude for Brent', trim: { w: 199.6, h: 143.5 } })
+    const { sanitiseLabel } = await import('../src/labels/model.js')
+    const { id: _i, version: _v, createdAt: _c, createdBy: _cb, updatedAt: _u, updatedBy: _ub, ...body } = added[0]
+    expect(body).toEqual(sanitiseLabel(extra()))
+    expect(f.kv.get('labels:extra:printer-reminder')).toBeTruthy()
+  })
+
+  it('never writes over a label of that id someone has since edited, nor brings back a deleted one', async () => {
+    const { s, f } = store({ extras: [] })
+    await s.listLabels()
+    f.kv.set('labels:printer-reminder', JSON.stringify({ id: 'printer-reminder', name: 'Edited', version: 3, items: [] }))
+    const later = labelStore({ redis: f.redis, setBody: f.setBody, put: vi.fn(), seed, seedLogos, extras: [extra] })
+    await later.listLabels()
+    expect(JSON.parse(f.kv.get('labels:printer-reminder'))).toMatchObject({ name: 'Edited', version: 3 })
+    f.kv.delete('labels:printer-reminder')
+    await later.listLabels()
+    expect(f.kv.get('labels:printer-reminder')).toBeUndefined()
+  })
+
+  it('the printer sign itself passes sanitiseLabel whole', async () => {
+    const { printerReminderLabel } = await import('./_labelExtras.js')
+    const { sanitiseLabel } = await import('../src/labels/model.js')
+    const sign = printerReminderLabel()
+    const clean = sanitiseLabel(sign, { logoKeys: new Set(['technomed']) })
+    expect(clean.items).toHaveLength(sign.items.length)
+    expect(clean).toMatchObject({ w: 199.6, h: 143.5, trim: { w: 199.6, h: 143.5 } })
+    for (const it of clean.items.filter(i => !i.rot)) {
+      expect(it.x).toBeGreaterThanOrEqual(1.5); expect(it.y).toBeGreaterThanOrEqual(1.5)
+      expect(it.x + it.w).toBeLessThanOrEqual(199.6 - 1.5); expect(it.y + it.h).toBeLessThanOrEqual(143.5 - 1.5)
+    }
   })
 })
