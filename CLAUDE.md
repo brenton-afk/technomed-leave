@@ -3852,6 +3852,59 @@ tidying twice changes nothing. **Put back** on a tidied card (`labels=restore`,
 `summarise` now reads "REBATE EY011" as well as "Rebate Code:", and REF only
 as a word (it read "REFORM" as REF "ORM").
 
+### Case tracker (Brent, 10 Dec 2026)
+
+Toni's booking spreadsheet (`/Admin/Bookings/Spine_Booking_Doc_Reconciliation.xlsx`,
+sheet Bookings, 39 columns since June 2020) as a live screen: **Office → Case
+tracker** (`{tab:'office', sub:'casetracker'}`, `pages/ledger/CaseTracker.jsx`,
+a case opens in `CaseSheet.jsx`). **Draft**: only `mayUseDraft` (src/draftAccess.js)
+— everyone else a plain 404 and no card (OfficeHub asks `ledger=access`).
+- **Who sees what** (Brent): every case and its resupply / back-order state for
+  anyone let in; **PO numbers, the RHH proforma / recs / quote columns, commission
+  months, ALL PO's and Case billed are admins only** — `forViewer` in
+  `src/ledger/model.js` drops them (and their edits and history) from every
+  answer to a non-admin, `saveField` refuses them (403). Toni is not an admin, so
+  she does not see them until that changes.
+- **Import once, then the portal** (Brent): an admin's **Import from Dropbox**
+  (`ledger=import`) downloads the workbook (`downloadFile`, not the usage tree),
+  `readBookingsWorkbook` / `rowsOfSheet` (`api/_ledgerSheet.js`) → the pure
+  `parseBookingRows` (columns by header, else by place; "Week commencing" rows and
+  blanks skipped; hospital, surgeon normalised; `importKey` = date|surname|hospital,
+  `#n` for the nth same key). `mergeImport` makes re-importing safe: matched by
+  `importKey`, never duplicated, and a field edited in the portal (`edited[field]`)
+  is never overwritten. **Download as spreadsheet** (`ledger=export`,
+  `trackerWorkbook`) writes the same columns (admin columns for admins only) plus
+  "Back order chased" and "Calendar".
+- **Live from the calendar**: every case on the bookings calendar (spine, ortho,
+  CMF, navigation — anything `readBooking` reads as a case; Brent) is a row
+  (`bookingsFromEvents`, `mergeCalendar`: linked by event id, else date + surname
+  + hospital); one with no stored row is `virtual` (`cal-{eventId}`) and stored on
+  its first change from the booking's own fields (`seed`). Cancelled bookings are
+  struck and say CANCELLED.
+- **What the portal knows, shown not typed** (`auto`, dashed chip / italic):
+  the booking's fields where the row is blank, self funding from the "Self funding:
+  QU-…" line, and per distributor from the usage records (surname ±2 days,
+  `withScans`) and their resupplies (`resupply:case`, stage partial / complete,
+  back-ordered lines) — written in the team's own "partial 6.11.26" words. "Write it
+  in" makes it typed.
+- **Distributors on a case** (`distributorsOn`): the inventory's systems per
+  distributor plus the sheet's own words (Scarlet = Life Healthcare, ESP =
+  Orthotech, CBM = DTBV), any of their cells filled, or a scan. No distributor, no
+  chips.
+- **Back orders** (everyone): a resupply cell saying partial / back order while
+  ALL Implants Resupplied is not yes, by distributor, with a per-distributor
+  "chased" field (`{dist}Chased`). **Commissions owing** (admins): a distributor on
+  a past case with its comms month blank, from the column's own start (Oct 25; Dec
+  25 for Device and Boost), **OVERDUE after 30 days** (`OVERDUE_DAYS`, Brent).
+- **Storage** (`api/_ledger.js`, `api/_ledgerRoute.js`, `guides.js?ledger=`):
+  `ledger:month:{YYYY-MM}` (`undated` for no date) = `{version, cases}` through
+  `redisSetBody`; `ledger:meta` (months, last import, counts). A month's read is
+  one MGET; the calendar and the scans are kept a minute in the instance. A save
+  is one field against the value the person saw (409 with the current value —
+  Use theirs / Keep mine), under `ledger:lock:{month}` (SET NX PX); a date change
+  moves the case to its month under both locks. History per case (last 60).
+  `src/ledger/model.test.js`, `api/ledger.test.js`.
+
 ### Stock on hand preview (Brent only, 22 Nov 2026)
 
 "Wire in these stock on hand modules into my admin portal for now (not

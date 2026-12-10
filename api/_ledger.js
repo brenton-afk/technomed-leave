@@ -1,0 +1,280 @@
+// ─── Case tracker store (Brent, 10 Dec 2026) ─────────────────────────────────
+// Toni's booking spreadsheet, kept in the portal. Keys:
+//   ledger:month:{YYYY-MM}   { version, cases: [...] } — one bucket a month
+//                            ('undated' for a row with no readable date),
+//                            written through the body (redisSetBody)
+//   ledger:lock:{YYYY-MM}    SET NX PX — every write to a month holds it
+//   ledger:meta              { months: [...], importedAt, importedBy, counts }
+// A month's read is one MGET (the month and the meta). The bookings calendar
+// and the usage / resupply records are read beside it and kept a minute in
+// the instance's memory — the Upstash allowance is small. Nothing here ever
+// logs a case: they carry patient surnames.
+
+import { randomUUID } from 'node:crypto'
+import { redis as realRedis, redisSetBody as realSetBody, getUsageRecordsBulk } from './_redis.js'
+import { downloadFile } from './_dropbox.js'
+import { getGoogleToken, getCalendarId, CALENDAR_SCOPE_READONLY } from './_googleCalendar.js'
+import { isDistributorEmail } from '../src/clinicalPlan/bookingSources.js'
+import { readBookingsWorkbook, trackerWorkbook } from './_ledgerSheet.js'
+import {
+  parseBookingRows, mergeImport, mergeCalendar, bookingsFromEvents, withScans, forViewer, applyEdit,
+  caseFromBooking, monthOf, stepMonth, backOrders, commissionsOwing, sortCases, isAdminField
+} from '../src/ledger/model.js'
+
+export const LEDGER_SOURCE = '/Admin/Bookings/Spine_Booking_Doc_Reconciliation.xlsx'
+const MONTH = m => `ledger:month:${m}`
+const LOCK = m => `ledger:lock:${m}`
+const META = 'ledger:meta'
+const parse = raw => { try { return raw ? JSON.parse(raw) : null } catch { return null } }
+const isMonth = m => m === 'undated' || /^\d{4}-\d{2}$/.test(String(m || ''))
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+
+function hobartToday() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Hobart' }).format(new Date())
+}
+
+// ── What the portal already knows, kept a minute per instance ──
+const memo = new Map()
+async function remembered(key, ms, load) {
+  const held = memo.get(key)
+  if (held && Date.now() - held.at < ms) return held.value
+  const value = await load()
+  if (memo.size > 60) memo.clear()
+  memo.set(key, { at: Date.now(), value })
+  return value
+}
+
+/** The bookings calendar for one month, as Google gives it. */
+async function realReadCalendar(month) {
+  const calendarId = getCalendarId()
+  if (!calendarId || month === 'undated') return []
+  const token = await getGoogleToken(CALENDAR_SCOPE_READONLY)
+  const end = stepMonth(month, 1)
+  const events = []
+  let pageToken = ''
+  for (let page = 0; page < 5; page++) {
+    const params = new URLSearchParams({
+      timeMin: `${month}-01T00:00:00+11:00`, timeMax: `${end}-01T00:00:00+10:00`,
+      singleEvents: 'true', orderBy: 'startTime', maxResults: '2500', timeZone: 'Australia/Hobart',
+      ...(pageToken ? { pageToken } : {})
+    })
+    const r = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events?${params}`,
+      { headers: { Authorization: `Bearer ${token}` } })
+    if (!r.ok) throw new Error(`The bookings calendar could not be read (${r.status})`)
+    const data = await r.json()
+    for (const e of data.items || []) {
+      if (isDistributorEmail(e.organizer?.email)) continue
+      events.push({
+        id: e.id, summary: e.summary || '', description: e.description || '', location: e.location || '',
+        colorId: e.colorId || null, start: e.start, end: e.end,
+        knownPatient: e.extendedProperties?.private?.tmPatient || null
+      })
+    }
+    pageToken = data.nextPageToken || ''
+    if (!pageToken) break
+  }
+  return events
+}
+
+/** Usage records and resupplies: one LRANGE and a few MGETs. */
+async function realReadScans(redis) {
+  const usage = await getUsageRecordsBulk(600)
+  const ids = await redis('lrange', 'resupply:all', '0', '599') || []
+  const resupplies = []
+  for (let i = 0; i < ids.length; i += 100) {
+    const raws = await redis('mget', ...ids.slice(i, i + 100).map(id => `resupply:${id}`)) || []
+    for (const raw of raws) { const r = parse(raw); if (r) resupplies.push(r) }
+  }
+  return { usage, resupplies }
+}
+
+/** Swappable for tests: { redis, setBody, readCalendar(month), readScans(), download(path), today() }. */
+export function ledgerStore(deps = {}) {
+  const redis = deps.redis || realRedis
+  const setBody = deps.setBody || realSetBody
+  const readCalendar = deps.readCalendar || (m => remembered(`cal:${m}`, 60000, () => realReadCalendar(m)))
+  const readScans = deps.readScans || (() => remembered('scans', 120000, () => realReadScans(redis)))
+  const download = deps.download || downloadFile
+  const today = deps.today || hobartToday
+  const newId = () => `lc_${randomUUID().replace(/-/g, '').slice(0, 16)}`
+
+  async function lock(m) {
+    const token = randomUUID()
+    for (let i = 0; i < 30; i++) {
+      if (await redis('set', LOCK(m), token, 'NX', 'PX', '8000')) return token
+      await sleep(120)
+    }
+    throw Object.assign(new Error('Someone else is saving that month — try again in a moment'), { status: 409 })
+  }
+  const unlock = m => redis('del', LOCK(m)).catch(() => {})
+
+  async function readMonths(months) {
+    const out = {}
+    for (let i = 0; i < months.length; i += 12) {
+      const chunk = months.slice(i, i + 12)
+      const raws = await redis('mget', ...chunk.map(MONTH)) || []
+      chunk.forEach((m, j) => { out[m] = parse(raws[j]) || { version: 0, cases: [] } })
+    }
+    return out
+  }
+  const writeMonth = (m, bucket) => setBody(MONTH(m), JSON.stringify(bucket))
+  async function readMeta() { return parse(await redis('get', META)) || { months: [] } }
+
+  /** Rows for some months, each with the calendar and the scans laid on. */
+  async function rowsFor(months, { calendar = true, buckets } = {}) {
+    const held = buckets || await readMonths(months)
+    const scans = await readScans().catch(() => ({ usage: [], resupplies: [], failed: true }))
+    const calendarError = []
+    const rows = []
+    for (const m of months) {
+      let bookings = []
+      if (calendar && m !== 'undated') {
+        try { bookings = bookingsFromEvents(await readCalendar(m)) } catch (err) { calendarError.push(err.message) }
+      }
+      for (const row of mergeCalendar(held[m]?.cases || [], bookings)) rows.push(withScans(row, scans.usage, scans.resupplies))
+    }
+    return { rows: sortCases(rows), calendarError: calendarError[0] || '', scansFailed: Boolean(scans.failed) }
+  }
+
+  return {
+    /** One month as a viewer may see it. */
+    async listMonth(month, { isAdmin }) {
+      if (!isMonth(month)) throw Object.assign(new Error('A month is YYYY-MM'), { status: 400 })
+      const raws = await redis('mget', MONTH(month), META) || []
+      const bucket = parse(raws[0]) || { version: 0, cases: [] }
+      const meta = parse(raws[1]) || { months: [] }
+      const { rows, calendarError, scansFailed } = await rowsFor([month], { buckets: { [month]: bucket } })
+      return {
+        month, today: today(), version: bucket.version || 0,
+        rows: rows.map(r => forViewer(r, isAdmin)),
+        imported: Boolean(meta.importedAt), importedAt: meta.importedAt || '', importedBy: meta.importedBy || '',
+        months: meta.months || [], calendarError, scansFailed
+      }
+    },
+
+    /** Every month held (and the calendar for the last few), for the two summary views and the download. */
+    async everything({ calendarMonths = 3 } = {}) {
+      const meta = await readMeta()
+      const now = today().slice(0, 7)
+      const recent = Array.from({ length: calendarMonths }, (_, i) => stepMonth(now, -i))
+      const months = [...new Set([...(meta.months || []), ...recent])].sort()
+      const buckets = await readMonths(months)
+      const withCal = new Set(recent)
+      const rows = []
+      const errors = []
+      for (const m of months) {
+        const part = await rowsFor([m], { calendar: withCal.has(m), buckets: { [m]: buckets[m] } })
+        rows.push(...part.rows)
+        if (part.calendarError) errors.push(part.calendarError)
+      }
+      return { rows, today: today(), calendarError: errors[0] || '' }
+    },
+
+    async backorders({ isAdmin }) {
+      const { rows, today: t } = await this.everything()
+      return { today: t, items: backOrders(rows).map(b => ({ ...b, row: forViewer(b.row, isAdmin) })) }
+    },
+
+    async owing() {
+      const { rows, today: t } = await this.everything()
+      return { today: t, items: commissionsOwing(rows, { today: t }) }
+    },
+
+    async exportFile({ isAdmin }) {
+      const { rows } = await this.everything()
+      return trackerWorkbook(rows, { isAdmin })
+    },
+
+    /**
+     * One field of one case. `expect` is the value the person saw; a case
+     * from the calendar nobody had saved yet comes with its `seed` (the
+     * booking's own fields) and is stored on its first change.
+     */
+    async saveField({ month, id, field, value, expect, seed, by, isAdmin }) {
+      if (!isMonth(month)) throw Object.assign(new Error('A month is YYYY-MM'), { status: 400 })
+      if (isAdminField(field) && !isAdmin) throw Object.assign(new Error('Only an admin can change that'), { status: 403 })
+      const at = new Date().toISOString()
+      await lock(month)
+      try {
+        const bucket = parse(await redis('get', MONTH(month))) || { version: 0, cases: [] }
+        let idx = bucket.cases.findIndex(c => c.id === id)
+        if (idx < 0 && String(id).startsWith('cal-')) {
+          const eventId = String(id).slice(4)
+          idx = bucket.cases.findIndex(c => c.eventId === eventId)
+          if (idx < 0) {
+            if (!seed || String(seed.eventId || '') !== eventId) throw Object.assign(new Error('That case is no longer there'), { status: 404 })
+            bucket.cases.push(caseFromBooking(seed, { id: newId(), at, by }))
+            idx = bucket.cases.length - 1
+          }
+        }
+        if (idx < 0) throw Object.assign(new Error('That case is no longer there'), { status: 404 })
+        const out = applyEdit(bucket.cases[idx], { field, value, expect, by, at })
+        if (out.error) throw Object.assign(new Error(out.error), { status: 400 })
+        if (out.conflict) return { conflict: true, current: out.current }
+        if (out.unchanged) return { row: forViewer(out.row, isAdmin), month }
+        let target = month
+        if (field === 'date' && monthOf(out.row.date) !== month) target = monthOf(out.row.date)
+        if (target === month) {
+          bucket.cases[idx] = out.row
+          bucket.version = (bucket.version || 0) + 1
+          await writeMonth(month, bucket)
+        } else {
+          // Moved to another month: both held while it goes.
+          await lock(target)
+          try {
+            const other = parse(await redis('get', MONTH(target))) || { version: 0, cases: [] }
+            other.cases.push(out.row)
+            other.version = (other.version || 0) + 1
+            bucket.cases.splice(idx, 1)
+            bucket.version = (bucket.version || 0) + 1
+            await writeMonth(target, other)
+            await writeMonth(month, bucket)
+            const meta = await readMeta()
+            if (!(meta.months || []).includes(target)) await setBody(META, JSON.stringify({ ...meta, months: [...(meta.months || []), target].sort() }))
+          } finally { await unlock(target) }
+        }
+        return { row: forViewer(out.row, isAdmin), month: target }
+      } finally { await unlock(month) }
+    },
+
+    /** Rows from a workbook into the months. Safe to run again: see mergeImport. */
+    async importRows(header, rows, { by }) {
+      const now = new Date().toISOString()
+      const parsed = parseBookingRows(header, rows, { now, by })
+      const byMonth = new Map()
+      for (const c of parsed.cases) {
+        const m = monthOf(c.date)
+        if (!byMonth.has(m)) byMonth.set(m, [])
+        byMonth.get(m).push(c)
+      }
+      const meta = await readMeta()
+      const months = [...byMonth.keys()].sort()
+      const known = new Set(meta.months || [])
+      const existing = await readMonths(months.filter(m => known.has(m)))
+      let added = 0; let updated = 0; let unchanged = 0
+      const work = months.map(m => async () => {
+        const already = known.has(m)
+        if (already) await lock(m)
+        try {
+          const bucket = already ? (parse(await redis('get', MONTH(m))) || existing[m] || { version: 0, cases: [] }) : { version: 0, cases: [] }
+          const merged = mergeImport(bucket.cases, byMonth.get(m), { newId, now })
+          added += merged.added; updated += merged.updated; unchanged += merged.unchanged
+          if (merged.added || merged.updated || !already) {
+            await writeMonth(m, { version: (bucket.version || 0) + 1, cases: merged.cases })
+          }
+        } finally { if (already) await unlock(m) }
+      })
+      for (let i = 0; i < work.length; i += 8) await Promise.all(work.slice(i, i + 8).map(f => f()))
+      const counts = { rows: rows.length, cases: parsed.cases.length, skipped: parsed.skipped, added, updated, unchanged }
+      const next = { ...meta, months: [...new Set([...(meta.months || []), ...months])].sort(), importedAt: now, importedBy: by, counts, missingColumns: parsed.missing }
+      await setBody(META, JSON.stringify(next))
+      return { ...counts, months: months.length, missingColumns: parsed.missing }
+    },
+
+    async importFromDropbox({ by }) {
+      const buffer = await download(LEDGER_SOURCE)
+      const { header, rows } = await readBookingsWorkbook(buffer)
+      return this.importRows(header, rows, { by })
+    }
+  }
+}

@@ -18,6 +18,7 @@ import { gallery, photoById } from './_eventPhotos.js'
 import { randomUUID } from 'node:crypto'
 import { redis } from './_redis.js'
 import { labelStore } from './_labels.js'
+import { handleLedger } from './_ledgerRoute.js'
 import { codesForSystem, codeCounts } from './_resourcePrices.js'
 import { resourceCatalogue, getPicks, setPick, resourcesBySystem, filesFor, openablePath, uploadPathFor, applyResourceAdditions } from './_resources.js'
 import { sendBookingNotice, escapeHtml } from './_email.js'
@@ -308,6 +309,8 @@ export default async function handler(req, res) {
   if (req.query.prices) return handlePrices(req, res, session)
   // Label Studio: implant product labels, made and printed here (api/_labels.js). Admins only.
   if (req.query.labels) return handleLabels(req, res, session)
+  // Case tracker: Toni's booking spreadsheet, live (api/_ledgerRoute.js). Draft users only.
+  if (req.query.ledger) return handleLedger(req, res, session)
 
   const slug = String(req.query.guide || '').trim()
 

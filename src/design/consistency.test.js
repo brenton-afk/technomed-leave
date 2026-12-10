@@ -26,7 +26,9 @@ const MIGRATED = [
   'Chat.jsx', 'PatientHistory.jsx', 'Notifications.jsx', 'projects/Suggested.jsx', 'projects/VoiceTask.jsx', 'projects/MeetingReport.jsx', 'projects/Agenda.jsx', 'projects/SavedAgendas.jsx', 'projects/LiveMeeting.jsx', 'projects/RecordingBar.jsx',
   'treasury/Treasury.jsx', 'treasury/ui.jsx', 'treasury/Home.jsx', 'treasury/Bitcoin.jsx',
   'treasury/Holdings.jsx', 'treasury/Dca.jsx', 'treasury/Cash.jsx', 'treasury/Trust.jsx',
-  'treasury/Snapshots.jsx', 'treasury/Settings.jsx', 'treasury/Purchases.jsx', 'treasury/Scenario.jsx', 'treasury/Investments.jsx', 'treasury/RocSection.jsx', 'treasury/Bas.jsx'
+  'treasury/Snapshots.jsx', 'treasury/Settings.jsx', 'treasury/Purchases.jsx', 'treasury/Scenario.jsx', 'treasury/Investments.jsx', 'treasury/RocSection.jsx', 'treasury/Bas.jsx',
+  // Case tracker (Brent, 10 Dec 2026).
+  'ledger/CaseTracker.jsx', 'ledger/CaseSheet.jsx'
 ]
 
 // The clinical plan components deliberately replicate the emailed Word

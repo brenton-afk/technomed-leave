@@ -1,0 +1,354 @@
+// ─── Office → Case tracker (Brent, 10 Dec 2026) ──────────────────────────────
+// Toni's booking spreadsheet, live in the portal: every case on the bookings
+// calendar, what was imported from the sheet, and what the usage and resupply
+// scans already say. Draft (src/draftAccess.js) until the 14 Dec workshop.
+// Served by api/guides.js?ledger= (api/_ledgerRoute.js); the rules are in
+// src/ledger/model.js. A case opens in CaseSheet.jsx.
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { Page, Header, Body, Banner, Button, EmptyState, Skeleton, Card } from '../../design/Shell.jsx'
+import { colour, text, space, radius, border } from '../../design/tokens.js'
+import { IconFile, IconSearch } from '../../design/icons.jsx'
+import { useIsDesktop } from '../../design/viewport.js'
+import { useLiveRefresh } from '../../liveRefresh.js'
+import { todayStr } from '../../clinicalPlan/week.js'
+import {
+  DISTS, shown, distributorsOn, distributorStatus, matchesSearch, needsSomething, monthLabel, stepMonth,
+  normaliseHospital, dayMonth, OVERDUE_DAYS
+} from '../../ledger/model.js'
+import CaseSheet from './CaseSheet.jsx'
+import { Chip } from '../../ledger/Chip.jsx'
+
+export function api(user) {
+  const headers = { Authorization: `Bearer ${user?.token || ''}` }
+  return async (what, { method = 'GET', body, query = '' } = {}) => {
+    const res = await fetch(`/api/guides?ledger=${what}${query}`, {
+      method, headers: body ? { ...headers, 'Content-Type': 'application/json' } : headers,
+      ...(body ? { body: JSON.stringify(body) } : {})
+    })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok) throw Object.assign(new Error(json.error || 'The case tracker could not be reached'), { status: res.status, json })
+    return json
+  }
+}
+
+const inputStyle = {
+  ...text('field'), padding: `${space.sm}px ${space.md}px`, borderRadius: radius.control, border: border.hairline,
+  background: colour.surface, color: colour.ink, minWidth: 0, boxSizing: 'border-box'
+}
+const fmtDate = d => d ? `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(`${d}T00:00:00Z`).getUTCDay()]} ${dayMonth(d)}` : 'No date'
+
+function Tabs({ tab, setTab, isAdmin, counts }) {
+  const tabs = [['cases', 'Cases'], ['backorders', `Back orders${counts.backorders ? ` · ${counts.backorders}` : ''}`],
+    ...(isAdmin ? [['owing', 'Commissions owing']] : [])]
+  return (
+    <div role="tablist" style={{ display: 'flex', gap: space.xs, flexWrap: 'wrap' }}>
+      {tabs.map(([id, label]) => (
+        <button key={id} role="tab" aria-selected={tab === id} data-ledger-tab={id} onClick={() => setTab(id)}
+          style={{ ...text('bodyStrong'), padding: `${space.xs + 2}px ${space.md}px`, borderRadius: radius.pill, cursor: 'pointer',
+            border: '1px solid rgba(255,255,255,0.18)', background: tab === id ? colour.surface : 'transparent',
+            color: tab === id ? colour.navy : 'white' }}>
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export default function CaseTracker({ user, onBack }) {
+  const call = useMemo(() => api(user), [user?.token])
+  const desktop = useIsDesktop()
+  const [tab, setTab] = useState('cases')
+  const [month, setMonth] = useState(() => todayStr().slice(0, 7))
+  const [data, setData] = useState(null)
+  const [error, setError] = useState('')
+  const [q, setQ] = useState('')
+  const [hospital, setHospital] = useState('')
+  const [dist, setDist] = useState('')
+  const [needs, setNeeds] = useState(false)
+  const [open, setOpen] = useState(null)
+  const [busy, setBusy] = useState('')
+  const [notice, setNotice] = useState('')
+  const [summary, setSummary] = useState({ backorders: null, owing: null })
+
+  const load = useCallback(async () => {
+    try {
+      const json = await call('list', { query: `&month=${month}` })
+      setData(d => (d && d.month === json.month && JSON.stringify(d.rows) === JSON.stringify(json.rows)) ? d : json)
+      setError('')
+    } catch (err) { setError(err.message) }
+  }, [call, month])
+  useEffect(() => { setData(null); load() }, [load])
+  useLiveRefresh(load, [load])
+
+  const loadSummary = useCallback(async which => {
+    try {
+      const json = await call(which)
+      setSummary(s => ({ ...s, [which]: json }))
+    } catch (err) { setSummary(s => ({ ...s, [which]: { error: err.message } })) }
+  }, [call])
+  useEffect(() => { if (tab !== 'cases' && !summary[tab]) loadSummary(tab) }, [tab, summary, loadSummary])
+
+  const isAdmin = Boolean(data?.isAdmin)
+  const today = data?.today || todayStr()
+  const rows = useMemo(() => (data?.rows || []).filter(r => matchesSearch(r, q)
+    && (!hospital || normaliseHospital(shown(r, 'hospital')).code === hospital)
+    && (!dist || distributorsOn(r).includes(dist))
+    && (!needs || needsSomething(r, { today, isAdmin }))), [data, q, hospital, dist, needs, today, isAdmin])
+
+  async function importNow() {
+    if (!window.confirm('Import every row of the booking spreadsheet from Dropbox? Nothing already changed in the portal is overwritten, and nothing is added twice.')) return
+    setBusy('import'); setNotice('')
+    try {
+      const out = await call('import', { method: 'POST', body: {} })
+      setNotice(`Imported ${out.cases} cases over ${out.months} months — ${out.added} new, ${out.updated} updated, ${out.unchanged} unchanged.`)
+      setSummary({ backorders: null, owing: null })
+      await load()
+    } catch (err) { setNotice(err.message) } finally { setBusy('') }
+  }
+
+  async function download() {
+    setBusy('export')
+    try {
+      const res = await fetch('/api/guides?ledger=export', { headers: { Authorization: `Bearer ${user?.token || ''}` } })
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'The spreadsheet could not be made')
+      const url = URL.createObjectURL(await res.blob())
+      const a = document.createElement('a')
+      a.href = url; a.download = `Case tracker ${todayStr()}.xlsx`
+      document.body.appendChild(a); a.click(); a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 2000)
+    } catch (err) { setNotice(err.message) } finally { setBusy('') }
+  }
+
+  function saved(row, oldId, movedTo) {
+    setData(d => {
+      if (!d) return d
+      const stays = !movedTo || movedTo === d.month
+      const list = d.rows.map(r => r.id === oldId ? { ...r, ...row, auto: r.auto, scans: r.scans, calendar: r.calendar, virtual: false } : r)
+      return { ...d, rows: stays ? list : list.filter(r => r.id !== oldId) }
+    })
+    setOpen(o => o && o.id === oldId ? { ...o, ...row, auto: o.auto, scans: o.scans, calendar: o.calendar, virtual: false } : o)
+    setSummary({ backorders: null, owing: null })
+  }
+
+  const openCase = r => setOpen(r)
+
+  return (
+    <Page className={desktop ? 'tm-wide' : ''}>
+      <Header eyebrow="Office · draft" title="Case tracker" onBack={onBack} compact
+        subtitle="Every case, its resupply and back orders — live from the calendar and the scans">
+        <Tabs tab={tab} setTab={setTab} isAdmin={isAdmin} counts={{ backorders: summary.backorders?.items?.length }} />
+      </Header>
+      <Body>
+        {error && <Banner tone="danger">{error}</Banner>}
+        {notice && <Banner tone="info">{notice}</Banner>}
+        {data?.calendarError && <Banner tone="warning">The bookings calendar could not be read just now — only saved cases are shown.</Banner>}
+
+        {tab === 'cases' && (
+          <>
+            <div data-ledger-controls style={{ display: 'flex', flexWrap: 'wrap', gap: space.sm, alignItems: 'center', marginBottom: space.md }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: space.xs }}>
+                <button aria-label="Previous month" data-month-prev onClick={() => setMonth(m => stepMonth(m, -1))} style={arrow}>‹</button>
+                <div data-month style={{ ...text('heading'), color: colour.ink, minWidth: 92, textAlign: 'center' }}>{monthLabel(month)}</div>
+                <button aria-label="Next month" data-month-next onClick={() => setMonth(m => stepMonth(m, 1))} style={arrow}>›</button>
+              </div>
+              <label style={{ position: 'relative', flex: '1 1 200px', minWidth: 0, display: 'flex' }}>
+                <span style={{ position: 'absolute', left: 10, top: 11, color: colour.inkFainter, display: 'flex' }}><IconSearch size={18} /></span>
+                <input data-ledger-search value={q} onChange={e => setQ(e.target.value)} placeholder="Search surname, surgeon, system, PO…"
+                  aria-label="Search cases" style={{ ...inputStyle, width: '100%', paddingLeft: 34 }} />
+              </label>
+              <select data-filter-hospital value={hospital} onChange={e => setHospital(e.target.value)} aria-label="Hospital" style={{ ...inputStyle, flex: '0 1 auto' }}>
+                <option value="">All hospitals</option><option value="CLV">Calvary</option><option value="RHH">RHH</option>
+              </select>
+              <select data-filter-dist value={dist} onChange={e => setDist(e.target.value)} aria-label="Distributor" style={{ ...inputStyle, flex: '0 1 auto' }}>
+                <option value="">All distributors</option>
+                {DISTS.map(d => <option key={d.key} value={d.key}>{d.name}</option>)}
+              </select>
+              <label style={{ ...text('body'), color: colour.inkMuted, display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                <input type="checkbox" style={{ ...text('field'), width: 18, height: 18 }} data-filter-needs checked={needs} onChange={e => setNeeds(e.target.checked)} /> Needs something
+              </label>
+            </div>
+
+            {!data && !error && <Card style={{ padding: space.lg }}><Skeleton width="60%" /><div style={{ height: 10 }} /><Skeleton /></Card>}
+
+            {data && !data.imported && isAdmin && (
+              <Banner tone="info" action={<Button onClick={importNow} disabled={busy === 'import'} data-ledger-import style={{ width: 'auto' }}>{busy === 'import' ? 'Importing… up to a minute' : 'Import from Dropbox'}</Button>}>
+                Toni's booking spreadsheet has not been brought in yet. Import reads every row of Bookings in
+                /Admin/Bookings/Spine_Booking_Doc_Reconciliation.xlsx once; from then on, changes are made here.
+                Cases on the bookings calendar show already.
+              </Banner>
+            )}
+            {data && !data.imported && !isAdmin && (
+              <Banner tone="info">The booking spreadsheet has not been imported yet — an admin does that once. Cases on the bookings calendar show already.</Banner>
+            )}
+
+            {data && rows.length === 0 && (
+              <EmptyState icon={IconFile} title={data.rows.length ? 'Nothing matches' : `No cases in ${monthLabel(month)}`}
+                detail={data.rows.length ? 'Try fewer words or clear a filter.' : 'Nothing on the calendar or in the spreadsheet for this month.'} />
+            )}
+
+            {data && rows.length > 0 && (desktop
+              ? <CaseTable rows={rows} today={today} isAdmin={isAdmin} onOpen={openCase} />
+              : <CaseCards rows={rows} today={today} onOpen={openCase} />)}
+
+            {data && (
+              <div data-ledger-footer style={{ display: 'flex', flexWrap: 'wrap', gap: space.sm, alignItems: 'center', marginTop: space.lg, ...text('caption'), color: colour.inkFaint }}>
+                <span style={{ flex: '1 1 220px' }}>
+                  {rows.length} of {data.rows.length} cases.{' '}
+                  {data.imported ? `Spreadsheet imported ${new Date(data.importedAt).toLocaleDateString('en-AU', { timeZone: 'Australia/Hobart' })} by ${data.importedBy}.` : ''}
+                  {' '}A dashed chip comes from a scan or the booking, not typed.
+                </span>
+                {isAdmin && data.imported && <Button variant="quiet" onClick={importNow} disabled={!!busy} style={{ width: 'auto' }} data-ledger-reimport>{busy === 'import' ? 'Importing…' : 'Import again'}</Button>}
+                <Button variant="secondary" onClick={download} disabled={!!busy} style={{ width: 'auto' }} data-ledger-export>{busy === 'export' ? 'Making it…' : 'Download as spreadsheet'}</Button>
+              </div>
+            )}
+          </>
+        )}
+
+        {tab === 'backorders' && <BackOrders data={summary.backorders} today={today} onOpen={openCase} />}
+        {tab === 'owing' && isAdmin && <Owing data={summary.owing} onOpen={openCase} />}
+      </Body>
+
+      {open && (
+        <CaseSheet row={open} isAdmin={isAdmin} today={today} call={call}
+          onSaved={saved} onClose={() => setOpen(null)} />
+      )}
+    </Page>
+  )
+}
+
+const arrow = {
+  ...text('heading'), width: 36, height: 36, borderRadius: radius.pill, border: border.hairline,
+  background: colour.surface, color: colour.navy, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center'
+}
+
+function Chips({ row, today }) {
+  const list = distributorsOn(row).map(d => distributorStatus(row, d, { today }))
+  if (!list.length) return <span style={{ ...text('caption'), color: colour.inkFainter }}>—</span>
+  return <span style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>{list.map(s => <Chip key={s.dist} status={s} small />)}</span>
+}
+
+function Value({ row, field, strong }) {
+  const v = shown(row, field)
+  const auto = !row.f?.[field] && row.auto?.[field]
+  return <span style={{ ...text(strong ? 'bodyStrong' : 'body'), color: auto ? colour.inkMuted : colour.ink, fontStyle: auto ? 'italic' : 'normal' }}>{v || '—'}</span>
+}
+
+function Cancelled({ row }) {
+  return row.calendar?.cancelled
+    ? <span data-cancelled style={{ ...text('micro'), color: colour.danger, marginLeft: 6 }}>CANCELLED</span> : null
+}
+
+function CaseTable({ rows, today, isAdmin, onOpen }) {
+  const th = { ...text('micro'), color: colour.inkFaint, textTransform: 'uppercase', textAlign: 'left', padding: `${space.sm}px ${space.sm}px`, borderBottom: border.hairline, position: 'sticky', top: 0, background: colour.surface, whiteSpace: 'nowrap' }
+  const td = { padding: `${space.sm}px ${space.sm}px`, borderBottom: border.hairlineSoft, verticalAlign: 'top' }
+  return (
+    <div data-ledger-table style={{ background: colour.surface, border: border.hairline, borderRadius: radius.card, overflowX: 'auto' }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 960 }}>
+        <thead><tr>
+          {['Date', 'Patient', 'Procedure', 'System', 'Supply', 'Hospital', 'Surgeon', 'Distributors', ...(isAdmin ? ['Billed'] : [])].map(h => <th key={h} style={th}>{h}</th>)}
+        </tr></thead>
+        <tbody>
+          {rows.map(r => (
+            <tr key={r.id} data-case-row={r.id} onClick={() => onOpen(r)} style={{ cursor: 'pointer', opacity: r.calendar?.cancelled ? 0.55 : 1 }}>
+              <td style={{ ...td, whiteSpace: 'nowrap', ...text('body') }}>{r.date ? fmtDate(r.date) : (r.f.dateText || 'No date')}</td>
+              <td style={td}><Value row={r} field="patient" strong /><Cancelled row={r} /></td>
+              <td style={{ ...td, maxWidth: 260 }}><Value row={r} field="procedure" /></td>
+              <td style={{ ...td, maxWidth: 180 }}><Value row={r} field="system" /></td>
+              <td style={{ ...td, maxWidth: 160 }}><Value row={r} field="supply" /></td>
+              <td style={td}><Value row={r} field="hospital" /></td>
+              <td style={td}><Value row={r} field="surgeon" /></td>
+              <td style={{ ...td, minWidth: 180 }}><Chips row={r} today={today} /></td>
+              {isAdmin && <td style={td}><Value row={r} field="billed" /></td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function CaseCards({ rows, today, onOpen }) {
+  return (
+    <div data-ledger-cards style={{ display: 'grid', gap: space.sm }}>
+      {rows.map(r => (
+        <Card key={r.id} data-case-row={r.id} onClick={() => onOpen(r)} style={{ padding: space.md, cursor: 'pointer', opacity: r.calendar?.cancelled ? 0.6 : 1 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: space.sm, alignItems: 'baseline' }}>
+            <div style={{ minWidth: 0 }}><Value row={r} field="patient" strong /><Cancelled row={r} /></div>
+            <div style={{ ...text('caption'), color: colour.inkFaint, whiteSpace: 'nowrap' }}>{r.date ? fmtDate(r.date) : 'No date'}</div>
+          </div>
+          <div style={{ ...text('caption'), color: colour.inkMuted, marginTop: 2, overflowWrap: 'anywhere' }}>
+            {[shown(r, 'surgeon'), shown(r, 'hospital'), shown(r, 'procedure')].filter(Boolean).join(' · ')}
+          </div>
+          {(shown(r, 'system') || shown(r, 'supply')) && (
+            <div style={{ ...text('caption'), color: colour.inkFaint, marginTop: 2, overflowWrap: 'anywhere' }}>
+              {[shown(r, 'system'), shown(r, 'supply')].filter(Boolean).join(' · ')}
+            </div>
+          )}
+          <div style={{ marginTop: space.sm }}><Chips row={r} today={today} /></div>
+        </Card>
+      ))}
+    </div>
+  )
+}
+
+function BackOrders({ data, onOpen }) {
+  if (!data) return <Card style={{ padding: space.lg }}><Skeleton /></Card>
+  if (data.error) return <Banner tone="danger">{data.error}</Banner>
+  if (!data.items.length) return <EmptyState icon={IconFile} title="No back orders" detail="Every partial resupply has been finished, or the case is marked all resupplied." />
+  const groups = DISTS.map(d => [d, data.items.filter(i => i.dist === d.key)]).filter(([, l]) => l.length)
+  return (
+    <div data-backorders style={{ display: 'grid', gap: space.lg }}>
+      {groups.map(([d, list]) => (
+        <section key={d.key} data-backorder-group={d.key}>
+          <div style={{ ...text('micro'), color: colour.inkFaint, textTransform: 'uppercase', marginBottom: space.sm }}>{d.name} · {list.length}</div>
+          <div style={{ display: 'grid', gap: space.sm }}>
+            {list.map(i => (
+              <Card key={`${i.row.id}-${i.dist}`} onClick={() => onOpen(i.row)} style={{ padding: space.md, cursor: 'pointer' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: space.sm, flexWrap: 'wrap' }}>
+                  <span style={{ ...text('bodyStrong'), color: colour.ink }}>{shown(i.row, 'patient')} · {shown(i.row, 'surgeon')}</span>
+                  <span style={{ ...text('caption'), color: colour.inkFaint }}>{i.row.date ? fmtDate(i.row.date) : ''} · {shown(i.row, 'hospital')}</span>
+                </div>
+                <div style={{ ...text('body'), color: colour.warning, marginTop: 4, overflowWrap: 'anywhere' }}>{i.text}</div>
+                <div style={{ ...text('caption'), color: colour.inkFaint, marginTop: 2 }}>{i.chased ? `Chased ${i.chased}` : 'Not chased yet — open to record it'}</div>
+              </Card>
+            ))}
+          </div>
+        </section>
+      ))}
+    </div>
+  )
+}
+
+function Owing({ data, onOpen }) {
+  if (!data) return <Card style={{ padding: space.lg }}><Skeleton /></Card>
+  if (data.error) return <Banner tone="danger">{data.error}</Banner>
+  if (!data.items.length) return <EmptyState icon={IconFile} title="No commission owing" detail="Every case since each commission column began has its month recorded." />
+  const groups = DISTS.map(d => [d, data.items.filter(i => i.dist === d.key)]).filter(([, l]) => l.length)
+  return (
+    <div data-owing style={{ display: 'grid', gap: space.lg }}>
+      <div style={{ ...text('caption'), color: colour.inkFaint }}>A case is overdue {OVERDUE_DAYS} days after the surgery with no commission month written.</div>
+      {groups.map(([d, list]) => (
+        <section key={d.key} data-owing-group={d.key}>
+          <div style={{ ...text('micro'), color: colour.inkFaint, textTransform: 'uppercase', marginBottom: space.sm }}>
+            {d.name} · {list.length}{list.some(i => i.overdue) ? ` · ${list.filter(i => i.overdue).length} overdue` : ''}
+          </div>
+          <div style={{ background: colour.surface, border: border.hairline, borderRadius: radius.card }}>
+            {list.map((i, n) => (
+              <button key={`${i.row.id}-${i.dist}`} onClick={() => onOpen(i.row)}
+                style={{ display: 'flex', width: '100%', gap: space.sm, alignItems: 'center', justifyContent: 'space-between', padding: `${space.sm}px ${space.md}px`,
+                  border: 'none', borderTop: n ? border.hairlineSoft : 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left', font: 'inherit' }}>
+                <span style={{ minWidth: 0, ...text('body'), color: colour.ink, overflowWrap: 'anywhere' }}>
+                  {shown(i.row, 'patient')} · {shown(i.row, 'surgeon')} · {i.row.date ? fmtDate(i.row.date) : ''}
+                </span>
+                <span data-overdue={i.overdue ? 'yes' : 'no'} style={{ ...text('caption'), fontWeight: 700, whiteSpace: 'nowrap', color: i.overdue ? colour.danger : colour.inkFaint }}>
+                  {i.overdue ? `OVERDUE · ${i.days} days` : `${i.days} days`}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      ))}
+    </div>
+  )
+}

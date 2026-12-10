@@ -163,6 +163,12 @@ export function OfficeHub({ user, onNavigate, treasury = false, events = false }
         setExtras({ commissions: true, stock: Boolean(j?.stock) })
       }).catch(() => {})
   }, [admin, user?.token])
+  const [caseTracker, setCaseTracker] = useState(false)
+  useEffect(() => {
+    if (!user?.token) return
+    fetch('/api/guides?ledger=access', { headers: { Authorization: `Bearer ${user.token}` } })
+      .then(r => setCaseTracker(Boolean(r?.ok))).catch(() => {})
+  }, [user?.token])
   const section = id => go({ tab: 'admin', sub: id })
 
   return (
@@ -183,6 +189,11 @@ export function OfficeHub({ user, onNavigate, treasury = false, events = false }
           {/* Label Studio for everyone (Brent, 10 Dec 2026). */}
           <NavCard icon={IconStock} label="Labels" tint="sky"
             detail="Implant labels — edit and print" onClick={go({ tab: 'office', sub: 'labels' })} />
+          {/* Case tracker (Brent, 10 Dec 2026): only when the server lets this person in. */}
+          {caseTracker && (
+            <NavCard icon={IconFile} label="Case tracker" tint="teal"
+              detail="Every case, resupply and back order — Toni's booking sheet, live" onClick={go({ tab: 'office', sub: 'casetracker' })} />
+          )}
           {/* Dinners, in-services and RSVPs (Brent, 25 Nov 2026). */}
           {events && (
             <NavCard icon={IconChat} label="Events" tint="teal"
