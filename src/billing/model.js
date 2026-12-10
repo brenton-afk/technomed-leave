@@ -83,6 +83,12 @@ const CAGE_SCREWS = [
   { code: /^833[4589]\d\d$/, why: 'Included in the Lonestar interbody price — no charge on KT\'s private list' },
 ]
 
+// No charge, whether or not a list carries them (Brent, 11 Dec 2026: "Fathom
+// clip is no charge") — priced at $0, never flagged.
+const FREE_ITEMS = [
+  { dist: 'device', code: /^SEAMR21020\d\d$/, words: /fathom.*clip/i, why: 'No charge — single-use Fathom alignment clip' },
+]
+
 /**
  * One usage line, priced.
  * @returns {{ status: 'priced'|'unpriced', reason?, why?, unit?, amount?, list?, ... }}
@@ -108,6 +114,8 @@ export function priceLine(item, book, index = indexPriceBook(book), { hospital =
   const fixedFrom = codeKey(code) !== codeKey(item.referenceCode) ? String(item.referenceCode || '') : (item.codeAsRead || '')
   const lineBase = { code, ...(fixedFrom ? { codeAsRead: fixedFrom } : {}) }
   if (!codeKey(code)) return unpriced('no-code', 'No product code on the line', lineBase)
+  const free = FREE_ITEMS.find(f => f.dist === d && (f.code.test(codeKey(code)) || f.words.test(base.description)))
+  if (free) return { ...base, ...lineBase, status: 'priced', unit: 0, amount: 0, noCharge: true, why: free.why }
 
   const lists = listsFor(dist, hospital).filter(l => (book.lists?.[l] || []).length)
   if (!lists.length) {

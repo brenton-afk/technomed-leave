@@ -67,6 +67,16 @@ describe('pricing a line', () => {
     expect(priceLine(item('QQ-77', { distributorKey: 'e4' }), BOOK, idx, { hospital: 'CLV' })).toMatchObject({ status: 'unpriced', reason: 'no-list' })
   })
 
+  it('prices the Fathom alignment clip at no charge, though no list has it', () => {
+    const got = priceLine(item('SEA-MR2-102010', { distributorKey: 'device', productName: 'Seaspine Fathom Alignment Clip' }), BOOK, idx, { hospital: 'CLV' })
+    expect(got).toMatchObject({ status: 'priced', amount: 0, noCharge: true })
+  })
+
+  it('prices a fascial blade read with two digits swapped', () => {
+    const book = { ...BOOK, lists: { ...BOOK.lists, device: [...BOOK.lists.device, row('SEA-MM2-000231', 250)] } }
+    expect(priceLine(item('SEA-MM2-000321', { distributorKey: 'device' }), book, indexPriceBook(book), { hospital: 'CLV' })).toMatchObject({ status: 'priced', unit: 250, code: 'SEA-MM2-000231' })
+  })
+
   it('prices a Lonestar bone screw at $0 at a private hospital, and at the RHH list price', () => {
     const kt = c => item(c, { distributorKey: 'kt', quantity: 4 })
     expect(priceLine(kt('83-3414'), BOOK, idx, { hospital: 'CLV' })).toMatchObject({ status: 'priced', amount: 0, included: true })
