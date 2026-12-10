@@ -123,7 +123,12 @@ export function priceLine(item, book, index = indexPriceBook(book), { hospital =
   const cls = priceClass(hospital)
   const fits = ours.filter(h => cls && settingClass(h.row.setting) === cls)
   const general = ours.filter(h => settingClass(h.row.setting) === 'all')
-  const chosen = fits.length ? fits : general
+  // DTBV bills the RHH the same as a private hospital (Brent, 10 Dec 2026: Ben
+  // Reynolds's DTBV sales reports Mar–Nov 2026 bill RHH cases at the PL price),
+  // so a "Private (PL)" price stands at the RHH too.
+  const dtbvAtRhh = !fits.length && !general.length && d === 'dtbv' && cls === 'RHH'
+    ? ours.filter(h => settingClass(h.row.setting) === 'private') : []
+  const chosen = fits.length ? fits : general.length ? general : dtbvAtRhh
   if (!chosen.length) {
     const only = settingClass(ours[0].row.setting) === 'RHH' ? 'an RHH' : 'a private hospital'
     return unpriced(cls ? 'other-hospital' : 'no-hospital', cls ? `The list has only ${only} price for this code` : 'Hospital unknown — the list prices this code by hospital', lineBase)

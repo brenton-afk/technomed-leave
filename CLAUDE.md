@@ -3690,6 +3690,7 @@ list note says "included in" is priced at $0 in Case billing (`INCLUDED` in
 `src/billing/model.js`, `included: true`, "In the cage's price"); the list
 rows were renamed screw and given that note through the Claude Inbox, with 11
 Device codes found on Asher's invoices (Nov 2025 – Nov 2026) appended. **The code knows it too** (Brent, same day: "You know that the screws for ALIF are not billed"): `CAGE_SCREWS` in `src/billing/model.js` prices a $0 71-DV or BMDSLT line at $0, included, whether or not the list note has arrived.
+**DTBV is the same price at the RHH** (Brent, 10 Dec 2026: CBM at the RHH read "only a private hospital price"): Ben Reynolds's DTBV sales reports Mar–Nov 2026 bill RHH cases at the PL price, so `priceLine` uses a DTBV code's "Private (PL)" price at the RHH when the list has no RHH or all-hospitals row. KT lines keep their own RHH list.
 **Every resupply line is checked too** (Brent, 19 Nov 2026: "the resupply
 scanner must use the list also"). `priceCheckResupply` (same file) on
 `resupply-read` (before matching, `infer: true` — a docket whose supplier was

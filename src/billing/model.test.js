@@ -67,6 +67,12 @@ describe('pricing a line', () => {
     expect(priceLine(item('QQ-77', { distributorKey: 'e4' }), BOOK, idx, { hospital: 'CLV' })).toMatchObject({ status: 'unpriced', reason: 'no-list' })
   })
 
+  it('prices a DTBV graft at the RHH from its private price, while KT keeps its RHH list', () => {
+    expect(priceLine(item('QQ-77', { distributorKey: 'dtbv' }), BOOK, idx, { hospital: 'RHH' })).toMatchObject({ status: 'priced', unit: 500 })
+    expect(priceLine(item('QQ-77', { distributorKey: 'dtbv' }), BOOK, idx, { hospital: 'CLV' })).toMatchObject({ status: 'priced', unit: 500 })
+    expect(priceLine(item('QQ-77', { distributorKey: 'kt' }), BOOK, idx, { hospital: 'RHH' })).toMatchObject({ unit: 480, list: 'kt-rhh' })
+  })
+
   it('prices at $0, unflagged, a line the list says comes in another item\'s price', () => {
     expect(priceLine(item('ZZ410-04', { quantity: 4 }), BOOK, idx, { hospital: 'CLV' })).toMatchObject({ status: 'priced', unit: 0, amount: 0, included: true })
   })
