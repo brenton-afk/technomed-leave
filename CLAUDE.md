@@ -3672,7 +3672,13 @@ candidates and nothing changes. The reading is kept as `codeAsRead`, the review
 says "Code put right from the price list (read as …)". Applied in
 `priceCheckCase` (scan) and `priceCheckResupply` (every resupply line), and
 `comparisonFor` matches against `withListedCodes(record)` so a usage saved
-before this still matches its resupply. `src/usageCodeFix.test.js`.
+before this still matches its resupply.
+**A code read short is found by its sizes** (Brent, 10 Dec 2026: Case billing left
+Mariner "SEA-MF1-2550" unpriced — the list has SEA-MF1-255050, 5.50 x 50):
+`listedCodeFor(..., { words })` takes the line's description and size; when
+nothing else fits, the one list code of the same family (before the last hyphen)
+that holds the read characters in order and whose description gives the same
+sizes is used. Two or more, or no sizes on the line, and nothing changes. `src/usageCodeFix.test.js`.
 **Every resupply line is checked too** (Brent, 19 Nov 2026: "the resupply
 scanner must use the list also"). `priceCheckResupply` (same file) on
 `resupply-read` (before matching, `infer: true` — a docket whose supplier was

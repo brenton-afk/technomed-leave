@@ -44,3 +44,28 @@ describe('a misread code is put right from the price list', () => {
     expect(row.now).toBe(2)
   })
 })
+
+// Brent, 10 Dec 2026: Mariner fenestrated screws read as "SEA-MF1-2550" for the
+// list's SEA-MF1-255050 (5.50 x 50). Invented, price-free fixture.
+describe('a code read short is found by its sizes', () => {
+  const dbook = { lists: { device: [
+    { code: 'SEA-MF1-255045', range: 'Mariner MIS', description: 'FENESTRATED SCREW CANNULATED 5.50 X 45' },
+    { code: 'SEA-MF1-255050', range: 'Mariner MIS', description: 'FENESTRATED SCREW CANNULATED 5.50 X 50' },
+    { code: 'SEA-MF1-275050', range: 'Mariner MIS', description: 'FENESTRATED SCREW CANNULATED 7.50 X 50' }
+  ] } }
+  const d = (referenceCode, extra) => ({ referenceCode, distributorKey: 'device', quantity: 1, ...extra })
+  it('5.5 x 50 and 7.5 x 50 are put right, the reading kept', () => {
+    const [a, b] = priceCheckCase([
+      d('SEA-MF1-2550', { description: 'Fenestrated/Cannulated screw', size: '5.5 x 50 mm' }),
+      d('SEA-MF1-2750', { description: 'Fenestrated/Cannulated screw 7.5 x 50mm' })
+    ], dbook)
+    expect(a.referenceCode).toBe('SEA-MF1-255050')
+    expect(a.codeAsRead).toBe('SEA-MF1-2550')
+    expect(b.referenceCode).toBe('SEA-MF1-275050')
+    expect(b.priceCheck.status).toBe('listed')
+  })
+  it('no sizes on the line, or another family, and nothing is guessed', () => {
+    expect(priceCheckCase([d('SEA-MF1-2550', { description: 'Fenestrated screw' })], dbook)[0].referenceCode).toBe('SEA-MF1-2550')
+    expect(priceCheckCase([d('SEA-MD1-2550', { size: '5.5 x 50' })], dbook)[0].referenceCode).toBe('SEA-MD1-2550')
+  })
+})

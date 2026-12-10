@@ -70,7 +70,23 @@ function oneApart(a, b) {
 // and only when exactly one list code fits — two candidates, nothing changes
 // and the line says "check the code" as before. A listed code is written as
 // the list writes it. The code as read is kept on the line (`codeAsRead`).
-export function listedCodeFor(code, dist, book, index = indexPriceBook(book), { hospital = '' } = {}) {
+// A code read short (Brent, 10 Dec 2026: Mariner "SEA-MF1-2550" for the list's
+// SEA-MF1-255050, 5.50 x 50): the list code that starts with the same family
+// (the code before its last hyphen), holds the read characters in order, and
+// whose description gives the same sizes as the line's own words — one only.
+const sizesIn = text => [...new Set((String(text || '').match(/\d+(?:\.\d+)?/g) || []).map(Number))].sort((a, b) => a - b).join(',')
+function shortRead(code, rk, rowDescription, words) {
+  const family = codeKey(String(code).replace(/-[^-]*$/, ''))
+  if (family.length < 4 || !rk.startsWith(family)) return false
+  const k = codeKey(code)
+  let i = 0
+  for (const ch of rk) if (ch === k[i]) i++
+  if (i < k.length) return false
+  const want = sizesIn(words)
+  return want.split(',').length >= 2 && want === sizesIn(rowDescription)
+}
+
+export function listedCodeFor(code, dist, book, index = indexPriceBook(book), { hospital = '', words = '' } = {}) {
   const k = codeKey(code)
   if (!k || !book) return null
   const d = dist === 'device_boost' ? 'device' : dist
@@ -85,6 +101,15 @@ export function listedCodeFor(code, dist, book, index = indexPriceBook(book), { 
       const rk = codeKey(r.code)
       if (!rk) continue
       if (oneApart(k, rk) || (k.length >= 6 && rk.startsWith(k) && rk.length - k.length <= 3)) found.set(rk, r.code)
+    }
+  }
+  if (found.size !== 1 && String(code).includes('-') && words) {
+    found.clear()
+    for (const l of lists) {
+      for (const r of book.lists[l]) {
+        const rk = codeKey(r.code)
+        if (rk && rk !== k && shortRead(code, rk, r.description, words)) found.set(rk, r.code)
+      }
     }
   }
   if (found.size !== 1) return null
@@ -151,7 +176,8 @@ export function priceCheckCase(items = [], book, { hospital = '' } = {}) {
 
 /** The line with its code as the list writes it, or put right from the list. */
 export function withListedCode(it, book, index = indexPriceBook(book), { hospital = '' } = {}) {
-  const fix = listedCodeFor(it?.referenceCode, it?.distributorKey, book, index, { hospital })
+  const words = [it?.description, it?.size].filter(Boolean).join(' ')
+  const fix = listedCodeFor(it?.referenceCode, it?.distributorKey, book, index, { hospital, words })
   if (!fix || fix.code === it.referenceCode) return it
   if (fix.how === 'exact') return { ...it, referenceCode: fix.code }
   return { ...it, referenceCode: fix.code, codeAsRead: it.codeAsRead || it.referenceCode }
