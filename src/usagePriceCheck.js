@@ -47,6 +47,12 @@ const distributorOfList = list => Object.keys(DISTRIBUTOR_LISTS).find(d => d !==
 /** One character changed, added or dropped. */
 function oneApart(a, b) {
   if (a === b || Math.abs(a.length - b.length) > 1) return false
+  // Two neighbouring characters swapped (Brent, 11 Dec 2026: the fascial blade
+  // read SEA-MM2-000321 for SEA-MM2-000231).
+  if (a.length === b.length) {
+    const diff = [...a].map((c, i) => (c === b[i] ? -1 : i)).filter(i => i >= 0)
+    if (diff.length === 2 && diff[1] === diff[0] + 1 && a[diff[0]] === b[diff[1]] && a[diff[1]] === b[diff[0]]) return true
+  }
   let i = 0, j = 0, edits = 0
   while (i < a.length && j < b.length) {
     if (a[i] === b[j]) { i++; j++; continue }

@@ -123,3 +123,20 @@ describe('a code near two list codes', () => {
     expect(priceCheckCase([{ referenceCode: 'AB0955-00.06', distributorKey: 'signus', quantity: 2, description: 'Curved rod' }], rbook)[0].referenceCode).toBe('AB0955-00.06')
   })
 })
+
+// Brent, 11 Dec 2026: the Mariner fascial blade read "SEA-MM2-000321"; the list
+// has SEA-MM2-000231. Price-free fixture.
+describe('two digits swapped', () => {
+  const fbook = { lists: { device: [
+    { code: 'SEA-MM2-000231', description: 'FASCIAL BLADE' },
+    { code: 'SEA-MM2-100050', description: 'GUIDEWIRE SINGLE SHARP' }
+  ] } }
+  it('is put right', () => {
+    const [a] = priceCheckCase([{ referenceCode: 'SEA-MM2-000321', distributorKey: 'device', quantity: 1 }], fbook)
+    expect(a.referenceCode).toBe('SEA-MM2-000231')
+    expect(a.codeAsRead).toBe('SEA-MM2-000321')
+  })
+  it('two swaps apart is not', () => {
+    expect(priceCheckCase([{ referenceCode: 'SEA-MM2-003201', distributorKey: 'device' }], fbook)[0].referenceCode).toBe('SEA-MM2-003201')
+  })
+})
