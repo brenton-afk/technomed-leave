@@ -10,7 +10,7 @@ import { firstNameFor } from '../src/staffConfig.js'
 
 const on = () => !process.env.VITEST || process.env.STOCK === 'on'
 // A stock that is slow (another save holding the lock) must not hold the usage up.
-const LIMIT_MS = 8000
+const LIMIT_MS = 3000
 function within(p) {
   let timer
   const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error('stock took too long')), LIMIT_MS) })
