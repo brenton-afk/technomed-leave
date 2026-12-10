@@ -107,6 +107,18 @@ export function listedCodeFor(code, dist, book, index = indexPriceBook(book), { 
       else if (k.length >= 5 && rk.endsWith(k) && /^\d?[A-Z]{2,4}$/.test(rk.slice(0, rk.length - k.length))) found.set(rk, r.code)
     }
   }
+  // Two near codes (Brent, 11 Dec 2026: "AB0955-00.06" fits both the 60 and
+  // the 65mm curved rod): the one whose description holds the line's sizes.
+  if (found.size > 1 && words) {
+    const want = sizesIn(words).split(',').filter(Boolean)
+    const rows = new Map()
+    for (const l of lists) for (const r of book.lists[l]) if (found.has(codeKey(r.code))) rows.set(codeKey(r.code), r)
+    const fits = [...found.keys()].filter(rk => {
+      const have = sizesIn(rows.get(rk)?.description).split(',')
+      return want.length && want.every(w => have.includes(w))
+    })
+    if (fits.length === 1) return { code: found.get(fits[0]), how: 'corrected' }
+  }
   if (found.size !== 1 && String(code).includes('-') && words) {
     found.clear()
     for (const l of lists) {

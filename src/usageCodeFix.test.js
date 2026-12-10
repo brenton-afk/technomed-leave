@@ -106,3 +106,20 @@ describe('a KT cage code read short', () => {
     expect(priceCheckCase([{ referenceCode: '84-5', distributorKey: 'kt', quantity: 1, description: 'LONESTAR 15 x 13' }], kbook, { hospital: 'RHH' })[0].referenceCode).toBe('84-5')
   })
 })
+
+// Brent, 11 Dec 2026 (Brandall): a curved rod read "AB0955-00.06" — the list
+// has AB0955-00060 and AB0955-00065. Price-free fixture.
+describe('a code near two list codes', () => {
+  const rbook = { lists: { signus: [
+    { code: 'AB0955-00060', description: 'DIPLOMAT Titanium rod curved 5.5X60mm' },
+    { code: 'AB0955-00065', description: 'DIPLOMAT Titanium rod curved 5.5X65mm' }
+  ] } }
+  it('is settled by the size on the line', () => {
+    const [a] = priceCheckCase([{ referenceCode: 'AB0955-00.06', distributorKey: 'signus', quantity: 2, description: 'Curved rod, 60mm', size: '60 mm' }], rbook)
+    expect(a.referenceCode).toBe('AB0955-00060')
+    expect(a.codeAsRead).toBe('AB0955-00.06')
+  })
+  it('with no size, nothing is guessed', () => {
+    expect(priceCheckCase([{ referenceCode: 'AB0955-00.06', distributorKey: 'signus', quantity: 2, description: 'Curved rod' }], rbook)[0].referenceCode).toBe('AB0955-00.06')
+  })
+})
