@@ -74,7 +74,6 @@ const LOGO_MIN = 2.6
 const LOGO_GAP = 1.5
 const NAME_GAP = 1.2 // mm between the name and a logo either side
 const BLOCK_TOP = 6.4
-const BLOCK_BOTTOM = 14.4
 const RULE_FROM_BOTTOM = 6.2
 const RULE_H = 0.15
 const RULE_INSET = 4.2
@@ -91,6 +90,26 @@ const FONT = 'Mulish'
 export const SCREW_COLOURS = {
   signus: { 4.5: '#aaaaaa', 5.5: '#a41e63', 6.5: '#fddb31', 7.5: '#2346c8', 8.5: '#a45800', 9.5: '#4cd43b' },
   seaspine: { 4.5: '#4a4f57', 5.5: '#8e1468', 6.5: '#1f2d6e', 7.5: '#2e9b45', 8.5: '#fddb31', 9.5: '#1caade', 10.5: '#4a117d' }
+}
+
+/**
+ * Type sizes and where the line sits, by the label's height. 21 mm is the
+ * Epson label; a taller place (L7157's 24.3 mm) gives its extra height to the
+ * write-in lines — the size line most (Brent, 10 Dec 2026: "use the whole
+ * label so the font is bigger and it's really easy to hand write in the gaps").
+ */
+export function layoutFor(h = TRIM_H) {
+  const extra = Math.max(0, Math.min(6, h - TRIM_H))
+  return {
+    name: NAME_PT + extra * 0.25,
+    body: BODY_PT + extra * 0.25,
+    size: SIZE_PT + extra * 0.8,
+    ref: REF_PT + extra * 0.4,
+    rule: RULE_FROM_BOTTOM + extra * 0.25,
+    logoTop: LOGO_TOP + extra * 0.15,
+    refBottom: REF_FROM_BOTTOM + extra * 0.15,
+    blockBottom: h - RULE_FROM_BOTTOM - extra * 0.25 - 0.4
+  }
 }
 
 const round = (v, p = 3) => Math.round(v * 10 ** p) / 10 ** p
@@ -234,9 +253,14 @@ export function logoHeight(k, logos) {
  * The label rebuilt in the house style, with what was read and what to check:
  * { label, read, warnings, changed }.
  */
-export function tidyLabel(label, logos = {}) {
+export function tidyLabel(label, logos = {}, { size: onto = null } = {}) {
   // The house style is for 68 × 21 implant labels; sheet labels keep their design.
   if (hasOwnSize(label)) return { label, changed: false, warnings: [] }
+  // `size`: laid out afresh for another label's shape (a sheet's place), at
+  // actual size, the extra height going to larger type (Brent, 10 Dec 2026).
+  const TW = onto ? Number(onto.w) : TRIM_W
+  const TH = onto ? Number(onto.h) : TRIM_H
+  const L = layoutFor(TH)
   const read = readLabel(label)
   const maker = makerOf(read, label)
   const m = MAKERS[maker]
@@ -253,13 +277,14 @@ export function tidyLabel(label, logos = {}) {
   if (read.otherShapes > 0) warnings.push('A shape on the label was left off')
   if (read.logos.includes('device')) warnings.push('Device Technologies logo taken off')
 
-  const off = trimOffset(label)
+  const off = onto ? { x: 0, y: 0 } : trimOffset(label)
   const top = off.y
+  const canvasH = onto ? TH : Number(label.h)
   let bands = read.bands
   const screw = screwBand(maker, desc, size, label?.name || '')
   if (screw && bands.length <= 1) bands = [screw]
   const left = off.x + (bands.length ? BAND_W + EDGE : EDGE)
-  const right = off.x + TRIM_W - EDGE
+  const right = off.x + TW - EDGE
   const width = right - left
   const items = []
   let n = 0
@@ -267,12 +292,12 @@ export function tidyLabel(label, logos = {}) {
 
   // Size-colour band(s), out into the bleed on three sides.
   bands.forEach((fill, i) => {
-    const h = Number(label.h) / bands.length
+    const h = canvasH / bands.length
     items.push({ id: id(), t: 'rect', x: 0, y: round(h * i), w: round(off.x + BAND_W), h: round(h), rot: 0, fill, stroke: null })
   })
 
   // Logos: TechnoMed on the left, the maker's on the right, Device's never.
-  const centreY = top + LOGO_TOP + LOGO_ROW / 2
+  const centreY = top + L.logoTop + LOGO_ROW / 2
   const has = k => Boolean(logos?.[k]) || read.logos.includes(k)
   let nameFrom = left
   if (has('technomed')) {
@@ -297,41 +322,54 @@ export function tidyLabel(label, logos = {}) {
   // 2026: "bring the distributor name up into the top of the label"), which
   // leaves the middle for the description and a larger size line.
   if (name) {
-    items.push({ id: id(), t: 'txt', x: round(nameFrom), y: round(centreY - lineHeight(NAME_PT) / 2), w: round(Math.max(4, nameTo - nameFrom)), h: round(lineHeight(NAME_PT)), rot: 0,
-      ha: 'center', va: 'top', lh: LINE_LH, ls: 0, fit: true, runs: [run(name, NAME_PT, accent, true)] })
+    items.push({ id: id(), t: 'txt', x: round(nameFrom), y: round(centreY - lineHeight(L.name) / 2), w: round(Math.max(4, nameTo - nameFrom)), h: round(lineHeight(L.name)), rot: 0,
+      ha: 'center', va: 'top', lh: LINE_LH, ls: 0, fit: true, runs: [run(name, L.name, accent, true)] })
   }
 
   // Description and size: centred as a block between the logos and the line.
   const block = [
-    desc && { text: desc, pt: BODY_PT, color: BLACK, bold: false },
-    size && { text: size, pt: SIZE_PT, color: BLACK, bold: false }
+    desc && { text: desc, pt: L.body, color: BLACK, bold: false, desc: true },
+    size && { text: size, pt: L.size, color: BLACK, bold: false }
   ].filter(Boolean)
   const pitch = b => b.pt * MM_PER_PT * LINE_LH
   const total = block.reduce((s, b, i) => s + (i < block.length - 1 ? pitch(b) : lineHeight(b.pt)), 0)
-  let y = top + BLOCK_TOP + Math.max(0, (BLOCK_BOTTOM - BLOCK_TOP - total) / 2)
+  let y = top + BLOCK_TOP + Math.max(0, (L.blockBottom - BLOCK_TOP - total) / 2)
   for (const b of block) {
     items.push({ id: id(), t: 'txt', x: round(left), y: round(y), w: round(width), h: round(lineHeight(b.pt)), rot: 0,
       ha: 'center', va: 'top', lh: LINE_LH, ls: 0, fit: true, runs: [run(b.text, b.pt, b.color, b.bold)] })
-    y += pitch(b) + (b.pt === BODY_PT ? 0.6 : 0)
+    y += pitch(b) + (b.desc ? 0.6 : 0)
   }
 
   // The fine line, then REF and REBATE.
   const ref = read.refs.join(' / ')
   if (ref || read.rebate) {
-    items.push({ id: id(), t: 'rect', x: round(left + RULE_INSET), y: round(top + TRIM_H - RULE_FROM_BOTTOM), w: round(width - 2 * RULE_INSET), h: RULE_H, rot: 0, fill: accent, stroke: null })
-    const refY = round(top + TRIM_H - REF_FROM_BOTTOM - lineHeight(REF_PT))
+    items.push({ id: id(), t: 'rect', x: round(left + RULE_INSET), y: round(top + TH - L.rule), w: round(width - 2 * RULE_INSET), h: RULE_H, rot: 0, fill: accent, stroke: null })
+    const refY = round(top + TH - L.refBottom - lineHeight(L.ref))
     // REBATE needs about 23 mm; REF has the rest of the line.
-    const split = read.rebate ? Math.max(0.55, (width - 23) / width) : 1
+    const split = read.rebate ? Math.max(0.55, (width - 23 * L.ref / REF_PT) / width) : 1
     if (ref) {
-      items.push({ id: id(), t: 'txt', x: round(left), y: refY, w: round(width * split - (read.rebate ? 1 : 0)), h: round(lineHeight(REF_PT)), rot: 0,
-        ha: 'left', va: 'top', lh: LINE_LH, ls: 0, fit: true, runs: [run('REF', REF_PT, BLACK, true), run(`  ${ref}`, REF_PT)] })
+      items.push({ id: id(), t: 'txt', x: round(left), y: refY, w: round(width * split - (read.rebate ? 1 : 0)), h: round(lineHeight(L.ref)), rot: 0,
+        ha: 'left', va: 'top', lh: LINE_LH, ls: 0, fit: true, runs: [run('REF', L.ref, BLACK, true), run(`  ${ref}`, L.ref)] })
     }
     if (read.rebate) {
-      items.push({ id: id(), t: 'txt', x: round(left + width * split), y: refY, w: round(width * (1 - split)), h: round(lineHeight(REF_PT)), rot: 0,
-        ha: 'right', va: 'top', lh: LINE_LH, ls: 0, fit: true, runs: [run('REBATE', REF_PT, BLACK, true), run(`  ${read.rebate}`, REF_PT)] })
+      items.push({ id: id(), t: 'txt', x: round(left + width * split), y: refY, w: round(width * (1 - split)), h: round(lineHeight(L.ref)), rot: 0,
+        ha: 'right', va: 'top', lh: LINE_LH, ls: 0, fit: true, runs: [run('REBATE', L.ref, BLACK, true), run(`  ${read.rebate}`, L.ref)] })
     }
   }
 
-  const tidied = { ...label, items }
+  const tidied = onto ? { ...label, w: TW, h: TH, trim: { w: TW, h: TH }, items } : { ...label, items }
   return { label: tidied, read: { ...read, maker, name, desc, size, ref, bands }, warnings, changed: JSON.stringify(items) !== JSON.stringify(label.items) }
+}
+
+/**
+ * A tidied implant label printed onto a sheet place of another shape (64 ×
+ * 24.3 mm on L7157) is laid out afresh for that place at actual size, instead
+ * of shrunk to fit — shrinking left 2–5 mm of white and small type (Brent,
+ * 10 Dec 2026). Null when the label keeps its own design.
+ */
+export function relaidForSlot(label, slot, logos = {}) {
+  if (!label?.tidied || hasOwnSize(label) || !slot) return null
+  if (Math.abs(slot.w - TRIM_W) < 0.5 && Math.abs(slot.h - TRIM_H) < 0.5) return null
+  if (slot.w < 50 || slot.w > 90 || slot.h < 18 || slot.h > 30) return null
+  return tidyLabel(label, logos, { size: { w: slot.w, h: slot.h } }).label
 }

@@ -3761,6 +3761,16 @@ distributor name being squeezed between the logos is a bit tight"):
 `TIDY_VERSION` 3 — the name is the system alone (DAKOTA, FIREBIRD® NXG,
 DIPLOMAT™; the maker's logo says the maker), 8.5 pt; REF and REBATE 8.5 pt,
 the rule moved up to make room (`RULE_FROM_BOTTOM` 6.2).
+**Laid out for the sheet, not shrunk onto it** (Brent, 10 Dec 2026, a test
+print on L7157: "shifted everything up … useless space at the bottom … use the
+whole label so the font is bigger"). A 68 × 21 design on a 64 × 24.3 place was
+shrunk to 19.8 mm high. Now `makeLabelPdf` on a sheet calls `relaidForSlot`
+(`tidy.js`): a **tidied** implant label (not an own-size one) is laid out
+afresh by `tidyLabel(label, logos, { size: slot })` at the place's own size,
+actual scale — `layoutFor(h)` gives the extra height to the type (on L7157:
+size line 12.1 pt, REF / REBATE 9.8 pt, description and name 8.3 / 9.3 pt) and
+a little to the margins. The saved design, the editor and the Epson 68 × 21
+print are unchanged. `relaid.test.js`.
 **The printer sign** (Brent, 10 Dec 2026: Officeworks PPS78168 shipping
 labels, 199.6 × 143.5 mm, two an A4 sheet — the L7168 stock): "PLACE PAPER /
 LABEL SIDE UP / INTO PRINTER" under the TechnoMed logo and a teal rule, with a
