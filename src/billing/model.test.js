@@ -23,7 +23,7 @@ const BOOK = {
       row('ZZ0855-00150', 120)
     ],
     'kt-private': [row('QQ-77', 500, { setting: 'Private (PL)' }), row('QQ-88', 60, { setting: 'Private (PL)' }), row('83-3414', null, { setting: 'Private (PL)' })],
-    'kt-rhh': [row('QQ-77', 480, { setting: 'Public (RHH)' }), row('83-3414', 99, { setting: 'Public (RHH)' })],
+    'kt-rhh': [row('QQ-77', 480, { setting: 'Public (RHH)' }), row('83-3414', 99, { setting: 'Public (RHH)', notes: 'Charged at RHH; no charge on the private list (integrated cage screw)' }), row('83-7110', 33, { setting: 'Public (RHH)', notes: 'Charged at RHH; no charge on the private list' })],
     device: [row('DV-1', 1000, { range: 'Fakeiner', description: 'Mariner screw' })]
   }
 }
@@ -71,6 +71,7 @@ describe('pricing a line', () => {
     const kt = c => item(c, { distributorKey: 'kt', quantity: 4 })
     expect(priceLine(kt('83-3414'), BOOK, idx, { hospital: 'CLV' })).toMatchObject({ status: 'priced', amount: 0, included: true })
     expect(priceLine(kt('83-3414'), BOOK, idx, { hospital: 'RHH' })).toMatchObject({ status: 'priced', unit: 99, amount: 396 })
+    expect(priceLine(item('83-7110', { distributorKey: 'kt', quantity: 3 }), BOOK, idx, { hospital: 'RHH' })).toMatchObject({ status: 'priced', unit: 33, amount: 99 })
   })
 
   it('prices a DTBV graft at the RHH from its private price, while KT keeps its RHH list', () => {

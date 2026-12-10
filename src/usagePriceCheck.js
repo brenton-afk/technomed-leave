@@ -74,11 +74,13 @@ function oneApart(a, b) {
 // SEA-MF1-255050, 5.50 x 50): the list code that starts with the same family
 // (the code before its last hyphen), holds the read characters in order, and
 // whose description gives the same sizes as the line's own words — one only.
-const sizesIn = text => [...new Set((String(text || '').match(/\d+(?:\.\d+)?/g) || []).map(Number))].sort((a, b) => a - b).join(',')
+// An angle (7°, 7 deg) is not a size, and a short all-digit family ("84" of
+// KT's "84-53" for 84-5306, 15 x 13 x 6mm) is enough when the sizes agree.
+const sizesIn = text => [...new Set((String(text || '').replace(/\d+(?:\.\d+)?\s*(?:°|deg\w*)/gi, ' ').match(/\d+(?:\.\d+)?/g) || []).map(Number))].sort((a, b) => a - b).join(',')
 function shortRead(code, rk, rowDescription, words) {
   const family = codeKey(String(code).replace(/-[^-]*$/, ''))
-  if (family.length < 4 || !rk.startsWith(family)) return false
   const k = codeKey(code)
+  if ((family.length < 4 && !/^\d{2,}$/.test(family)) || k.length < 4 || !rk.startsWith(family)) return false
   let i = 0
   for (const ch of rk) if (ch === k[i]) i++
   if (i < k.length) return false

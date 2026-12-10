@@ -158,7 +158,8 @@ export function priceLine(item, book, index = indexPriceBook(book), { hospital =
   if (unit === 0 && chosen.some(h => INCLUDED.test(h.row.notes || ''))) {
     return { ...base, ...listed, status: 'priced', unit: 0, amount: 0, included: true, why: chosen.find(h => INCLUDED.test(h.row.notes || '')).row.notes }
   }
-  if (chosen.some(h => NO_CHARGE.test(`${h.row.notes} ${h.row.setting}`))) return unpriced('no-charge', 'The list says no charge', { ...listed, unit })
+  // "Charged at RHH; no charge on the private list" is a charge here, not none.
+  if (chosen.some(h => NO_CHARGE.test(`${h.row.notes} ${h.row.setting}`.replace(/no charge on the \w+ list/gi, '')))) return unpriced('no-charge', 'The list says no charge', { ...listed, unit })
   if (unit === 0) return unpriced('zero', '$0 on the list', { ...listed, unit })
   if (!qty) return unpriced('no-qty', 'No quantity on the line', { ...listed, unit })
   return { ...base, ...listed, status: 'priced', unit, amount: round2(unit * qty) }

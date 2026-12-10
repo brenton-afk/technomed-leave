@@ -86,3 +86,23 @@ describe("the maker's prefix left off", () => {
     expect(priceCheckCase([{ referenceCode: '2-1065', distributorKey: 'device' }], dbook)[0].referenceCode).toBe('2-1065')
   })
 })
+
+// Brent, 10 Dec 2026 (Reynolds, RHH): KT's Lonestar cage read as "84-53" for
+// 84-5306, 15mm x 13mm x 6mm. Invented, price-free fixture.
+describe('a KT cage code read short', () => {
+  const kbook = { lists: {
+    'kt-rhh': [
+      { code: '84-5306', description: 'LONESTAR SRR 15mm W x 13mm L x 6mm 7°' },
+      { code: '84-5308', description: 'LONESTAR SRR 15mm W x 13mm L x 8mm 7°' },
+      { code: '84-5506', description: 'LONESTAR SRR 17mm W x 13mm L x 6mm 7°' }
+    ],
+    'kt-private': [{ code: '84-5306', description: 'LONESTAR SRR 15mm W x 13mm L x 6mm 7°' }]
+  } }
+  it('is found by its sizes', () => {
+    const [a] = priceCheckCase([{ referenceCode: '84-53', distributorKey: 'kt', quantity: 1, description: 'LONESTAR Interbody SRR 15mm x 13mm x 6mm' }], kbook, { hospital: 'RHH' })
+    expect(a.referenceCode).toBe('84-5306')
+  })
+  it('two that fit, and nothing changes', () => {
+    expect(priceCheckCase([{ referenceCode: '84-5', distributorKey: 'kt', quantity: 1, description: 'LONESTAR 15 x 13' }], kbook, { hospital: 'RHH' })[0].referenceCode).toBe('84-5')
+  })
+})
