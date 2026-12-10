@@ -123,6 +123,17 @@ export default function Projects({ user, onBack, onNavigate }) {
 
   useEffect(() => { loadWorklist() }, [])
 
+  // Instrument projects sheet (Brent, 10 Dec 2026): shown only when the server
+  // says this person may open it — Brent and Ben; anyone else gets a 404.
+  const [instruments, setInstruments] = useState(false)
+  useEffect(() => {
+    let live = true
+    fetch('/api/meetings/agent?action=instruments&op=access', { headers: auth })
+      .then(r => { if (live) setInstruments(Boolean(r?.ok)) }).catch(() => {})
+    return () => { live = false }
+  }, [user?.token])
+  const openInstruments = instruments && onNavigate ? () => onNavigate({ tab: 'projects', sub: 'instruments' }) : null
+
   // The next meeting's agenda, for the projects that are on it and Erin's
   // "+ Next agenda" (Brent, 7 Dec 2026 — mock-up 3 of the meetings overhaul).
   const [agendaInfo, setAgendaInfo] = useState(null)
@@ -602,8 +613,9 @@ export default function Projects({ user, onBack, onNavigate }) {
         subtitle={board ? board.name : summaryLine}
         right={!board && wide && onNavigate ? (
           <div style={{ display: 'flex', gap: 3, background: colour.navySoft, borderRadius: radius.control, padding: 3 }}>
-            {[['meetings', 'Meetings ›']].map(([key, label]) => (
-              <button key={key} type="button" data-go-meetings onClick={() => onNavigate({ tab: 'office', sub: 'meetings' })}
+            {[['meetings', 'Meetings ›'], ...(openInstruments ? [['instruments', 'Instrument projects ›']] : [])].map(([key, label]) => (
+              <button key={key} type="button" {...(key === 'meetings' ? { 'data-go-meetings': true } : { 'data-go-instruments': true })}
+                onClick={() => key === 'meetings' ? onNavigate({ tab: 'office', sub: 'meetings' }) : openInstruments()}
                 style={{
                   ...text('caption'), fontWeight: 700, minHeight: 32, padding: `0 ${space.md}px`, border: 'none',
                   borderRadius: radius.control - 2, cursor: 'pointer', background: 'transparent', color: colour.surface
@@ -898,6 +910,22 @@ export default function Projects({ user, onBack, onNavigate }) {
               )
             })}
           </div>
+        )}
+
+        {/* The instrument sheet, on a phone: one row under the tabs. */}
+        {!board && !wide && openInstruments && at === 'projects' && phoneTab === 'projects' && (
+          <button type="button" data-go-instruments onClick={openInstruments}
+            style={{
+              width: '100%', display: 'flex', alignItems: 'center', gap: space.sm, textAlign: 'left', cursor: 'pointer',
+              background: colour.surface, border: `1px solid ${colour.line}`, borderRadius: radius.card,
+              padding: `${space.sm}px ${space.md}px`, minHeight: 52, marginBottom: space.md, color: colour.ink
+            }}>
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span style={{ ...text('bodyStrong'), display: 'block' }}>Instrument projects</span>
+              <span style={{ ...text('caption'), color: colour.inkFaint }}>The register as a sheet — MAC Surgical and the rest</span>
+            </span>
+            <span aria-hidden="true" style={{ color: colour.inkFaint }}>›</span>
+          </button>
         )}
 
         {loadingBoard && !board && (

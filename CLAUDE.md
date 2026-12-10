@@ -3852,6 +3852,56 @@ tidying twice changes nothing. **Put back** on a tidied card (`labels=restore`,
 `summarise` now reads "REBATE EY011" as well as "Rebate Code:", and REF only
 as a word (it read "REFORM" as REF "ORM").
 
+### Instrument projects sheet (Brent, 10 Dec 2026)
+
+"Rationalise all the projects currently outstanding for MAC Surgical into a
+separate page within the portal. An interactive sheet built off the
+spreadsheet we had previously, and pull all data from items I have sent
+recently to projects@technomed." **Projects → Instrument projects ›**
+(`{tab:'projects', sub:'instruments'}`, `pages/projects/InstrumentSheet.jsx`;
+the band link on a computer, a row under the tabs on a phone), shown only when
+`action=instruments&op=access` answers 200 — `INSTRUMENT_SHEET_USERS` (default
+brenton@, ben@); everyone else a plain 404 and no link.
+- **One set of data.** The sheet is a spreadsheet view of the Engineering
+  projects' tasks (`prj-instruments` and any project in that division) — every
+  instrument project, with **MAC Surgical** one tap (`isMac`: the maker, else
+  "Maker: MAC" in the notes). Its own fields sit on the task as `instrument`
+  (`INSTRUMENT_FIELDS`: customer, maker, next action, their quote #, our quote
+  #, our PO #, ARTG / TGA, lead time, last update), cleaned to those keys by
+  `cleanInstrument` in `src/projects/instrumentSheet.js` (pure, tested). Status
+  is the board's column, lead and also-on, due and priority the task's own.
+- **Every cell saves alone, through the ordinary task PATCH** (`action=task`
+  takes `instrument` — Brent and Ben only, 404 otherwise — and `expect`: the
+  values the screen showed). Somebody's change meanwhile is a 409 with the row
+  as it is (`conflictOn`), and the screen asks **Use theirs / Keep mine**. Each
+  change is a line in `sheetLog` (last 30), shown with the task's comments in
+  the row's sheet (⋯ on a computer, the card on a phone).
+- **The screen**: a dense table in its own scrolling box on a computer (header
+  row and first column held), cards on a phone; sort any column (status by the
+  pipeline); MAC Surgical, Waiting on maker, Overdue, Show done, a status and a
+  person filter and a search over every word (`filterRows`, `sortRows`);
+  **+ Add a project** (`op=add`, the board's first column, Ben unless chosen);
+  **Download as spreadsheet** — the register's layout through exceljs
+  (`registerRows`), on the phone, nothing sent.
+- **projects@ read up to 10 Dec** went into the seed `instrument-update-2026-12-10`
+  in `api/_projectSeeds.js` (`kind: 'update'`, once under `projects:seeded`):
+  next actions, quote / PO / ARTG numbers and lead times only where a field is
+  empty, a status moved only while the task is still in the register's column,
+  a dated comment, and five new rows (instr-29 … 33). **No prices and no
+  outside contact details** (`api/projectSeeds.test.js`).
+- **From then on, suggestions** (`api/_instrumentSheet.js`,
+  `checkProjectsInbox`): projects@ (`PROJECTS_MAILBOX`) read with the read-only
+  Gmail grant — the newest message of each thread from the last 14 days, after
+  `READ_FROM`, each once (`instruments:inbox` keeps the seen ids), at most 8 a
+  run; Claude (`INSTRUMENT_INBOX_MODEL`) says which row it is about and what
+  changed (`cleanSuggestion`: a row it was offered, a known status, the sheet's
+  fields only, or a new project). Each waits at the top of the sheet with
+  **Apply** / **Dismiss** (`op=apply` / `op=dismiss`; Apply claimed once);
+  nothing reaches the board until Apply. Runs in the morning cron and on
+  **Check projects@ now** (`op=check`, one at a time — `instruments:inbox:lock`).
+  Nothing is ever sent, labelled or marked in Gmail.
+- `src/projects/instrumentSheet.test.js`, `api/instrumentSheet.test.js`.
+
 ### Case tracker (Brent, 10 Dec 2026)
 
 Toni's booking spreadsheet (`/Admin/Bookings/Spine_Booking_Doc_Reconciliation.xlsx`,

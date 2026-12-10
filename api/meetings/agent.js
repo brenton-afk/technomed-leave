@@ -5,6 +5,8 @@ import { dropboxConfigured, ensureFolder, uploadFile } from '../_dropbox.js'
 import { agendaSuggestions } from '../../src/projects/agendaSuggest.js'
 import { liveAgenda } from '../../src/projects/agendaLive.js'
 import { applyProjectSeeds } from '../_projectSeeds.js'
+import { mayUseInstrumentSheet, handleInstruments } from '../_instrumentSheet.js'
+import { conflictOn, mergedInstrument, fieldValue, historyEntry, HISTORY_KEEP } from '../../src/projects/instrumentSheet.js'
 import { STAFF, isSameStaff } from '../../src/staffConfig.js'
 import {
   saveMeeting, getMeeting, getAllMeetings, updateMeetingStatus,
@@ -87,6 +89,8 @@ export default async function handler(req, res) {
   if (action === 'project') return handleProject(req, res, session)
   if (action === 'column') return handleColumn(req, res, session)
   if (action === 'task') return handleTask(req, res, session)
+  // The instrument projects sheet (Brent, 10 Dec 2026) — Brent and Ben only.
+  if (action === 'instruments') return handleInstruments(req, res, session)
   // The meetings whose action items went to the team, for the meeting report.
   if (action === 'meetings') return handleMeetings(req, res)
   if (action === 'meeting') return handleOneMeeting(req, res)
@@ -1067,12 +1071,23 @@ async function handleTask(req, res, session) {
   }
 
   if (req.method === 'PATCH') {
-    const { id, projectId, assignee, priority, due_date: dueDate, task, archive, done, alsoAssigned } = req.body || {}
+    const { id, projectId, assignee, priority, due_date: dueDate, task, archive, done, alsoAssigned, instrument, expect } = req.body || {}
     let { column } = req.body || {}
     if (!id) return res.status(400).json({ error: 'id is required' })
     const item = await getWorklistItem(id)
     const hidden = await hiddenProjectIdsFor(session?.email)
     if (!item || hidden.has(String(item.projectId || ''))) return res.status(404).json({ error: 'That task is not there' })
+    // The instrument sheet's own fields (api/_instrumentSheet.js): only the
+    // people the sheet is open to may write them.
+    if (instrument !== undefined && !mayUseInstrumentSheet(session?.email)) return res.status(404).json({ error: 'That task is not there' })
+    // A cell written against the value it showed (the instrument sheet): if
+    // somebody changed that cell meanwhile, nothing is written and the 409
+    // carries the row as it now is — "Use theirs / Keep mine" on the screen.
+    if (expect && typeof expect === 'object') {
+      const boardNow = item.projectId ? normaliseProject(await getProject(item.projectId)) : GENERAL
+      const clash = conflictOn(item, expect, boardNow || GENERAL)
+      if (clash) return res.status(409).json({ error: 'Somebody changed this since you opened it', conflict: clash, item })
+    }
     // Nor can a task be moved onto it by anyone else.
     if (projectId && hidden.has(String(projectId))) return res.status(404).json({ error: 'That project is not there' })
     // "Done" or "not done" from the day view, which knows nothing of a
@@ -1123,6 +1138,19 @@ async function handleTask(req, res, session) {
     if (task !== undefined && String(task).trim()) next.task = String(task).trim().slice(0, 300)
     if (archive === true) next = archived(next, { by, at: nowStamp() })
     if (archive === false) next = restored(next)
+    if (instrument !== undefined) {
+      const merged = mergedInstrument(item.instrument, instrument)
+      if (Object.keys(merged).length) next.instrument = merged; else delete next.instrument
+    }
+    // A short history per row for the sheet: every cell it wrote, who and when.
+    if (expect && typeof expect === 'object') {
+      const boardAfter = next.projectId ? normaliseProject(await getProject(next.projectId)) : GENERAL
+      const lines = Object.keys(expect)
+        .map(field => ({ field, from: String(expect[field] ?? ''), to: fieldValue(next, field, boardAfter || GENERAL) }))
+        .filter(l => l.from !== l.to)
+        .map(l => historyEntry({ ...l, by, at: nowStamp() }))
+      if (lines.length) next.sheetLog = [...(Array.isArray(item.sheetLog) ? item.sheetLog : []), ...lines].slice(-HISTORY_KEEP)
+    }
 
     // Who finished it and when, so the day view can keep it on the day it was
     // done and say so; and where it was, so "not done" puts it back there.

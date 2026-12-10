@@ -13,8 +13,8 @@
 // repository is public. Quote and PO numbers are kept, so the paperwork can be
 // found; the amounts are in Xero and the emails.
 
-import { redis, saveProject, saveWorklistItem, getProjects } from './_redis.js'
-import { normaliseProject } from '../src/projects/model.js'
+import { redis, saveProject, saveWorklistItem, getProjects, getWorklistItem } from './_redis.js'
+import { normaliseProject, movedTo, withComment } from '../src/projects/model.js'
 
 const SEEDED_KEY = 'projects:seeded'
 const LOCK_KEY = 'projects:seeded:lock'
@@ -130,7 +130,118 @@ export const INSTRUMENT_REGISTER = {
   ]
 }
 
-export const PROJECT_SEEDS = [INSTRUMENT_REGISTER]
+// ─── Brought up to date from projects@ (Brent, 10 Dec 2026) ─────────────────
+// "Pull all data from items I have sent recently to projects@technomed." Read
+// by hand from the mailbox (20 Nov – 10 Dec 2026) for the instrument projects
+// sheet. Applied once, like the register: each register task gets its sheet
+// fields (`instrument`) where it has none, a dated update as a comment, and a
+// new status only if nobody has moved it since the register put it there.
+// New projects from the emails are added; nothing is deleted. Quote and PO
+// numbers kept; no prices, phone numbers or outside email addresses.
+
+const MAC = 'MAC Surgical'
+const upd = (column, instrument, comment) => ({ ...(column ? { column } : {}), instrument, ...(comment ? { comment } : {}) })
+
+export const INSTRUMENT_UPDATE = {
+  id: 'instrument-update-2026-12-10',
+  kind: 'update',
+  projectId: 'prj-instruments',
+  at: '2026-12-10T06:00:00.000Z',
+  updates: {
+    'instr-01': upd('', { customer: 'Brainlab', maker: 'MAC Surgical (TBC)', nextAction: 'Confirm with Brainlab when the sample instruments are coming; Brenton\'s photos of the X-Press clip are on projects@ (20 Nov).', lastUpdate: '2026-11-20' }),
+    'instr-02': upd('production', { customer: 'Dr Nova Thani (Calvary)', maker: MAC, nextAction: 'MAC making two guides — sample 1.24 mm wire received 24 Nov. Chase the ETA before Nova\'s next odontoid case.', lastUpdate: '2026-11-24' },
+      '24 Nov (projects@): Cody received the 1.24 mm K-wire sample and is making two guides.'),
+    'instr-03': upd('customer', { customer: 'Dr Nova Thani / SIGNUS', maker: MAC, nextAction: 'SIGNUS (Jasper) to come back after their stocktake and a meeting with SG; then brief MAC for a quote.', lastUpdate: '2026-11-27' },
+      '27 Nov (projects@): Brenton introduced projects@ and Ben to SIGNUS; Jasper will come back once their stocktake is done.'),
+    'instr-04': upd('', { customer: 'RHH ortho theatres', maker: MAC, theirQuote: 'QUOTE0012662', ourQuote: 'QU0502; QU0505 (K-wires)', nextAction: 'RHH blue req is through management and finance; K-wire quote QU0505 with stores (1 Dec). On RHH\'s PO, give MAC the go-ahead.', leadTime: '6–8 weeks from PO', lastUpdate: '2026-12-01' },
+      '23 Nov – 1 Dec (projects@): RHH put the blue req in for QU0502 (reference code 41839A, may change with the guide). Quote QU0505 for 10 SIJ K-wires sent; RHH sent it to stores 1 Dec as part of the existing pelvic set (no MAP needed). Brenton is holding the loan kit meanwhile.'),
+    'instr-05': upd('confirm', { customer: 'RHH pelvic trauma / stock', maker: MAC, theirQuote: '00012501', ourPo: 'PO-0147', artg: 'MAC ARTG received 25 Nov', leadTime: '2 weeks', nextAction: 'Ready 23 Nov and collected (Smartways 15784991). Check the laser marking, restock and mark done.', lastUpdate: '2026-11-25' },
+      '23–25 Nov (projects@): the 2.8 mm wires were ready with the 3D printed rod; collection booked; MAC sent the ARTG.'),
+    'instr-06': upd('', { customer: 'Calvary / RHH Brainlab sets', maker: MAC, nextAction: 'Ben asked MAC for the quote on 1 Dec — chase again; raise the PO when it comes.', lastUpdate: '2026-12-01' },
+      '1 Dec (projects@): Ben followed up with Cody for a quote so a PO can be sent.'),
+    'instr-07': upd('production', { customer: 'Brainlab (Dr Paul Licina)', maker: MAC, artg: 'MAC ARTG and updated drawing received 25 Nov; TechnoMed caution document being finalised', nextAction: 'Coming back in the box with the Brainlab gear (Smartways 15861696, 9 Dec). Check the re-done marking, finish the caution document, quote Brainlab.', lastUpdate: '2026-12-09' },
+      '23 Nov – 9 Dec (projects@): the re-marking faded the maker label and lot number, so it went back to be redone (freight credited). Ready again 25 Nov with the ARTG and updated drawing; MAC to send it with the Brainlab gear.'),
+    'instr-08': upd('', { customer: 'Tasman Med Tech', maker: 'MAC Surgical (Michael)', nextAction: 'Brenton confirmed x3 in 1.4034 steel (54–56 HRC) on 10 Dec — get the drawing for sign-off and send the PO.', leadTime: '4+ weeks plus heat treatment — early January', lastUpdate: '2026-12-10' },
+      '10 Dec (projects@): Brenton followed up with Michael, confirming the three in the harder steel.'),
+    'instr-09': upd('', { customer: 'TechnoMed / Brainlab spine', maker: 'In-house, then MAC', nextAction: 'Redraw from T07-201-000 with a small distal offset; Mat/Ewan to print variants; then rod samples to MAC to re-quote.', lastUpdate: '2026-11-15' }),
+    'instr-10': upd('', { customer: 'Brainlab (Dr Paul Licina)', maker: 'In-house, then MAC', artg: 'To be added to MAC\'s ARTG before clinical use', nextAction: 'Ben to update Pauline (Brainlab) on progress (asked 4 Dec); still need the table make, rail size and gap behind the rail.', lastUpdate: '2026-12-04' },
+      '4 Dec (projects@): Brenton asked Ben to give Pauline at Brainlab an update on the bed clamp.'),
+    'instr-11': upd('', { customer: 'Brainlab / A/Prof Mitchell Hansen (Newcastle)', maker: 'In-house, then MAC', nextAction: 'Ewan printing both designs (STLs to Mat 7 Dec); Brenton to go through them with Mitch to settle the brief.', lastUpdate: '2026-12-07' },
+      '7 Dec (projects@): Brainlab asked Brenton to talk to Mitch directly; STLs of the two designs sent to Mat for Ewan to print.'),
+    'instr-12': upd('', { customer: 'RHH & Calvary', maker: 'MAC Surgical (Michael, from Germany)', nextAction: 'Get a price and lead time for 2 x 11-03-00-1801.', lastUpdate: '2026-11-15' }),
+    'instr-13': upd('customer', { customer: 'Brainlab (Brisbane)', maker: 'MAC subcontractor (3D print)', nextAction: 'Printed 5.5 mm template sent to Brainlab Brisbane 24 Nov; Brenton asked Oscar for the surgeon\'s feedback 10 Dec.', lastUpdate: '2026-12-10' },
+      '23 Nov – 10 Dec (projects@): the 5.5 mm rod template was printed in sterilisable thermoplastic, collected by Brainlab on 24 Nov for Oscar to show the surgeon; Brenton followed up 10 Dec.'),
+    'instr-14': upd('', { customer: 'Dr Nova Thani (Calvary)', maker: MAC, nextAction: 'Scope it and send to MAC (the removed driver is in the office back room).' }),
+    'instr-15': upd('', { customer: 'RHH CMF', maker: 'MAC Surgical (Michael, from Germany)', nextAction: 'Pay the invoice when it arrives; send the couple that are not right back for adjustment.' }),
+    'instr-16': upd('', { maker: MAC }),
+    'instr-17': upd('', { customer: 'E4 Surgical', maker: MAC }),
+    'instr-18': upd('', { maker: MAC }),
+    'instr-19': upd('', { customer: 'Life Healthcare (NZ)', maker: MAC }),
+    'instr-20': upd('', { customer: 'Brainlab', maker: MAC }),
+    'instr-21': upd('', { maker: MAC }),
+    'instr-22': upd('', { maker: MAC }),
+    'instr-23': upd('', { maker: MAC }),
+    'instr-24': upd('', { maker: MAC }),
+    'instr-25': upd('', { customer: 'RHH CMF', maker: MAC }),
+    'instr-26': upd('', { customer: 'RHH', maker: MAC }),
+    'instr-27': upd('', { customer: 'SIGNUS', maker: 'SIGNUS' }),
+    'instr-28': upd('', { customer: 'SIGNUS', maker: 'SIGNUS' })
+  },
+  tasks: [
+    task(29, { task: 'Single pin fixator sets for MUH (Brainlab, Sydney) – 6 long pins, 2 slap hammers, 2 trays', lead: BRENT, also: [BEN], priority: 'urgent', column: 'customer',
+      notes: 'For Brainlab — MUH in Sydney adding spine navigation to their Curve. Maker: MAC (Cody).\nA set is one tray with a 100 mm and a 150 mm single pin fixator (S38-012-000 / -002) and a slap hammer.\nHistory: Brainlab asked 8 Dec for 2 sets plus a custom sharp probe; one long pin in stock and enough short ones. MAC quote QUOTE0012712, updated 9 Dec for 6 long pins, 2 slap hammers and 2 trays (no finished slap hammers in stock, part-made parts).' }),
+    task(30, { task: 'TM00002 cold chisel x2 (repeat of the 2021 Calvary Lenah Valley chisel)', lead: BEN, column: 'customer',
+      notes: 'Maker: MAC (Michael). Same as the signed drawing: 210 mm, solid 24 mm handle, 90 mm knurled section; laser marked "Calvary Lenah Valley Ortho Cold Chisel TM00002" plus lot.\nHistory: Ben asked MAC 2 Dec; Michael quoted 2 Dec — made after the Christmas break, 2–3 weeks. Kylie asked for a quote so she can raise a PO (Ben, 8 Dec).' }),
+    task(31, { task: 'TM-3500 replacement trocar – WAND registration and price (Life Healthcare NZ)', lead: BRENT, also: [BEN], column: 'customer',
+      notes: 'For Life Healthcare (NZ) — the trocar of the cannulated probes (TM-35000) supplied on their PO 4500036995 / QU-0411. Maker: MAC.\nHistory: LHC asked 25 Nov for a code, ARTG and WAND for the trocar alone (they hold 3 probes). MAC sent quote QUOTE0012683 and its trocar ARTG 26 Nov; LHC has the price and wants the item on their system. WAND application submitted 29 Nov through Paragon; Paragon checking with their regulatory manager (9 Dec). LHC chased 9 Dec.' }),
+    task(32, { task: 'CIRQ drill caution document (drills without depth stops)', lead: BRENT, also: [BEN], column: 'design',
+      notes: 'For Brainlab / RHH. In-house.\nHistory: 29 Nov — Ben to open the TM loan drill guide tray at RHH, which holds CIRQ instruments and drills without depth stops. 4 Dec — Brenton finalising the caution document for using the CIRQ drill.' }),
+    task(33, { task: 'Visit to MAC Surgical, Brookvale – Ben and Brenton', lead: BEN, also: [BRENT], priority: 'low', column: 'scoping',
+      notes: 'A day at the MAC workshop with the team to work through the open projects. Erin supports the trip for both (1 Dec); January suggested.' })
+  ],
+  newInstrument: {
+    'instr-29': { customer: 'Brainlab – MUH Sydney', maker: MAC, theirQuote: 'QUOTE0012712', nextAction: 'Send Brainlab our quote for the two sets; order from MAC on their go-ahead and confirm the tray layout.', lastUpdate: '2026-12-09' },
+    'instr-30': { customer: 'Kylie (quote request; laser marked for Calvary Lenah Valley)', maker: 'MAC Surgical (Michael)', leadTime: '2–3 weeks, from January', nextAction: 'Send Kylie our quote so she can raise a PO; then give MAC the go-ahead.', lastUpdate: '2026-12-08' },
+    'instr-31': { customer: 'Life Healthcare (NZ)', maker: MAC, theirQuote: 'QUOTE0012683', ourQuote: 'QU-0411 (the probes)', artg: 'MAC trocar ARTG received 26 Nov; WAND submitted 29 Nov via Paragon', nextAction: 'Chase Paragon for the WAND sponsorship; tell Life Healthcare once it is approved.', lastUpdate: '2026-12-09' },
+    'instr-32': { customer: 'Brainlab / RHH', maker: 'TechnoMed (in-house)', nextAction: 'Ben to check the RHH TM loan drill guide tray; Brenton to finish the caution document.', lastUpdate: '2026-12-04' },
+    'instr-33': { customer: 'TechnoMed', maker: MAC, nextAction: 'Pick a date with MAC (January suggested) and take the open project list.', lastUpdate: '2026-12-01' }
+  }
+}
+
+export const PROJECT_SEEDS = [INSTRUMENT_REGISTER, INSTRUMENT_UPDATE]
+
+/**
+ * One update seed onto tasks already there. Never over a field somebody
+ * changed in the portal: a status moves only while the task still sits in the
+ * register's column; a sheet field is written only where it is empty; the
+ * update goes on as a comment, which only ever adds.
+ */
+export async function applyUpdateSeed(seed, { getItem, saveItem, original = INSTRUMENT_REGISTER } = {}) {
+  const was = new Map(original.tasks.map(t => [t.id, t]))
+  const project = normaliseProject({ id: seed.projectId, columns: ENGINEERING_COLUMNS })
+  let changed = 0
+  for (const [id, u] of Object.entries(seed.updates || {})) {
+    const item = await getItem(id)
+    if (!item || item.archived) continue
+    let next = { ...item }
+    const instrument = { ...(item.instrument || {}) }
+    for (const [k, v] of Object.entries(u.instrument || {})) if (!instrument[k] && v) instrument[k] = v
+    next.instrument = instrument
+    const seeded = was.get(id)
+    if (u.column && seeded && (item.column || '') === seeded.column && item.status !== 'done') {
+      next = movedTo(next, u.column, project, seed.at)
+    }
+    if (u.comment) next = withComment(next, { text: u.comment, by: 'From projects@ (Claude)', at: seed.at })
+    await saveItem({ ...next, updatedAt: seed.at })
+    changed += 1
+  }
+  for (const t of seed.tasks || []) {
+    if (await getItem(t.id)) continue
+    await saveItem({ ...t, createdAt: seed.at, projectId: seed.projectId, source: 'projects@', instrument: seed.newInstrument?.[t.id] || {} })
+    changed += 1
+  }
+  return changed
+}
 
 let applied = false // once this instance has seen every seed applied
 
@@ -150,6 +261,14 @@ export async function applyProjectSeeds({ seeds = PROJECT_SEEDS } = {}) {
       const projects = await getProjects().catch(() => [])
       const added = []
       for (const seed of todo) {
+        if (seed.kind === 'update') {
+          // Onto the board the register made; if it is not there yet, wait.
+          if (!projects.some(p => p && String(p.id) === seed.projectId) && !added.length) continue
+          await applyUpdateSeed(seed, { getItem: getWorklistItem, saveItem: saveWorklistItem })
+          added.push(seed.id)
+          done.add(seed.id)
+          continue
+        }
         if (!projects.some(p => p && String(p.id) === seed.project.id)) {
           await saveProject(normaliseProject({ ...seed.project, updatedAt: seed.project.createdAt }))
           for (const t of seed.tasks) await saveWorklistItem({ ...t, projectId: seed.project.id })
