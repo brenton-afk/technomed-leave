@@ -87,10 +87,10 @@ export default function PriceLists({ user }) {
       <form onSubmit={search} style={card}>
         <div style={{ fontSize: 14, fontWeight: 700, color: '#042746', marginBottom: 8 }}>Look up a product</div>
         <div style={{ display: 'flex', gap: 8 }}>
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Code, description, range or rebate code" aria-label="Search the price lists"
-            style={{ flex: 1, padding: '10px 12px', borderRadius: 10, border: '1px solid rgba(26,43,74,0.15)', fontSize: 16 }} />
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Code, description or rebate" aria-label="Search the price lists"
+            style={{ flex: 1, minWidth: 0, padding: '10px 12px', borderRadius: 10, border: '1px solid rgba(26,43,74,0.15)', fontSize: 16 }} />
           <button type="submit" disabled={busy === 'search' || q.trim().length < 2}
-            style={{ padding: '10px 14px', borderRadius: 10, border: '1px solid #189a85', background: 'white', color: '#189a85', fontWeight: 600, fontSize: 13 }}>Search</button>
+            style={{ flex: 'none', padding: '10px 14px', borderRadius: 10, border: '1px solid #189a85', background: 'white', color: '#189a85', fontWeight: 600, fontSize: 13 }}>Search</button>
         </div>
         {results && results.length === 0 && <div style={{ fontSize: 13, color: '#6b7a8d', marginTop: 10 }}>Nothing on any list matches.</div>}
         {results?.map((r, i) => (

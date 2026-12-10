@@ -574,7 +574,8 @@ export default function App() {
     <div className="tm-shell" style={{ background: colour.canvas, fontFamily: font }}>
       <ShellOn />
       <div className="tm-status-cover" aria-hidden="true" data-status-cover />
-      {nav.sub && !SELF_BACK.has(nav.sub) && (
+      {/* Every Admin section draws its own back arrow in its Header (Brent, 10 Dec 2026: two circles on Price lists). */}
+      {nav.sub && nav.tab !== 'admin' && !SELF_BACK.has(nav.sub) && (
         <button onClick={back} aria-label="Back"
           style={{
             position: 'fixed', top: 'calc(14px + env(safe-area-inset-top, 0px))', left: 14, zIndex: 120,
