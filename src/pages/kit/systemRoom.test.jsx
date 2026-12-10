@@ -27,7 +27,7 @@ describe('one tile per system', () => {
     render(<KitRoom user={{ token: 't' }} onBack={() => {}} />)
     expect(await screen.findByRole('button', { name: 'Open Diplomat' })).toBeInTheDocument()
     expect(screen.queryByText('Diplomat 1')).not.toBeInTheDocument()
-    expect(screen.getByText('Calvary 1 · RHH 2')).toBeInTheDocument()
+    expect(screen.getByText('Calvary 1 kit · RHH 1 kit')).toBeInTheDocument()
     expect(screen.queryByText('+ Add a kit')).not.toBeInTheDocument()
   })
 

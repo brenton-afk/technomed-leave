@@ -13,7 +13,7 @@ import OtherMoveSheet from './kit/OtherMoveSheet.jsx'
 import CourierNumbers from './kit/CourierNumbers.jsx'
 import KitSettings from './kit/KitSettings.jsx'
 import FillAgreements from './kit/FillAgreements.jsx'
-import { groupSystems, traysByPlace, systemOf, setLabel, awayLines, PLACE_ORDER } from '../kit/systems.js'
+import { groupSystems, traysByPlace, kitsByPlace, systemOf, setLabel, awayLines, PLACE_ORDER } from '../kit/systems.js'
 import { brandFor, tileName } from '../kit/brands.js'
 import { movingFrom } from '../kit/trayPlaces.js'
 import { inventoryFor } from '../clinicalPlan/inventory.js'
@@ -430,14 +430,18 @@ function SystemTile({ group, onOpen, onGrab, lifted, target }) {
   const first = group.kits[0]
   const dist = DISTRIBUTORS[distributorOf(first)]
   const brand = brandFor(group.name)
-  const where = traysByPlace(group.kits)
-  const total = Object.values(where).reduce((a, b) => a + b, 0)
+  const where = kitsByPlace(group.kits)
+  const total = Object.values(where).reduce((a, b) => a + b.kits, 0)
   const away = awayLines(group.kits)
   const moving = away.length
   const checked = group.kits.filter(k => k.checkedAt).length
   const allChecked = checked === group.kits.length
   const words = PLACE_ORDER.filter(p => p in where)
-    .map(p => `${p === 'office' ? 'Office' : PLACE_NAMES[p]} ${where[p] || 0}`).join(' · ')
+    .map(p => {
+      const { kits: n, spares } = where[p]
+      const kitWords = n ? `${n} ${n === 1 ? 'kit' : 'kits'}` : ''
+      return `${p === 'office' ? 'Office' : PLACE_NAMES[p]} ${[kitWords, spares ? 'spares' : ''].filter(Boolean).join(' + ')}`
+    }).join(' · ')
   return (
     <div data-system-tile={group.key} {...hold} style={{
       ...card(), display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0,
@@ -471,11 +475,11 @@ function SystemTile({ group, onOpen, onGrab, lifted, target }) {
         <div style={{ ...text('heading'), color: colour.ink, lineHeight: 1.2,
           display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{tileName(group.name)}</div>
         <div aria-hidden="true" data-place-bar style={{ display: 'flex', height: 8, borderRadius: radius.pill, overflow: 'hidden', background: colour.lineSoft }}>
-          {total > 0 && PLACE_ORDER.filter(p => where[p]).map(p => (
-            <div key={p} style={{ width: `${(where[p] / total) * 100}%`, background: site[p].ink }} />
+          {total > 0 && PLACE_ORDER.filter(p => where[p]?.kits).map(p => (
+            <div key={p} style={{ width: `${(where[p].kits / total) * 100}%`, background: site[p].ink }} />
           ))}
         </div>
-        <div style={{ ...text('caption'), color: colour.inkMuted }}>{total ? words : 'No trays listed yet'}</div>
+        <div style={{ ...text('caption'), color: colour.inkMuted }}>{words || 'No kits yet'}</div>
         {away.map(line => <div key={line} data-away-line style={{ ...text('caption'), fontWeight: 600, color: colour.warning }}>{line}</div>)}
         {allChecked && !moving && <div style={{ ...text('caption'), fontWeight: 600, color: colour.accentDeep }}>✓ checked</div>}
         </div>

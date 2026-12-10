@@ -2739,6 +2739,7 @@ name, ink, logo. No picture → the system's initial. Pictures are 240×240
 JPEGs in `public/kit-art/` — **to change one, replace the file**; a new logo is
 a PNG there plus `logo`/`logoBg` on its maker. The logo is stacked in the
 picture's grid cell, never positioned absolutely.
+**A tile counts kits, not trays** (Brent, 10 Dec 2026: "I'm not sure it's useful to have 14 trays listed. We want to know the number of kits at each hospital"): the place bar and its words come from `kitsByPlace` in `src/kit/systems.js` — each set where it now is, "Calvary 2 kits · RHH 1 kit", "+ spares" where a spare-trays set has trays; a set shown inside another tile (the Outrigger) is not counted. The band's tray counts and the place filter still use `traysByPlace`.
 **A finished move is not "on the move"** (Brent, same day: the Dakota TM loan
 set moved to Calvary read "3 trays on the move"). The tile says where things
 are now — `awayLines` in `src/kit/systems.js`: "TM loan set at Calvary", "RHH

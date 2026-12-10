@@ -75,6 +75,26 @@ export function traysByPlace(kits) {
 }
 
 /**
+ * How many kits of a system are at each place (Brent, 10 Dec 2026: "We want
+ * to know the number of kits at each hospital, as opposed to the individual
+ * number of trays"). A kit is a set where it now is; a spare-trays set and a
+ * set shown inside another system's tile (the Outrigger) are not kits.
+ * Returns { place: { kits, spares } } — spares true when spare trays are there.
+ */
+export function kitsByPlace(kits) {
+  const out = {}
+  for (const k of kits || []) {
+    const at = k.at || k.home
+    if (!at) continue
+    const row = out[at] = out[at] || { kits: 0, spares: false }
+    if (k.spares) row.spares = row.spares || (k.trays || []).length > 0
+    else if (!setLabel(k)) row.kits += 1
+  }
+  for (const [p, row] of Object.entries(out)) if (!row.kits && !row.spares) delete out[p]
+  return out
+}
+
+/**
  * Where a new tray goes: the set of this system that lives at that place
  * (a consignment set before a TM loan one), or a new set when the system has
  * none there. Returns { kit } to save — an existing one with the tray added,

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { groupSystems, systemOf, traysByPlace, kitForNewTray, setLabel, caseFor, awayLines } from './systems.js'
+import { groupSystems, systemOf, traysByPlace, kitsByPlace, kitForNewTray, setLabel, caseFor, awayLines } from './systems.js'
 
 // Brent, 20 Nov 2026: one tab per system, trays inside it, "Add a tray" within
 // the system. Invented kits.
@@ -107,5 +107,19 @@ describe('kit room system names without the operation (Brent, 22 Nov 2026)', asy
     expect(kitSystemName('Global BMD PLIF')).toBe('Global BMD')
     expect(kitSystemName('Diplomat')).toBe('Diplomat')
     expect(kitSystemName('Mariner MIS')).toBe('Mariner MIS')
+  })
+})
+
+describe('kitsByPlace', () => {
+  // Brent, 10 Dec 2026: the tile counts kits at each hospital, not trays.
+  it('counts kits where they are, spare trays and the Outrigger apart', () => {
+    const set = [
+      { id: 'a', system: 'Global BMD', home: 'CLV', at: 'CLV', trays: ['T1', 'T2', 'T3'] },
+      { id: 'b', system: 'Global BMD', home: 'CLV', at: 'CLV', trays: ['T4'] },
+      { id: 'c', system: 'Global BMD', home: 'RHH', at: 'CLV', trays: ['T5'] },
+      { id: 'd', system: 'Global BMD', home: 'RHH', at: 'RHH', spares: true, trays: ['S1'] },
+      { id: 'e', system: 'Mariner Outrigger', home: 'CLV', at: 'CLV', trays: ['O1'] }
+    ]
+    expect(kitsByPlace(set)).toEqual({ CLV: { kits: 3, spares: false }, RHH: { kits: 0, spares: true } })
   })
 })
