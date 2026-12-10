@@ -180,6 +180,9 @@ export function OfficeHub({ user, onNavigate, treasury = false, events = false }
           {/* Broken implants and instruments, kit problems, near misses (Brent, 1 Dec 2026). */}
           <NavCard icon={IconAlert} label="Incidents" tint="rose"
             detail="Report an incident — written up for the distributor" onClick={go({ tab: 'office', sub: 'incidents' })} />
+          {/* Label Studio for everyone (Brent, 10 Dec 2026). */}
+          <NavCard icon={IconStock} label="Labels" tint="sky"
+            detail="Implant labels — edit and print" onClick={go({ tab: 'office', sub: 'labels' })} />
           {/* Dinners, in-services and RSVPs (Brent, 25 Nov 2026). */}
           {events && (
             <NavCard icon={IconChat} label="Events" tint="teal"
@@ -204,12 +207,11 @@ export function OfficeHub({ user, onNavigate, treasury = false, events = false }
                 <NavCard icon={IconChart} tint="navy" label="Commissions" detail="Worked out from Xero before the 1st" onClick={section('commissions')} />
               )}
             </NavGroup>
-            <NavGroup label="Admin · products">
-              <NavCard icon={IconStock} tint="sky" label="Labels" detail="Implant labels — edit and print on the Epson" onClick={section('labels')} />
-              {extras.stock && (
+            {extras.stock && (
+              <NavGroup label="Admin · products">
                 <NavCard icon={IconStock} tint="teal" label="Stock on hand (preview)" detail="The stock mock-ups to try — only you see this" onClick={section('stock')} />
-              )}
-            </NavGroup>
+              </NavGroup>
+            )}
             <NavGroup label="Admin · email and system">
               <NavCard icon={IconChat} tint="sky" label="Supplier notices" detail="Who is told about bookings and loan sets" onClick={section('notices')} />
               <NavCard icon={IconFile} tint="slate" label="Sent email" detail="Every email the portal has sent" onClick={section('email')} />

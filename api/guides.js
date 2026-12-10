@@ -842,11 +842,13 @@ function dropboxRedirectUri(req) {
 /**
  * Admin → Labels (Brent, 25 Nov 2026). list | save | create | delete | logo | restore
  * (save with `tidy: true` keeps the label as it was, for restore).
- * Admins only; anyone else gets the same 404 as a missing route.
+ * Everyone on the staff list (Brent, 10 Dec 2026: "add the labels studio to
+ * everyone's admin page"); deleting a label and Tidy all stay with admins.
+ * Anyone not on the staff list gets the same 404 as a missing route.
  */
 async function handleLabels(req, res, session) {
   const staff = STAFF.find(s => s.email === session.email)
-  if (!staff?.isAdmin) return res.status(404).json({ error: 'Not found' })
+  if (!staff) return res.status(404).json({ error: 'Not found' })
   const store = labelStore()
   const what = String(req.query.labels)
   const by = staff.firstName || staff.name
@@ -856,6 +858,7 @@ async function handleLabels(req, res, session) {
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {})
     if (what === 'create') return res.status(200).json({ label: await store.createLabel(body.label, by) })
     if (what === 'save') {
+      if (body.tidy === true && !staff.isAdmin) return res.status(403).json({ error: 'Only an admin can tidy all the labels' })
       const out = await store.saveLabel(String(body.id || ''), body.label, body.version, by, { tidy: body.tidy === true })
       if (out.missing) return res.status(404).json({ error: 'That label has been deleted' })
       if (out.conflict) return res.status(409).json({ error: `${out.current.updatedBy || 'Someone'} saved this label while you had it open`, current: out.current })
@@ -868,6 +871,7 @@ async function handleLabels(req, res, session) {
       return res.status(200).json(out)
     }
     if (what === 'delete') {
+      if (!staff.isAdmin) return res.status(403).json({ error: 'Only an admin can delete a label' })
       const out = await store.deleteLabel(String(body.id || ''), by)
       if (out.missing) return res.status(404).json({ error: 'That label has already been deleted' })
       return res.status(200).json(out)

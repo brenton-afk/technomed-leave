@@ -60,7 +60,7 @@ function LabelCard({ label, logos, queued, onOpen, onPrint, onQueue, onDuplicate
           <button data-queue aria-pressed={queued} onClick={onQueue} style={{ ...btn, ...(queued ? face.navy : face.secondary) }}>{queued ? '✓ In queue' : '+ Queue'}</button>
           <button data-duplicate onClick={onDuplicate} style={{ ...btn, ...face.secondary }}>Duplicate</button>
           {label.tidied && <button data-restore onClick={onRestore} title={`Tidied by ${label.tidied.by}`} style={{ ...btn, ...face.secondary }}>Put back</button>}
-          {!asking && <button data-delete onClick={() => setAsking(true)} style={{ ...btn, ...face.secondary, color: colour.danger }}>Delete</button>}
+          {onDelete && !asking && <button data-delete onClick={() => setAsking(true)} style={{ ...btn, ...face.secondary, color: colour.danger }}>Delete</button>}
           {asking && (
             <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
               <span style={{ ...text('caption'), color: colour.danger }}>Delete it?</span>
@@ -75,6 +75,7 @@ function LabelCard({ label, logos, queued, onOpen, onPrint, onQueue, onDuplicate
 }
 
 export default function LabelStudio({ user }) {
+  const admin = !!user?.isAdmin
   const token = user?.token
   const [labels, setLabels] = useState(null)
   const [logos, setLogos] = useState({})
@@ -99,7 +100,7 @@ export default function LabelStudio({ user }) {
       setError('')
       if (data.seeding) setTimeout(load, 3000)
     } catch (err) {
-      setError(err.status === 404 ? 'Label Studio is for admins only.' : `The labels could not be loaded — ${err.message}`)
+      setError(err.status === 404 ? 'Label Studio is for TechnoMed staff only.' : `The labels could not be loaded — ${err.message}`)
     }
   }, [token])
   useEffect(() => { load() }, [load])
@@ -163,7 +164,7 @@ export default function LabelStudio({ user }) {
         </select>
         <button data-new-label onClick={() => setEditing(blankLabel())} style={{ ...btn, ...face.primary, padding: '10px 14px' }}>+ New label</button>
         <button data-import-open onClick={() => setImporting(true)} style={{ ...btn, ...face.secondary, padding: '10px 14px' }}>Import labels</button>
-        <button data-tidy-open disabled={!labels?.length} onClick={() => setTidying(true)} style={{ ...btn, ...face.secondary, padding: '10px 14px' }}>Tidy all labels</button>
+        {admin && <button data-tidy-open disabled={!labels?.length} onClick={() => setTidying(true)} style={{ ...btn, ...face.secondary, padding: '10px 14px' }}>Tidy all labels</button>}
         <button data-print-queue disabled={!queue.length} onClick={() => { setPrintFromQueue(true); setPrintJobs(queue) }} style={{ ...btn, ...(queue.length ? face.navy : face.secondary), padding: '10px 14px', opacity: queue.length ? 1 : 0.5 }}>Print queue ({queue.length})</button>
       </div>
       {error && <div role="alert" style={{ ...text('caption'), color: colour.danger, background: colour.dangerSoft, border: `1px solid ${colour.dangerLine}`, borderRadius: radius.control, padding: space.md, marginBottom: space.md }}>{error}</div>}
@@ -179,7 +180,7 @@ export default function LabelStudio({ user }) {
         {shown.map(l => (
           <LabelCard key={l.id} label={l} logos={logos} queued={queue.some(j => j.label.id === l.id)}
             onOpen={() => setEditing(l)} onPrint={() => { setPrintFromQueue(false); setPrintJobs([{ label: l, qty: 1 }]) }} onQueue={() => toggleQueue(l)}
-            onDuplicate={() => duplicate(l)} onDelete={() => remove(l)} onRestore={() => restore(l)} />
+            onDuplicate={() => duplicate(l)} onDelete={admin ? () => remove(l) : null} onRestore={() => restore(l)} />
         ))}
       </div>
       {labels && !shown.length && <div style={{ ...text('body'), color: colour.inkFaint, padding: space.xl, textAlign: 'center' }}>No label matches “{query}”.</div>}

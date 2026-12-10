@@ -17,6 +17,7 @@ import FaceIdSetup from './pages/FaceIdSetup.jsx'
 const Treasury = React.lazy(() => import('./pages/treasury/Treasury.jsx'))
 // Events (Brent, 25 Nov 2026): organisers in Me, guests at /e/{token} with no login.
 const Events = React.lazy(() => import('./pages/events/Events.jsx'))
+const LabelsPage = React.lazy(() => import('./labels/LabelsPage.jsx'))
 const GuestPage = React.lazy(() => import('./pages/events/GuestPage.jsx'))
 const GUEST_TOKEN = typeof location !== 'undefined' ? (/^\/e\/([\w-]{16,40})\/?$/.exec(location.pathname) || [])[1] || null : null
 const OPEN_ON_TREASURY = 'tm_open_treasury'
@@ -83,7 +84,7 @@ const SELF_BACK = new Set([
   'notifications', 'payslips',
   // Migrated to design/Shell.jsx's Header, so they draw their own.
   'kitroom', 'projects', 'teamlead', 'timesheets', 'leave', 'treasury', 'events',
-  'myleave', 'oncall', 'policies', 'incidents', 'meetings'
+  'myleave', 'oncall', 'policies', 'incidents', 'meetings', 'labels'
 ])
 
 // Matches the server-side session TTL in api/_auth.js.
@@ -521,6 +522,8 @@ export default function App() {
       switch (sub) {
         // Report an incident (Brent, 1 Dec 2026).
         case 'incidents': return <Incidents user={user} onBack={back} />
+        // Label Studio, for everyone (Brent, 10 Dec 2026).
+        case 'labels': return <LabelsPage user={user} onBack={back} />
         // Policies and procedures from Dropbox (Brent, 1 Dec 2026).
         case 'policies': return <Policies user={user} onBack={back} />
         // Meetings, out of Projects into a section of their own (Brent, 7 Dec 2026).
