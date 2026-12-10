@@ -31,7 +31,9 @@ const MIGRATED = [
   'ledger/CaseTracker.jsx', 'ledger/CaseSheet.jsx',
   'stock/StockOnHand.jsx', 'stock/StockTake.jsx', 'stock/parts.jsx', 'stock/StockGate.jsx',
   // Instrument projects sheet (Brent, 10 Dec 2026).
-  'projects/InstrumentSheet.jsx'
+  'projects/InstrumentSheet.jsx',
+  // Case billing from the usages (Brent, 10 Dec 2026).
+  'billing/CaseBilling.jsx'
 ]
 
 // The clinical plan components deliberately replicate the emailed Word

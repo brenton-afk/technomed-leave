@@ -19,6 +19,7 @@ import { randomUUID } from 'node:crypto'
 import { redis } from './_redis.js'
 import { labelStore } from './_labels.js'
 import { handleLedger } from './_ledgerRoute.js'
+import { handleBilling } from './_billingRoute.js'
 import { stockStore } from './_stock.js'
 import { mayUseDraft } from '../src/draftAccess.js'
 import { codesForSystem, codeCounts } from './_resourcePrices.js'
@@ -313,6 +314,8 @@ export default async function handler(req, res) {
   if (req.query.labels) return handleLabels(req, res, session)
   // Case tracker: Toni's booking spreadsheet, live (api/_ledgerRoute.js). Draft users only.
   if (req.query.ledger) return handleLedger(req, res, session)
+  // Case billing, every usage line priced from the price lists (api/_billingRoute.js). Brent only.
+  if (req.query.billing) return handleBilling(req, res, session)
   // Kit → Stock on hand (api/_stock.js). A draft until 14 Dec 2026: 404 for anyone else.
   if (req.query.stock) return handleStock(req, res, session)
 
