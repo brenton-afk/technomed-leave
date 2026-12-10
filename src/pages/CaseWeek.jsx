@@ -1554,7 +1554,16 @@ function OnCallChip({ name, onOpen }) {
       {/* A half-width weekend column wraps the name under, never cuts it off
           (Brent, 9 Dec 2026: "On call: Mat" clipped on Sat and Sun). */}
       <span style={{ whiteSpace: 'nowrap' }}><span aria-hidden="true">☎</span> On call:</span>{' '}
-      <span data-on-call-name style={{ whiteSpace: 'nowrap', overflowWrap: 'anywhere' }}>{name}</span>
+      {/* A cover ("Mat · Brent 10–4") breaks between the people, each kept
+          whole, so it stays inside a half-width column (Brent, 10 Dec 2026). */}
+      <span data-on-call-name style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+        {String(name).split(' · ').map((part, i, all) => (
+          <React.Fragment key={i}>
+            <span style={{ whiteSpace: 'nowrap' }}>{part}{i < all.length - 1 ? ' ·' : ''}</span>
+            {i < all.length - 1 ? ' ' : ''}
+          </React.Fragment>
+        ))}
+      </span>
     </button>
   )
 }
