@@ -1,0 +1,309 @@
+// ─── Case billing, priced from the usages (Brent, 10 Dec 2026) ───────────────
+// "For the case billing for a usage, you have every price already listed in
+// the price lists so you should be able to know every individual usage price
+// from every single usage."
+//
+// Pure: the server (api/_billingRoute.js) and the tests share it. Every line
+// that went to a distributor on a saved usage record (its current items, so an
+// amendment counts) is matched by code to that distributor's list in the price
+// book the portal keeps (api/_priceStore.js):
+//   - the code as the list writes it, or put right from the list
+//     (withListedCode, src/usagePriceCheck.js);
+//   - the hospital's list (KT: the RHH list at the RHH, the private list
+//     everywhere else) and, where a list carries one code more than once, the
+//     row whose Price setting is that hospital's ("Public (RHH)" / "Private
+//     (PL)"; "All" or blank fits both);
+//   - unit price × quantity.
+// A line with no price is flagged with the reason, never guessed: not listed,
+// on another list, only another hospital's price, blank / "-" / $0 / "no
+// charge", two prices for one setting, or priced by loan v consignment
+// (the price is the same either way — if the list says otherwise, it is said).
+//
+// Our commission is shown only where the commission rules give TechnoMed's own
+// rate for that kind of line clearly (src/commissions/rules.js `tmRate`) — an
+// estimate, rate × list price. Elsewhere it is left out, never invented.
+//
+// INTERNAL ONLY: prices. Served to Brent alone; never in an email.
+
+import { DISTRIBUTOR_LISTS, codeKey, indexPriceBook, withListedCode } from '../usagePriceCheck.js'
+import { siteCode } from '../clinicalPlan/inventory.js'
+
+export const BILLING_DISTRIBUTORS = {
+  signus: 'Signus',
+  e4: 'E4 Surgical',
+  globus: 'Globus Medical',
+  device: 'Device Technologies',
+  device_boost: 'Device (Boost)',
+  kt: 'KT Medical',
+  dtbv: 'DTBV'
+}
+export const distributorName = k => BILLING_DISTRIBUTORS[k] || k || 'No distributor'
+
+export const LIST_LABELS = {
+  signus: 'Signus', e4: 'E4 Surgical', globus: 'Globus Medical', 'kt-rhh': 'KT Medical (RHH)', 'kt-private': 'KT Medical (Private)', device: 'Device Technologies'
+}
+const HOSPITAL_NAMES = { RHH: 'RHH', CLV: 'Calvary', STJ: 'St John’s', STL: 'St Luke’s' }
+export const hospitalName = h => HOSPITAL_NAMES[h] || h || 'Hospital unknown'
+
+const round2 = n => Math.round(n * 100) / 100
+
+/** The hospital's code (RHH, CLV …) from whatever the record says. */
+export const hospitalOf = record => siteCode(record?.hospital) || ''
+
+/** RHH is the public hospital; every other site is private. Unknown → ''. */
+export const priceClass = hospital => (hospital === 'RHH' ? 'RHH' : hospital ? 'private' : '')
+
+/** What a list row's Price setting says it is for. */
+export function settingClass(setting) {
+  const s = String(setting || '').toLowerCase()
+  if (/\brhh\b|royal hobart|public/.test(s)) return 'RHH'
+  if (/calvary|\bclv\b|lenah|private|st\.? ?john|st\.? ?luke/.test(s)) return 'private'
+  return 'all'
+}
+
+/** The lists a distributor's lines are priced from at this hospital. */
+export function listsFor(dist, hospital) {
+  const d = dist === 'device_boost' ? 'device' : dist
+  if (d === 'kt') return hospital === 'RHH' ? ['kt-rhh'] : hospital ? ['kt-private'] : []
+  return DISTRIBUTOR_LISTS[d] || []
+}
+
+const NO_CHARGE = /no charge|n\/c\b|free of charge|not charged/i
+
+/**
+ * One usage line, priced.
+ * @returns {{ status: 'priced'|'unpriced', reason?, why?, unit?, amount?, list?, ... }}
+ */
+export function priceLine(item, book, index = indexPriceBook(book), { hospital = '' } = {}) {
+  const dist = item?.distributorKey || ''
+  const qtyRaw = Number(item?.quantity)
+  const qty = Number.isFinite(qtyRaw) && qtyRaw > 0 ? qtyRaw : 0
+  const base = {
+    distributorKey: dist,
+    code: String(item?.referenceCode || '').trim(),
+    description: [item?.productName, item?.description].filter(Boolean).join(' — ') || '',
+    size: item?.size || '',
+    qty
+  }
+  const unpriced = (reason, why, more = {}) => ({ ...base, ...more, status: 'unpriced', reason, why })
+
+  const d = dist === 'device_boost' ? 'device' : dist
+  if (!DISTRIBUTOR_LISTS[d]) return unpriced('no-list', `${distributorName(dist)} has no price list in the portal`)
+  if (!book) return unpriced('no-book', 'The price lists have not been read into the portal')
+  const fixed = withListedCode(item, book, index, { hospital })
+  const code = String(fixed.referenceCode || '').trim()
+  const fixedFrom = codeKey(code) !== codeKey(item.referenceCode) ? String(item.referenceCode || '') : (item.codeAsRead || '')
+  const lineBase = { code, ...(fixedFrom ? { codeAsRead: fixedFrom } : {}) }
+  if (!codeKey(code)) return unpriced('no-code', 'No product code on the line', lineBase)
+
+  const lists = listsFor(dist, hospital).filter(l => (book.lists?.[l] || []).length)
+  if (!lists.length) {
+    if (d === 'kt' && !hospital) return unpriced('no-hospital', 'Hospital unknown — KT prices differ at the RHH and private hospitals', lineBase)
+    return unpriced('no-list', `${distributorName(dist)} has no price list in the portal${d === 'kt' ? ` for ${hospitalName(hospital)}` : ''}`, lineBase)
+  }
+  const hits = index.get(codeKey(code)) || []
+  const ours = hits.filter(h => lists.includes(h.list))
+  if (!ours.length) {
+    const sameDist = hits.find(h => (DISTRIBUTOR_LISTS[d] || []).includes(h.list))
+    if (sameDist) return unpriced('other-hospital', `Only on ${LIST_LABELS[sameDist.list]} — no ${priceClass(hospital) === 'RHH' ? 'RHH' : 'private hospital'} price`, lineBase)
+    if (hits.length) return unpriced('other-distributor', `This code is on ${LIST_LABELS[hits[0].list] || hits[0].list}'s list, not ${distributorName(dist)}'s`, lineBase)
+    return unpriced('not-listed', `Not on ${distributorName(dist)}'s price list`, lineBase)
+  }
+
+  const cls = priceClass(hospital)
+  const fits = ours.filter(h => cls && settingClass(h.row.setting) === cls)
+  const general = ours.filter(h => settingClass(h.row.setting) === 'all')
+  const chosen = fits.length ? fits : general
+  if (!chosen.length) {
+    const only = settingClass(ours[0].row.setting) === 'RHH' ? 'an RHH' : 'a private hospital'
+    return unpriced(cls ? 'other-hospital' : 'no-hospital', cls ? `The list has only ${only} price for this code` : 'Hospital unknown — the list prices this code by hospital', lineBase)
+  }
+  const first = chosen[0]
+  const listed = {
+    ...lineBase,
+    list: first.list,
+    listLabel: LIST_LABELS[first.list] || first.list,
+    setting: first.row.setting || '',
+    range: first.row.range || '',
+    ...(first.row.description ? { listDescription: first.row.description } : {})
+  }
+  const prices = [...new Set(chosen.map(h => h.row.price).filter(p => p != null))]
+  if (prices.length > 1) {
+    const supplies = new Set(chosen.map(h => String(h.row.supply || '').toLowerCase().trim()))
+    if (supplies.size > 1) return unpriced('by-supply', 'The list prices this code differently for loan and consignment — the price should not change; check the list', listed)
+    return unpriced('two-prices', `The list has ${prices.length} prices for this code at ${hospitalName(hospital)}`, listed)
+  }
+  if (!prices.length) return unpriced('no-price', 'No price on the list (blank or "-")', listed)
+  const unit = prices[0]
+  if (chosen.some(h => NO_CHARGE.test(`${h.row.notes} ${h.row.setting}`))) return unpriced('no-charge', 'The list says no charge', { ...listed, unit })
+  if (unit === 0) return unpriced('zero', '$0 on the list', { ...listed, unit })
+  if (!qty) return unpriced('no-qty', 'No quantity on the line', { ...listed, unit })
+  return { ...base, ...listed, status: 'priced', unit, amount: round2(unit * qty) }
+}
+
+// ─── Our commission, where the rules say it clearly ──────────────────────────
+const ruleRow = (rows, id) => (rows || []).find(r => r.id === id && Number.isFinite(Number(r.tmRate)))
+const isJpw = s => /peters|willke|\bjpw\b/i.test(String(s || ''))
+
+/** TechnoMed's own rate for this line, or null when the rules do not say it plainly. */
+export function commissionRateFor(line, { surgeon = '', rows = [] } = {}) {
+  const words = `${line.description || ''} ${line.listDescription || ''} ${line.range || ''}`
+  const byWords = id => {
+    const r = ruleRow(rows, id)
+    return r && r.words && new RegExp(r.words, 'i').test(words) ? r : null
+  }
+  let row = null
+  switch (line.distributorKey) {
+    case 'signus': row = ruleRow(rows, 'signus'); break
+    case 'e4': row = ruleRow(rows, 'e4'); break
+    case 'globus': row = ruleRow(rows, 'nuvasive'); break
+    case 'device': row = byWords('device_mariner') || byWords('device_shoreline') || byWords('boost_ultrafibres') || byWords('boost'); break
+    case 'device_boost': row = byWords('boost_ultrafibres') || ruleRow(rows, 'boost'); break
+    // KT's implants are only clear for cross links and connectors; its
+    // "Clinical Support" line is not a rate on sales.
+    case 'kt': row = byWords('kt_crosslinks'); break
+    // DTBV is 20% for all surgeons but 10% for JPW "our implants" — two rates, so not said for JPW.
+    case 'dtbv': row = isJpw(surgeon) ? null : ruleRow(rows, 'kt_dtbv_all'); break
+    default: row = null
+  }
+  return row ? { rate: Number(row.tmRate), rule: row.label || row.id } : null
+}
+
+/** The distributors a record really sent the usage to (not tests). */
+export function sentKeys(record) {
+  return new Set((record?.emailsSent || []).filter(e => e && e.ok && !e.test && !e.testOnly).map(e => e.key).filter(Boolean))
+}
+
+/** A line that goes to a distributor at all (as groupByDistributor decides). */
+const goesOut = it => it && !it.excluded && !(it.manualReview && it.resolved !== true) && it.distributorKey && BILLING_DISTRIBUTORS[it.distributorKey]
+
+const sum = (list, f) => round2(list.reduce((t, x) => t + (Number(f(x)) || 0), 0))
+
+/** One usage record, priced line by line. */
+export function priceCase(record, book, { index = indexPriceBook(book), rows = [] } = {}) {
+  const hospital = hospitalOf(record)
+  const sent = sentKeys(record)
+  const out = (record.items || []).filter(goesOut)
+  const lines = []
+  let notSent = 0
+  for (const it of out) {
+    if (!sent.has(it.distributorKey)) { notSent++; continue }
+    const line = priceLine(it, book, index, { hospital })
+    if (line.status === 'priced') {
+      const c = commissionRateFor(line, { surgeon: record.surgeonSurname, rows })
+      if (c) Object.assign(line, { commissionRate: c.rate, commission: round2(line.amount * c.rate), commissionRule: c.rule })
+    }
+    lines.push(line)
+  }
+  const keys = [...new Set(lines.map(l => l.distributorKey))]
+  const byDistributor = keys.map(key => {
+    const ls = lines.filter(l => l.distributorKey === key)
+    const priced = ls.filter(l => l.status === 'priced')
+    const withC = priced.filter(l => l.commission != null)
+    return {
+      key, name: distributorName(key), amount: sum(priced, l => l.amount), lines: ls.length, priced: priced.length,
+      commission: withC.length ? sum(withC, l => l.commission) : null, commissionLines: withC.length
+    }
+  })
+  const priced = lines.filter(l => l.status === 'priced')
+  const withC = priced.filter(l => l.commission != null)
+  const systems = [...new Set(lines.map(l => l.range).filter(Boolean))]
+  return {
+    id: record.id,
+    date: record.date || '',
+    patient: record.patientSurname || '',
+    surgeon: record.surgeonSurname || '',
+    hospital,
+    hospitalName: hospitalName(hospital),
+    procedure: record.procedure || '',
+    systems,
+    amended: Array.isArray(record.amendments) && record.amendments.length > 0,
+    lines,
+    byDistributor,
+    total: sum(priced, l => l.amount),
+    used: lines.length,
+    priced: priced.length,
+    unpriced: lines.length - priced.length,
+    notSent,
+    commission: withC.length ? sum(withC, l => l.commission) : null,
+    commissionLines: withC.length
+  }
+}
+
+function tally(cases, keyOf, nameOf) {
+  const m = new Map()
+  for (const c of cases) {
+    for (const [key, part] of keyOf(c)) {
+      const t = m.get(key) || { key, name: nameOf(key), amount: 0, cases: 0, lines: 0, priced: 0, commission: 0, commissionLines: 0 }
+      t.amount = round2(t.amount + part.amount)
+      t.cases += 1
+      t.lines += part.lines
+      t.priced += part.priced
+      t.commission = round2(t.commission + (part.commission || 0))
+      t.commissionLines += part.commissionLines || 0
+      m.set(key, t)
+    }
+  }
+  return [...m.values()].map(t => ({ ...t, commission: t.commissionLines ? t.commission : null })).sort((a, b) => b.amount - a.amount)
+}
+
+/** A month of usage records, priced, with totals by distributor and by hospital. */
+export function monthBilling(records, book, { month, rows = [] } = {}) {
+  const index = indexPriceBook(book)
+  const cases = (records || [])
+    .filter(r => r && !r.removed && String(r.date || '').startsWith(month))
+    .map(r => priceCase(r, book, { index, rows }))
+    .sort((a, b) => (a.date === b.date ? a.patient.localeCompare(b.patient) : a.date.localeCompare(b.date)))
+  const byDistributor = tally(cases, c => c.byDistributor.map(d => [d.key, d]), distributorName)
+  const byHospital = tally(cases, c => [[c.hospital || '?', { amount: c.total, lines: c.used, priced: c.priced, commission: c.commission, commissionLines: c.commissionLines }]], h => hospitalName(h === '?' ? '' : h))
+  const withC = cases.filter(c => c.commission != null)
+  return {
+    month,
+    cases,
+    byDistributor,
+    byHospital,
+    totals: {
+      amount: sum(cases, c => c.total),
+      cases: cases.length,
+      lines: cases.reduce((t, c) => t + c.used, 0),
+      priced: cases.reduce((t, c) => t + c.priced, 0),
+      unpriced: cases.reduce((t, c) => t + c.unpriced, 0),
+      notSent: cases.reduce((t, c) => t + c.notSent, 0),
+      commission: withC.length ? sum(withC, c => c.commission) : null,
+      commissionLines: cases.reduce((t, c) => t + c.commissionLines, 0)
+    },
+    priceBook: book?.meta ? { file: book.meta.file || '', readAt: book.meta.readAt || '' } : null
+  }
+}
+
+/** Dollars, two places. */
+export const money = n => (n == null ? '—' : `$${Number(n).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`)
+
+/** Rows for the spreadsheet: one per line, every case's line in full. */
+export function spreadsheetRows(month) {
+  const cases = month?.cases || []
+  const caseRows = []
+  const lineRows = []
+  for (const c of cases) {
+    for (const d of c.byDistributor) {
+      caseRows.push({
+        Date: c.date, Patient: c.patient, Surgeon: c.surgeon, Hospital: c.hospitalName, Procedure: c.procedure,
+        Systems: c.systems.join(', '), Distributor: d.name, Amount: d.amount, 'Lines priced': `${d.priced} of ${d.lines}`,
+        'Our commission (est.)': d.commission == null ? '' : d.commission
+      })
+    }
+    if (!c.byDistributor.length) {
+      caseRows.push({ Date: c.date, Patient: c.patient, Surgeon: c.surgeon, Hospital: c.hospitalName, Procedure: c.procedure, Systems: '', Distributor: c.notSent ? 'Not sent yet' : '', Amount: 0, 'Lines priced': '0 of 0', 'Our commission (est.)': '' })
+    }
+    for (const l of c.lines) {
+      lineRows.push({
+        Date: c.date, Patient: c.patient, Hospital: c.hospitalName, Distributor: distributorName(l.distributorKey),
+        Code: l.code, 'Code as read': l.codeAsRead || '', Description: l.description, Size: l.size, Qty: l.qty,
+        'Unit price': l.unit == null ? '' : l.unit, Amount: l.amount == null ? '' : l.amount,
+        'Price list': l.listLabel || '', 'Price setting': l.setting || '',
+        'Not priced because': l.status === 'priced' ? '' : l.why
+      })
+    }
+  }
+  return { caseRows, lineRows }
+}

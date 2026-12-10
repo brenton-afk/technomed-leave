@@ -4010,6 +4010,48 @@ a case opens in `CaseSheet.jsx`). **Draft**: only `mayUseDraft` (src/draftAccess
   moves the case to its month under both locks. History per case (last 60).
   `src/ledger/model.test.js`, `api/ledger.test.js`.
 
+### Case billing from the usages (Brent, 10 Dec 2026)
+
+"For the case billing for a usage, you have every price already listed in the
+price lists so you should be able to know every individual usage price from
+every single usage." **Office → Admin · money → Case billing**
+(`{tab:'office', sub:'billing'}`, `pages/billing/CaseBilling.jsx`), shown only
+when `guides.js?billing=access` answers 200 — an admin `mayUseDraft` lets in
+(Brent alone); everyone else a plain 404, **even with `DRAFT_OPEN=on`**
+(`mayUseBilling` in `api/_billingRoute.js`: prices are admins only).
+`billing=month&month=YYYY-MM` and `billing=case&id=`; one bulk read of the
+usage records, the memoised price book and one GET of `commission:rules`; a
+month's answer kept a minute in the instance (`&fresh=1` skips it).
+- **Pricing** (`src/billing/model.js`, pure, `model.test.js`): every line of a
+  record's **current** items (so an amendment counts) that went to a
+  distributor — not excluded, not held for review, and that distributor in
+  `emailsSent` as a real send (tests do not count; lines not sent yet are
+  counted, not priced). The code goes through `withListedCode` first (a misread
+  code is put right, `codeAsRead` kept), then the hospital's list (`listsFor`:
+  KT's RHH list at the RHH, its private list elsewhere; Device Boost → Device;
+  DTBV → KT private) and, where the list carries a code more than once, the
+  row whose **Price setting** fits the hospital (`settingClass`: "Public (RHH)"
+  → RHH, "Private (PL)" / Calvary → private, "All" or blank → both). Amount =
+  unit × quantity.
+- **Flagged, never guessed** (amber on the screen, with the reason): not on
+  the list, on another distributor's list, only the other hospital's price,
+  blank / "-" / $0 / "no charge", two prices for one setting, no quantity, no
+  list in the portal, and a code the list prices differently by **loan and
+  consignment** (`by-supply` — the price should not change; the list is to be
+  checked).
+- **Our commission** is an estimate, TechnoMed's `tmRate` from the commission
+  rules × list price, shown only where the rules say it plainly
+  (`commissionRateFor`): Signus, E4, Globus (the Nuvasive row), Device by its
+  Mariner / Shoreline / Boost words, Boost, KT cross links and connectors, DTBV
+  (not for JPW, where the rules have two rates). Anything else has none.
+- **The screen**: month arrows, totals (with commission where known), by
+  distributor (tap to filter) and by hospital, cases as cards on a phone and a
+  fixed-column table on a computer (date, surname, surgeon, hospital, systems
+  — the list's Product range — amount per distributor, total); a case opens
+  every line (`useBackLayer`); **Download as spreadsheet** (exceljs on the
+  phone: Cases and Lines sheets). The stock preview's billing mock-up stays as
+  a mock-up and says where the real one is. `api/billing.test.js`.
+
 ### Stock on hand preview (Brent only, 22 Nov 2026)
 
 "Wire in these stock on hand modules into my admin portal for now (not

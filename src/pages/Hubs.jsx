@@ -167,11 +167,18 @@ export function OfficeHub({ user, onNavigate, treasury = false, events = false }
       }).catch(() => {})
   }, [admin, user?.token])
   const [caseTracker, setCaseTracker] = useState(false)
+  const [billing, setBilling] = useState(false)
   useEffect(() => {
     if (!user?.token) return
     fetch('/api/guides?ledger=access', { headers: { Authorization: `Bearer ${user.token}` } })
       .then(r => setCaseTracker(Boolean(r?.ok))).catch(() => {})
   }, [user?.token])
+  // Case billing (Brent, 10 Dec 2026): only when the server answers 200.
+  useEffect(() => {
+    if (!admin || !user?.token) return
+    fetch('/api/guides?billing=access', { headers: { Authorization: `Bearer ${user.token}` } })
+      .then(r => setBilling(Boolean(r?.ok))).catch(() => {})
+  }, [admin, user?.token])
   const section = id => go({ tab: 'admin', sub: id })
 
   return (
@@ -215,6 +222,9 @@ export function OfficeHub({ user, onNavigate, treasury = false, events = false }
             <NavGroup label="Admin · money">
               <NavCard icon={IconWallet} tint="amber" label="Invoices & quotes" detail="POs, self-funding quotes, supplier quotes, sales reports" onClick={section('invoices')} />
               <NavCard icon={IconFile} tint="navy" label="Brainlab invoice" detail="Each month's AIRO and navigation cases" onClick={section('brainlab')} />
+              {billing && (
+                <NavCard icon={IconWallet} tint="teal" label="Case billing" detail="Every usage priced from the price lists — only you see this" onClick={go({ tab: 'office', sub: 'billing' })} />
+              )}
               <NavCard icon={IconFile} tint="teal" label="Price lists" detail="Every distributor's prices and rebate codes" onClick={section('prices')} />
               <NavCard icon={IconChart} tint="slate" label="Usage checks" detail="What the portal has learned to expect on a usage" onClick={section('learning')} />
               {extras.commissions && (
