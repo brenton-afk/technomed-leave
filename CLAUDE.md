@@ -3771,6 +3771,18 @@ actual scale — `layoutFor(h)` gives the extra height to the type (on L7157:
 size line 12.1 pt, REF / REBATE 9.8 pt, description and name 8.3 / 9.3 pt) and
 a little to the margins. The saved design, the editor and the Epson 68 × 21
 print are unchanged. `relaid.test.js`.
+**Print opens on the right sheet and closes when sent** (Brent, 10 Dec
+2026: "90% of the labels we print are the implant labels that go on the
+L7157"; "the print window would disappear once you had hit print"). Print
+label opens on **A4 sheet** for every label (the label printer is one tap
+away) with the sheet from `suggestedStock` (`sheetStocks.js`): an implant
+label → L7157, a label with its own Avery layout → that, one the size of a
+stock → that stock (the printer sign → L7168); marked "(suggested)" in the
+list, and a sheet someone chose for that label is still remembered. With a
+tidied label the line reads "laid out to fill each label", never "(shrunk)" or
+"drawn at 94%", and Enlarge is hidden. Once the print is sent (printed,
+shared or downloaded) the window closes; a cancelled share keeps it open.
+`PrintSheet.test.jsx`.
 **The printer sign** (Brent, 10 Dec 2026: Officeworks PPS78168 shipping
 labels, 199.6 × 143.5 mm, two an A4 sheet — the L7168 stock): "PLACE PAPER /
 LABEL SIDE UP / INTO PRINTER" under the TechnoMed logo and a teal rule, with a

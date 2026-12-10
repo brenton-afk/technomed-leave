@@ -84,3 +84,13 @@ describe('printing into the bleed (Brent, 10 Dec 2026: screw band short top and 
     expect(rule).toEqual(label.items[1]); expect(txt).toEqual(label.items[2])
   })
 })
+
+describe('the sheet suggested for a label (Brent, 10 Dec 2026)', async () => {
+  const { suggestedStock } = await import('./sheetStocks.js')
+  it('implant labels go on L7157, a sign on the stock of its size, an Avery label on its own layout', () => {
+    expect(suggestedStock({ w: 70.7, h: 23, items: [] })).toBe('L7157')
+    expect(suggestedStock({ w: 199.6, h: 143.5, trim: { w: 199.6, h: 143.5 } })).toBe('L7168')
+    expect(suggestedStock({ w: 99.1, h: 38.1, trim: { w: 99.1, h: 38.1 }, sheet: { name: 'L7163', across: 2, down: 7 } })).toBe('')
+    expect(suggestedStock({ w: 150, h: 10, trim: { w: 150, h: 10 } })).toBe('')
+  })
+})

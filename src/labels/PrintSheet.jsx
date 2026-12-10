@@ -8,9 +8,10 @@ import { colour, text, space, radius, face, border } from '../design/tokens.js'
 import { useBackLayer } from '../backButton.js'
 import LabelSvg from './LabelSvg.jsx'
 import { makeLabelPdf, printPdf, downloadPdf, openPdf, pdfName, sheetFor } from './print.js'
-import { STOCKS, stocksFor, fitInSlot, stockById } from './sheetStocks.js'
+import { STOCKS, stocksFor, fitInSlot, stockById, suggestedStock } from './sheetStocks.js'
+import { relaidForSlot } from './tidy.js'
 import { shareReady } from '../kit/share.js'
-import { hasOwnSize, sizeText, trimSize } from './model.js'
+import { sizeText, trimSize } from './model.js'
 
 const remembered = (key, fallback) => { try { const v = localStorage.getItem(key); return v == null ? fallback : JSON.parse(v) } catch { return fallback } }
 const remember = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)) } catch { /* private window */ } }
@@ -42,11 +43,12 @@ export default function PrintSheet({ jobs, logos, onChange, onClose }) {
   const [error, setError] = useState('')
   const [needsTap, setNeedsTap] = useState(false)
   const total = jobs.reduce((s, j) => s + (Number(j.qty) || 0), 0)
-  // Sheet labels start on A4; implant labels on the label printer, as before.
-  const [layout, setLayout] = useState(() => (jobs.some(j => hasOwnSize(j.label)) ? 'sheet' : 'label'))
+  // Everything starts on A4 sheets — implant labels on L7157 (Brent, 10 Dec
+  // 2026); the label printer is one tap away.
+  const [layout, setLayout] = useState('sheet')
   const [start, setStart] = useState(1)
   // Which blank sheet: '' is the label's own Avery layout (or as many as fit on A4).
-  const [stock, setStockState] = useState(() => remembered(`tm_label_stock:${jobs[0]?.label.id || 'new'}`, ''))
+  const [stock, setStockState] = useState(() => remembered(`tm_label_stock:${jobs[0]?.label.id || 'new'}`, suggestedStock(jobs[0]?.label)))
   const chosenStock = stockById(stock)
   const [fill, setFill] = useState(() => remembered('tm_label_fill', false))
   const [offset, setOffset] = useState(() => remembered('tm_label_offset', { x: 0, y: 0 }))
@@ -54,7 +56,9 @@ export default function PrintSheet({ jobs, logos, onChange, onClose }) {
   const places = firstSheet?.slots.length || 1
   const sizes = [...new Set(jobs.map(j => sizeText(j.label)))]
   const design = jobs[0] ? trimSize(jobs[0].label) : null
-  const fitted = firstSheet && design ? fitInSlot(design, firstSheet.slot, { fill }) : null
+  // A tidied implant label is laid out for the place, at full size (relaidForSlot).
+  const relaid = Boolean(jobs[0] && firstSheet?.slot && relaidForSlot(jobs[0].label, firstSheet.slot, logos))
+  const fitted = firstSheet && design && !relaid ? fitInSlot(design, firstSheet.slot, { fill }) : null
   const pick = v => { setPdf(null); setLayout(v) }
   const setStock = v => { setPdf(null); setStockState(v); setStart(1); remember(`tm_label_stock:${jobs[0]?.label.id || 'new'}`, v) }
   const touched = useRef(false)
@@ -83,6 +87,8 @@ export default function PrintSheet({ jobs, logos, onChange, onClose }) {
     const blob = pdf || await make()
     if (!blob) return
     const out = await printPdf(blob, pdfName(jobs)).catch(err => { setError(err.message); return '' })
+    // Sent: the window goes (Brent, 10 Dec 2026: "so it didn't linger on screen").
+    if (out === 'printed' || out === 'shared' || out === 'downloaded') { onClose(); return }
     setNeedsTap(out === 'needs-tap')
   }
   async function download() {
@@ -137,8 +143,8 @@ export default function PrintSheet({ jobs, logos, onChange, onClose }) {
                   style={{ ...text('field'), width: '100%', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', padding: '8px 10px', border: border.hairline, borderRadius: radius.control, background: colour.surface, color: colour.ink }}>
                   <option value="">{jobs[0]?.label.sheet ? `Its own: ${jobs[0].label.sheet.name}` : `As many as fit on A4 (${sheetFor(jobs[0].label, '').slots.length})`}</option>
                   {(design ? stocksFor(design) : STOCKS).map(st => {
-                    const ok = design && design.w <= st.label.w + 0.5 && design.h <= st.label.h + 0.5
-                    return <option key={st.id} value={st.id}>{shortStock(st)}{ok ? '' : ' (shrunk)'}</option>
+                    const ok = (design && design.w <= st.label.w + 0.5 && design.h <= st.label.h + 0.5) || Boolean(jobs[0] && relaidForSlot(jobs[0].label, st.label, logos))
+                    return <option key={st.id} value={st.id}>{shortStock(st)}{st.id === suggestedStock(jobs[0]?.label) ? ' (suggested)' : ok ? '' : ' (shrunk)'}</option>
                   })}
                 </select>
                 {chosenStock && <span data-stock-name style={{ overflowWrap: 'anywhere' }}>{chosenStock.name}{chosenStock.note ? ` — ${chosenStock.note}` : ''}</span>}
@@ -146,7 +152,7 @@ export default function PrintSheet({ jobs, logos, onChange, onClose }) {
               <div data-sheet-row style={{ display: 'flex', gap: space.md, alignItems: 'flex-start', minWidth: 0 }}>
                 <SheetPicture sheet={firstSheet} start={start} count={jobs.length === 1 ? Math.min(total, places - start + 1) : Math.min(total, places)} />
                 <div style={{ display: 'grid', gap: space.sm, ...text('caption'), color: colour.inkMuted, minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}>
-                  <div>{places} label{places === 1 ? '' : 's'} a sheet{firstSheet.slot ? ` · ${firstSheet.slot.w} × ${firstSheet.slot.h} mm` : ''}{fitted && fitted.scale !== 1 ? ` · design drawn at ${Math.round(fitted.scale * 100)}%` : ''}{sheetsNeeded > 1 ? ` · ${sheetsNeeded} sheets` : ''}</div>
+                  <div>{places} label{places === 1 ? '' : 's'} a sheet{firstSheet.slot ? ` · ${firstSheet.slot.w} × ${firstSheet.slot.h} mm` : ''}{relaid ? ' · laid out to fill each label' : fitted && fitted.scale !== 1 ? ` · design drawn at ${Math.round(fitted.scale * 100)}%` : ''}{sheetsNeeded > 1 ? ` · ${sheetsNeeded} sheets` : ''}</div>
                   {firstSheet.check && <div style={{ color: colour.warning }}>Layout not from Avery&rsquo;s template — print one on plain paper and hold it against a sheet first.</div>}
                   {places > 1 && (
                     <label style={{ display: 'flex', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' }}>
@@ -157,7 +163,7 @@ export default function PrintSheet({ jobs, logos, onChange, onClose }) {
                     </label>
                   )}
                   {jobs.length === 1 && <button data-print-fill onClick={() => { touched.current = false; fillSheet() }} style={{ ...btn, ...face.secondary, padding: '6px 12px', justifySelf: 'start' }}>Fill the sheet ({places - start + 1})</button>}
-                  {design && firstSheet.slot && (design.w < firstSheet.slot.w - 0.5 || design.h < firstSheet.slot.h - 0.5) && (
+                  {design && !relaid && firstSheet.slot && (design.w < firstSheet.slot.w - 0.5 || design.h < firstSheet.slot.h - 0.5) && (
                     <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                       <input type="checkbox" checked={fill} onChange={e => { setPdf(null); setFill(e.target.checked); remember('tm_label_fill', e.target.checked) }} style={{ width: 18, height: 18, fontSize: 16 }} />
                       Enlarge the design to fill each label
@@ -189,7 +195,7 @@ export default function PrintSheet({ jobs, logos, onChange, onClose }) {
           {busy && <div role="status" style={{ ...text('caption'), color: colour.accentDeep, marginBottom: space.sm }}>{busy}</div>}
           {error && <div role="alert" style={{ ...text('caption'), color: colour.danger, marginBottom: space.sm }}>{error}</div>}
           {needsTap && (
-            <button data-print-ready onClick={async () => { setNeedsTap(false); await shareReady() }} style={{ ...btn, ...face.primary, width: '100%', marginBottom: space.sm }}>PDF ready — tap to print or share</button>
+            <button data-print-ready onClick={async () => { setNeedsTap(false); const out = await shareReady(); if (out !== 'cancelled' && out !== 'needs-tap') onClose() }} style={{ ...btn, ...face.primary, width: '100%', marginBottom: space.sm }}>PDF ready — tap to print or share</button>
           )}
           <div style={{ display: 'flex', gap: space.sm, flexWrap: 'wrap' }}>
             <button data-print-go disabled={!total || Boolean(busy)} onClick={print} style={{ ...btn, ...face.primary, flex: '2 1 160px', opacity: !total || busy ? 0.5 : 1 }}>Print {total || ''}</button>

@@ -72,3 +72,17 @@ export function stocksFor(size) {
   const fits = s => size.w <= s.label.w + 0.5 && size.h <= s.label.h + 0.5
   return [...STOCKS].sort((a, b) => (fits(b) - fits(a)) || (fits(a) ? waste(a) - waste(b) : 0) || (b.gloss - a.gloss))
 }
+
+/**
+ * The sheet a label is printed on unless someone picks another (Brent, 10 Dec
+ * 2026: "90% of the labels we print are the implant labels that go on the
+ * L7157"): an implant label (68 × 21, no size of its own) → L7157; a label with
+ * its own Avery layout → '' (that layout); one the size of a stock → that stock.
+ */
+export function suggestedStock(label) {
+  const own = label?.trim && Number(label.trim.w) > 0 && Number(label.trim.h) > 0
+  if (!own) return 'L7157'
+  if (label.sheet) return ''
+  const match = STOCKS.find(s => Math.abs(s.label.w - Number(label.trim.w)) < 0.6 && Math.abs(s.label.h - Number(label.trim.h)) < 0.6)
+  return match ? match.id : ''
+}
