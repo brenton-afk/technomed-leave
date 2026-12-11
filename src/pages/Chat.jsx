@@ -189,7 +189,7 @@ export function FileViewer({ file, onClose }) {
   return (
     <Overlay>
       <div data-file-viewer role="dialog" aria-label={file.name || 'Attachment'} onClick={onClose} style={{
-        position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(4,16,30,0.94)',
+        position: 'fixed', inset: 0, zIndex: 4100, background: 'rgba(4,16,30,0.94)',
         display: 'flex', flexDirection: 'column',
         paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)'
       }}>

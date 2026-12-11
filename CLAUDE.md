@@ -486,7 +486,7 @@ word must match; a kit name alone is the kit, not its lines. Tapping goes
 where the thing lives (`onOpenPortal` in `CaseWeek.jsx`). **A usage opens the usage** (Brent, 11 Dec
 2026: it went to the scanner): `cases/UsageView.jsx` (`data-usage-view`,
 `action=record`) — case details, the filed documents (`CaseFiles`, opened in
-the portal's viewer) and the items; a resupply with its case opens that case. **The floating
+the portal's viewer) and the items; a resupply with its case opens that case. **View shows the file** (same day: "when you hit view, nothing happens"): `FileViewer` in `Chat.jsx` drew at zIndex 1000, under the usage page (3000) and an open chat (3100); it is 4100 now, with DocViewer (`fileViewerAbove.test.js`). **The floating
 microphone is gone** ("the team are not using it"); the voice code remains,
 unreachable.
 
