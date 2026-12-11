@@ -7,8 +7,9 @@ const { mayUseCommissions, commissionWorkbook, commissionsDue } = await import('
 describe('commissions (Brent only, 15 Nov 2026)', () => {
   it('is Brent\'s alone unless COMMISSION_USERS says otherwise', () => {
     expect(mayUseCommissions('brenton@technomed.com.au', {})).toBe(true)
-    expect(mayUseCommissions('erin@technomed.com.au', {})).toBe(false)
-    expect(mayUseCommissions('erin@technomed.com.au', { COMMISSION_USERS: 'brenton@technomed.com.au, erin@technomed.com.au' })).toBe(true)
+    expect(mayUseCommissions('erin@technomed.com.au', {})).toBe(true) // Brent, 11 Dec 2026
+    expect(mayUseCommissions('toni@technomed.com.au', {})).toBe(false)
+    expect(mayUseCommissions('erin@technomed.com.au', { COMMISSION_USERS: 'brenton@technomed.com.au' })).toBe(false)
   })
   it('waits until three business days before payment', async () => {
     expect(await commissionsDue({ today: '2026-11-20' })).toEqual({ month: '2026-10', waiting: '2026-11-26' })

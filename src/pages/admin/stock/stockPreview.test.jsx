@@ -10,9 +10,10 @@ describe('stock on hand preview (Brent only, 22 Nov 2026)', () => {
   it('is Brent alone unless STOCK_PREVIEW_USERS says otherwise', () => {
     expect(mayPreviewStock('brenton@technomed.com.au', {})).toBe(true)
     expect(mayPreviewStock('Brenton@TechnoMed.com.au', {})).toBe(true)
-    expect(mayPreviewStock('erin@technomed.com.au', {})).toBe(false)
+    expect(mayPreviewStock('erin@technomed.com.au', {})).toBe(true) // Brent, 11 Dec 2026
+    expect(mayPreviewStock('toni@technomed.com.au', {})).toBe(false)
     expect(mayPreviewStock('', {})).toBe(false)
-    expect(mayPreviewStock('erin@technomed.com.au', { STOCK_PREVIEW_USERS: 'brenton@technomed.com.au, erin@technomed.com.au' })).toBe(true)
+    expect(mayPreviewStock('erin@technomed.com.au', { STOCK_PREVIEW_USERS: 'brenton@technomed.com.au' })).toBe(false)
   })
 
   it('the server answers 404 to anyone else', () => {

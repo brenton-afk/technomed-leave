@@ -29,7 +29,7 @@ import { STAFF } from '../src/staffConfig.js'
 import { normaliseProject, movedTo, statusFor, withComment, GENERAL } from '../src/projects/model.js'
 import { cleanInstrument, mergedInstrument, cleanSuggestion, isEngineering } from '../src/projects/instrumentSheet.js'
 
-export const DEFAULT_SHEET_USERS = 'brenton@technomed.com.au,ben@technomed.com.au'
+export const DEFAULT_SHEET_USERS = 'brenton@technomed.com.au,ben@technomed.com.au,erin@technomed.com.au'
 export const PROJECTS_MAILBOX = process.env.PROJECTS_MAILBOX || 'projects@technomed.com.au'
 const INBOX_KEY = 'instruments:inbox'
 const LOCK_KEY = 'instruments:inbox:lock'

@@ -7,8 +7,11 @@
 
 // Brent alone until he has tested it all (10 Dec 2026: "Make sure it's only
 // live for me"); then Erin, Mat and Toni for the workshop.
+// Erin added 11 Dec 2026 (Brent: "allow her account to view everything my
+// account can view").
 export const DRAFT_USERS = [
-  'brenton@technomed.com.au'
+  'brenton@technomed.com.au',
+  'erin@technomed.com.au'
 ]
 
 /** May this person see the draft Case tracker and Stock on hand? */

@@ -18,12 +18,13 @@ const deps = () => ({
 const call = (email, query, d = deps()) => { const r = res(); return handleBilling({ query, method: 'GET' }, r, { email }, d).then(() => r) }
 
 describe('case billing route', () => {
-  it('is a plain 404 for anyone but Brent', async () => {
-    for (const email of ['erin@technomed.com.au', 'toni@technomed.com.au', 'ben@technomed.com.au', '', 'someone@example.com']) {
+  it('is a plain 404 for anyone but Brent and Erin', async () => {
+    expect((await call('erin@technomed.com.au', { billing: 'access' })).code).toBe(200)
+    for (const email of ['toni@technomed.com.au', 'ben@technomed.com.au', '', 'someone@example.com']) {
       const r = await call(email, { billing: 'access' })
       expect(r.code, email).toBe(404)
     }
-    const r = await call('erin@technomed.com.au', { billing: 'month', month: '2026-11' })
+    const r = await call('toni@technomed.com.au', { billing: 'month', month: '2026-11' })
     expect(r.code).toBe(404)
     expect(JSON.stringify(r.body)).not.toMatch(/ZZ1|\$/)
   })

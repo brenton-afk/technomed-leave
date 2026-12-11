@@ -22,7 +22,7 @@ export const COMMISSION_FOLDER = '/Admin/Accounts/Finances/Commissions'
 
 /** Who may see commissions. Unset means Brent alone. */
 export function mayUseCommissions(email, env = process.env) {
-  const list = String(env.COMMISSION_USERS || 'brenton@technomed.com.au').toLowerCase().split(/[\s,]+/).filter(Boolean)
+  const list = String(env.COMMISSION_USERS || 'brenton@technomed.com.au,erin@technomed.com.au').toLowerCase().split(/[\s,]+/).filter(Boolean)
   return list.includes(String(email || '').toLowerCase())
 }
 

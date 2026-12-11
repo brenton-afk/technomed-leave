@@ -3990,6 +3990,16 @@ brenton@, ben@); everyone else a plain 404 and no link.
   Nothing is ever sent, labelled or marked in Gmail.
 - `src/projects/instrumentSheet.test.js`, `api/instrumentSheet.test.js`.
 
+### Erin sees what Brent sees (11 Dec 2026)
+
+"Allow her account to view everything my account can view": erin@ is on
+`DRAFT_USERS` (Case tracker, Stock on hand, and — she is an admin — Case
+billing), and on the defaults of `STOCK_PREVIEW_USERS`, `COMMISSION_USERS` and
+`INSTRUMENT_SHEET_USERS`. A Vercel variable of the same name still overrides a
+default. Not given: Treasury (`TREASURY_USERS`, Vercel only, Brent's own
+finances) and Decisions (`DECISIONS_USERS`, reads Brent's own inbox) — his to
+decide separately.
+
 ### Case tracker (Brent, 10 Dec 2026)
 
 Toni's booking spreadsheet (`/Admin/Bookings/Spine_Booking_Doc_Reconciliation.xlsx`,
