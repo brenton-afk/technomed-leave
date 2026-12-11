@@ -217,6 +217,24 @@ describe('labels added after the import', () => {
     expect(suggestedStock(clean)).toBe('J8162')
   })
 
+  it('the CIRQ drill label is the K-wire layout with its own Ref, ARTG, GMDN and drawing', async () => {
+    const { cirqDrillLabel, EXTRA_LABELS } = await import('./_labelExtras.js')
+    const { EXTRA_LOGO_DATA } = await import('./_labelExtraLogos.js')
+    const { sanitiseLabel } = await import('../src/labels/model.js')
+    const { suggestedStock } = await import('../src/labels/sheetStocks.js')
+    expect(EXTRA_LABELS).toContain(cirqDrillLabel)
+    const clean = sanitiseLabel(cirqDrillLabel(), { logoKeys: new Set(['technomed', 'cirq-drill']) })
+    const text = clean.items.filter(i => i.t === 'txt').map(i => i.runs.map(r => r.text).join('')).join(' | ')
+    expect(text).toBe('CIRQ DRILL | Ref: TM32035-CQ | 3.2mm x 35mm | Fixed length | GMDN: 32390 | ARTG: 185996')
+    expect(clean.items.find(i => i.id === 'drill')).toMatchObject({ k: 'cirq-drill' })
+    for (const it of clean.items) {
+      expect(it.x).toBeGreaterThanOrEqual(1.5); expect(it.y).toBeGreaterThanOrEqual(1.5)
+      expect(it.x + it.w).toBeLessThanOrEqual(99.1 - 1.5); expect(it.y + it.h).toBeLessThanOrEqual(33.9 - 1.5)
+    }
+    expect(suggestedStock(clean)).toBe('J8162')
+    expect(EXTRA_LOGO_DATA['cirq-drill']).toMatch(/^data:image\/png;base64,iVBORw0KGgo/)
+  })
+
   it('the printer sign itself passes sanitiseLabel whole', async () => {
     const { printerReminderLabel } = await import('./_labelExtras.js')
     const { sanitiseLabel } = await import('../src/labels/model.js')

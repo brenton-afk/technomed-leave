@@ -3894,6 +3894,13 @@ Arial on the left, the TechnoMed logo top right and a line drawing of the wire
 under it. An extra label may carry `logos`; `addExtraLogos` puts each picture
 in the library once (`api/_labelExtraLogos.js`, drawn for the portal — no
 supplier artwork).
+**The CIRQ fixed length drill label** (Brent, 11 Dec 2026: "the same as the
+label for the k-wire and the single pin fixator"): `cirqDrillLabel`, on the
+same J8162 layout (`instrumentLabel` in `_labelExtras.js`, shared with the
+K-wire) — CIRQ DRILL, Ref TM32035-CQ, 3.2mm x 35mm, Fixed length, GMDN 32390
+and ARTG 185996 (MAC Surgical's "Drill bit, surgical" certificate in
+`/Distributors/MAC Surgical/CIRQ 3.2 x 35mm Drill (TM32035-CQ)/`; the IFU
+still says TBC), and a line drawing of the drill (`cirq-drill`).
 **Print onto blank label sheets, filled** (Brent, 26 Nov 2026: "print these
 labels onto multi-label glossy sheets … generate the right number of labels
 onto the right sized sheet"). On A4, `PrintSheet.jsx` offers the label's own
