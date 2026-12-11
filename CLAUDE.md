@@ -624,6 +624,15 @@ reads both calendars first (`alreadyOnCalendar`, GETs that no longer bump
 for that first name, any dash, saying the same status over those days; if
 there is one the portal keeps it and only records it (`adopted: true`) — Remove
 still takes it off. The duplicate was deleted by hand. `clinicalPlan/away.test.js`, `cases/AwaySheet.test.jsx`.
+**Away for part of a day is not away for the day** (Brent, 11 Dec 2026: "We
+have a meeting from 12-2.30pm but the away tag makes it look like we are away
+all day and put mat on leave"). A timed entry on the Staff Leave calendar keeps
+its hours (`hours[date]` on `plan.away`, from `whoIsAway`; an all-day entry that
+day wins, and `oncePerPerson` never lets a timed entry hide an all-day one). The
+leader chip and its sheet do not say Away for it — "Lead Mat · out
+11:30am–2:30pm" (`data-leader-part-away`); the who's-where row gives the hours
+as `when`, and an Office status saved in the portal still wins.
+`clinicalPlan/partDayAway.test.jsx`.
 
 ### Cases is just cases — the Team button (option B, Brent 25 Nov 2026)
 

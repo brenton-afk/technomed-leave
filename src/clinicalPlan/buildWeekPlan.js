@@ -239,6 +239,9 @@ function oncePerPerson(items) {
   const away = new Set()
   return items.filter(item => {
     if (item.kind !== 'leave') return true
+    // A timed entry (part of the day) is never a repeat and never hides an
+    // all-day one (Brent, 11 Dec 2026).
+    if (item.allDay === false) return true
     const people = peopleNamedIn(item.text || item.title).map(p => p.email)
     if (people.length && people.every(e => away.has(e))) return false
     people.forEach(e => away.add(e))
@@ -257,8 +260,17 @@ function whoIsAway(dayPlans) {
       // leave — the chip says so (Brent, 24 Nov 2026).
       const away = readAwayTitle(item.title || item.text)
       for (const person of peopleNamedIn(text)) {
-        const already = found.get(person.email) || { ...person, days: [], why: {}, reason: {} }
+        const already = found.get(person.email) || { ...person, days: [], why: {}, reason: {}, hours: {}, wholeDay: {} }
         if (!already.days.includes(day.date)) already.days.push(day.date)
+        // A timed entry ("Mat — Away · 11:30am–2:30pm") is part of the day,
+        // not all of it (Brent, 11 Dec 2026: a 12–2:30 meeting read as Mat
+        // away all day). Kept as `hours`; any all-day entry that day wins.
+        if (item.allDay === false && item.time) {
+          if (!already.wholeDay[day.date]) already.hours[day.date] = [already.hours[day.date], item.time].filter(Boolean).join(', ')
+        } else {
+          already.wholeDay[day.date] = true
+          delete already.hours[day.date]
+        }
         // The reason too ("Conference"), so the who's-where strip can say it
         // even for an entry the portal has no record of (Brent, 25 Nov 2026).
         if (away?.reason && away.reason !== away.word && !already.reason[day.date]) already.reason[day.date] = away.reason
@@ -270,7 +282,8 @@ function whoIsAway(dayPlans) {
   }
   return [...found.values()].map(p => ({
     email: p.email, firstName: p.firstName, name: p.name, days: p.days, why: p.why,
-    ...(Object.keys(p.reason).length ? { reason: p.reason } : {})
+    ...(Object.keys(p.reason).length ? { reason: p.reason } : {}),
+    ...(Object.keys(p.hours).length ? { hours: p.hours } : {})
   }))
 }
 

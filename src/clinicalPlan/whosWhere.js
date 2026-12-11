@@ -214,7 +214,7 @@ export function whosWhere({ date, day, away = [], entries = [], people = WHO_PEO
       }
       const e = entryOf('away')
       const why = e?.reason || said
-      return { ...base, kind: 'away', short: word === 'RDO' ? 'RDO' : (why ? why.toUpperCase().slice(0, 12) : 'AWAY'), where: word === 'RDO' ? 'RDO' : (why ? `Away · ${why}` : 'Away'), when: whenOf(e), note: e?.note || '', entry: e, source: 'calendar' }
+      return { ...base, kind: 'away', short: word === 'RDO' ? 'RDO' : (why ? why.toUpperCase().slice(0, 12) : 'AWAY'), where: word === 'RDO' ? 'RDO' : (why ? `Away · ${why}` : 'Away'), when: off.hours?.[date] || whenOf(e), note: e?.note || '', entry: e, source: 'calendar' }
     }
 
     // A status somebody added in the portal (Theatre, Office, WFH, Not working), newest first.

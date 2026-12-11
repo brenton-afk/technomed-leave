@@ -39,6 +39,11 @@ function shortDate(day) {
 // `sheetOnly` (Brent, 7 Nov 2026: "make the team leader tile at the top
 // editable"): just the sheet, already open — for the "leading" tile in the
 // Cases band — closed with `onSheetClose`.
+// "11:30am–2:30pm" → "11:30–2:30pm" — short enough for the chip.
+function shortTimes(t) {
+  return String(t).replace(/(\d)(am|pm)\s*([–-])\s*(\d[^,]*?)(am|pm)/gi, (m, a, ap1, dash, b, ap2) => ap1.toLowerCase() === ap2.toLowerCase() ? `${a}${dash}${b}${ap2}` : m)
+}
+
 export default function TeamLeaderStrip({ leader, away = [], onChange, week, today, hour, day, weekLeader, onChangeWeek, sheetOnly = false, onSheetClose, onOpenGuide }) {
   const monday = weekOf(week) || weekOf(today)
   const [openState, setOpenState] = useState(sheetOnly)
@@ -60,8 +65,17 @@ export default function TeamLeaderStrip({ leader, away = [], onChange, week, tod
   // "On leave" on Tue 3, Wed 4 and Fri 13 because his leave ran Thu 5 – Mon 9;
   // the chip was asking "away at all this week?"). The week strip, with no
   // day, still asks about the week.
+  // Away for part of a day (a timed entry, `hours`) is not away for the day
+  // (Brent, 11 Dec 2026: a 12–2:30 meeting showed "Lead Mat Away"). The chip
+  // gives the hours instead; on the week, only whole days count.
+  const partOf = email => {
+    if (!day) return ''
+    const p = away.find(x => x.email === email && (x.days || []).includes(day))
+    return p?.hours?.[day] || ''
+  }
   const isAway = email => away.some(p => p.email === email
-    && (!day || !Array.isArray(p.days) || p.days.includes(day)))
+    && (!day || !Array.isArray(p.days) || p.days.includes(day))
+    && !(day ? p.hours?.[day] : Array.isArray(p.days) && p.days.length && p.days.every(d => p.hours?.[d])))
   const leaderAway = leader?.email && isAway(leader.email)
   // "On leave", or "Away" / "RDO" for a training day or an RDO — not leave,
   // but not here either (Brent, 24 Nov 2026).
@@ -125,6 +139,9 @@ export default function TeamLeaderStrip({ leader, away = [], onChange, week, tod
       <span style={{ color: colour.inkFaint }}>Lead</span>
       <strong>{leader?.firstName || leader?.name || '—'}</strong>
       {leaderAway && <span style={{ color: colour.warning, fontWeight: 700 }}>{awayWord(leader.email)}</span>}
+      {!leaderAway && leader?.email && partOf(leader.email) && (
+        <span data-leader-part-away style={{ color: colour.inkFaint }}>{`· out ${shortTimes(partOf(leader.email))}`}</span>
+      )}
       <span aria-hidden="true" style={{ color: colour.inkFaint }}>✎</span>
     </button>
   )
@@ -268,7 +285,7 @@ export default function TeamLeaderStrip({ leader, away = [], onChange, week, tod
                       <span style={{ flex: 1, ...text('bodyStrong'), color: colour.ink }}>
                         {person.firstName}
                         <span style={{ ...text('caption'), color: colour.inkFaint, fontWeight: 400 }}>
-                          {' · '}{unavailable ? `${awayPhrase(person.email)} ${day ? 'this day' : 'this week'}` : person.role}
+                          {' · '}{unavailable ? `${awayPhrase(person.email)} ${day ? 'this day' : 'this week'}` : partOf(person.email) ? `out ${shortTimes(partOf(person.email))}` : person.role}
                         </span>
                       </span>
                       {on && <span style={{ ...text('bodyStrong'), color: colour.accentDeep }}>✓</span>}
