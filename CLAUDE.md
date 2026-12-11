@@ -3894,6 +3894,9 @@ Arial on the left, the TechnoMed logo top right and a line drawing of the wire
 under it. An extra label may carry `logos`; `addExtraLogos` puts each picture
 in the library once (`api/_labelExtraLogos.js`, drawn for the portal — no
 supplier artwork).
+**Avery L7162** (Brent, 11 Dec 2026: "Add this template"): the laser twin of
+J8162 (99.1 × 33.9, 16 a sheet, same layout) — one stock, listed in Print label
+as "J8162 / L7162" (`also` on the stock, read by `shortStock`).
 **The CIRQ fixed length drill label** (Brent, 11 Dec 2026: "the same as the
 label for the k-wire and the single pin fixator"): `cirqDrillLabel`, on the
 same J8162 layout (`instrumentLabel` in `_labelExtras.js`, shared with the

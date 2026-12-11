@@ -50,6 +50,10 @@ describe('label sheets', () => {
     expect(stocksFor({ w: 99.1, h: 67.7 })[0].label).toEqual({ w: 99.1, h: 67.7 })
     expect(stocksFor({ w: 99.1, h: 33.9 })[0].id).toBe('J8162')
   })
+  it('names the laser L7162 beside the inkjet J8162 (one layout)', async () => {
+    const { shortStock } = await import('./PrintSheet.jsx')
+    expect(shortStock(stockById('J8162'))).toBe('J8162 / L7162 · 99.1 × 33.9 mm · 16')
+  })
   it('places labels by the sheet, nudged by the line-up offset', async () => {
     const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII='), c => c.charCodeAt(0))
     const sheet = stockLayout(stockById('L7163'))

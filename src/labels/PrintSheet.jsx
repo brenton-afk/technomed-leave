@@ -34,7 +34,7 @@ const fieldStyle = { ...text('field'), width: 64, padding: '6px 8px', textAlign:
 
 // A phone's list box shows the whole option, so it is kept short ("L7157 · 64 × 24.3 · 33")
 // and the full name is written under it (Brent, 30 Nov 2026: the size was cut off).
-export const shortStock = st => `${st.id} · ${st.label.w} × ${st.label.h} mm · ${st.across * st.down}${st.gloss ? ' · gloss' : ''}`
+export const shortStock = st => `${st.id}${st.also ? ` / ${st.also}` : ''} · ${st.label.w} × ${st.label.h} mm · ${st.across * st.down}${st.gloss ? ' · gloss' : ''}`
 
 export default function PrintSheet({ jobs, logos, onChange, onClose }) {
   useBackLayer(true, onClose)
