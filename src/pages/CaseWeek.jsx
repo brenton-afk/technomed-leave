@@ -31,6 +31,7 @@ import { otherItemsWorthListing } from '../clinicalPlan/whosWhere.js'
 import ListOrder from './cases/ListOrder.jsx'
 import BookingQueue from './cases/BookingQueue.jsx'
 import CaseSearch, { SearchButton } from './cases/CaseSearch.jsx'
+import UsageView from './cases/UsageView.jsx'
 import { saveScanKind } from './scan/ScanKind.jsx'
 import ListPlace from './cases/ListPlace.jsx'
 import TeamLeaderStrip from './cases/TeamLeaderStrip.jsx'
@@ -1613,6 +1614,7 @@ export default function CaseWeek({ user, promptBanner, spoken, onSpokenDone, onN
   }, [user?.token])
   // The search sheet. A result opens the same edit sheet a card does.
   const [searching, setSearching] = useState(false)
+  const [viewingUsage, setViewingUsage] = useState(null) // a usage opened from search
   // The day whose team leader sheet is open from the band's "leading" tile.
   // The day the sheet should open on, or null when it is closed.
   const [adding, setAdding] = useState(null)
@@ -2659,6 +2661,10 @@ export default function CaseWeek({ user, promptBanner, spoken, onSpokenDone, onN
             setSearching(false)
             if (result.type === 'inbox') { setShowQueue(true); return }
             if (result.type === 'chat') { onNavigate({ tab: 'me', sub: 'messages' }); return }
+            // A usage opens its own page — details, items and the filed
+            // documents — never the scanner (Brent, 11 Dec 2026).
+            if (result.type === 'usage' && result.id) { setViewingUsage(result.id); return }
+            if (result.type === 'resupply' && result.usageId) { setViewingUsage(result.usageId); return }
             const scan = result.type === 'usage' ? 'usage' : result.type === 'resupply' ? 'resupply' : result.kind
             if (scan) saveScanKind(scan)
             if (result.type === 'screen') onNavigate(result.to)
@@ -2667,6 +2673,8 @@ export default function CaseWeek({ user, promptBanner, spoken, onSpokenDone, onN
             else if (result.type === 'pref') onNavigate({ tab: 'kit', sub: 'guides' })
           }} />
       )}
+
+      {viewingUsage && <UsageView id={viewingUsage} user={user} onClose={() => setViewingUsage(null)} />}
 
       {editing && (
         <EditBooking

@@ -483,7 +483,10 @@ admins), then the calendar (`action=search`), then `action=find` —
 (letters and digits only, so "LOT 778" finds "LOT778…"), resupplies, kits and
 where they are, every tray-list line, preference cards and the Inbox. Every
 word must match; a kit name alone is the kit, not its lines. Tapping goes
-where the thing lives (`onOpenPortal` in `CaseWeek.jsx`). **The floating
+where the thing lives (`onOpenPortal` in `CaseWeek.jsx`). **A usage opens the usage** (Brent, 11 Dec
+2026: it went to the scanner): `cases/UsageView.jsx` (`data-usage-view`,
+`action=record`) — case details, the filed documents (`CaseFiles`, opened in
+the portal's viewer) and the items; a resupply with its case opens that case. **The floating
 microphone is gone** ("the team are not using it"); the voice code remains,
 unreachable.
 
