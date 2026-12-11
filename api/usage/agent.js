@@ -1,3 +1,4 @@
+import { noteGoesTo } from '../../src/usageNote.js'
 import { streamClaude } from '../_anthropic.js'
 import { looksLikeBlankJpeg } from '../_blankPage.js'
 import { requireSession, requireAdmin } from '../_auth.js'
@@ -621,6 +622,7 @@ async function handleSave(req, res, session) {
       usageId: record.id,
       testOnly: Boolean(send.testOnly),
       note: send.note,
+      noteFor: send.noteFor,
       pages: req.body?.pages
     }, session)
   }
@@ -661,7 +663,7 @@ async function emailInline(body, session) {
 async function handleEmail(req, res, session) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
 
-  const { usageId, only, testOnly, pages, confirmRepeat, note } = req.body || {}
+  const { usageId, only, testOnly, pages, confirmRepeat, note, noteFor } = req.body || {}
   if (!usageId) throw badRequest('No usage record specified')
 
   const record = await getUsageRecord(usageId)
@@ -877,7 +879,9 @@ async function handleEmail(req, res, session) {
         greeting: greetings[key],
         record,
         items,
-        note,
+        // Only to the distributors the rep ticked — never a note about
+        // implants on the Boost or DTBV email (Brent, 11 Dec 2026).
+        note: noteGoesTo(key, noteFor) ? note : '',
         caseId: record.id,
         distributorLabel: distributor.name,
         xlsx,

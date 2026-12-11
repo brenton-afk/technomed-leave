@@ -35,7 +35,7 @@ describe('emailed by hand instead (Aimee, 30 Nov 2026)', () => {
 describe('filed and sent in one request (weak hospital wifi, 30 Nov 2026)', () => {
   const page = readFileSync('src/pages/UsageScan.jsx', 'utf8')
   it('asks the save to send, and only sends again itself from an older server', () => {
-    expect(page).toMatch(/send: \{ testOnly, note \}/)
+    expect(page).toMatch(/send: \{ testOnly, note, noteFor: noteTargets \}/)
     expect(page).toMatch(/saved\.emailed \|\|/)
   })
 })

@@ -56,9 +56,15 @@ beforeEach(() => { records.clear(); claims.clear(); sends.length = 0; messages.l
 describe('sending a usage', () => {
   it("carries the rep's note and the distributor's greeting (Brent, 17 Nov 2026)", async () => {
     records.set(CASE.id, CASE)
-    await call('email', { usageId: CASE.id, note: 'One graft opened, not used.' })
+    await call('email', { usageId: CASE.id, note: 'One graft opened, not used.', noteFor: ['device_boost'] })
     expect(messages[0]).toMatchObject({ note: 'One graft opened, not used.', greeting: 'Device team' })
     expect(messages[0].record.id).toBe(CASE.id)
+  })
+
+  it('leaves the note off a Boost-only email unless it was ticked (Brent, 11 Dec 2026)', async () => {
+    records.set(CASE.id, CASE)
+    await call('email', { usageId: CASE.id, note: '3.5x22mm implant/explant' })
+    expect(messages[0].note).toBe('')
   })
 
   it('goes to a distributor once; a second Send is held', async () => {
@@ -104,7 +110,7 @@ describe('sending a usage', () => {
 
   it('save with send files and emails in one request (weak hospital wifi, 30 Nov 2026)', async () => {
     const fresh = { ...CASE, id: 'case-2', createdAt: undefined }
-    const saved = await call('save', { case: { ...fresh, boostPages: [1] }, pages: TWO_PAGES, send: { note: 'Sent with the save.' } })
+    const saved = await call('save', { case: { ...fresh, boostPages: [1] }, pages: TWO_PAGES, send: { note: 'Sent with the save.', noteFor: ['device_boost'] } })
     expect(saved.status).toBe(200)
     expect(saved.data.emailed.results[0]).toMatchObject({ ok: true })
     expect(sends).toHaveLength(1)

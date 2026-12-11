@@ -4505,6 +4505,13 @@ Invariants worth preserving:
   (name, role, phone, email) — no closing line before it (Brent, 18 Nov 2026:
   "Any questions, reply here…" was "a bit unprofessional"). Corrections and tests use the same layout, the
   correction line first, TEST at the top.
+  **The note goes only to the distributors ticked under it** (Brent, 11 Dec
+  2026: an "implant/explant" note reached Device's Boost-only email). A chip per
+  distributor on the review (`data-note-for`, `data-note-to`); every implant
+  distributor is ticked to start with, Boost and DTBV are not (`GRAFT_ONLY`,
+  `defaultNoteFor` / `noteGoesTo` in `src/usageNote.js`); `noteFor` travels with
+  `send` and `action=email`, and with none sent the server leaves the note off
+  Boost and DTBV.
 - **The subject spells the date out, and DTBV always says DTBV** (Toni,
   9 Dec 2026: "26th November 2026 rather than 26112026, due to filter/searching
   by month in email … some of the usage emails for DTBV have 'DTBV' or

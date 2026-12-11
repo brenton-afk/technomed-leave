@@ -15,6 +15,7 @@ import { Header as ShellHeader } from '../design/Shell.jsx'
 import { itemGaps, suggestedCode, quantityGaps, quantityGapMessage } from '../usageItemCheck.js'
 import { unsignedMessage, mustSign, boostFormMissing, BOOST_FORM_MISSING, dtbvFormMissing, DTBV_FORM_MISSING } from '../usageCorrections.js'
 import { procedureLabel } from '../usageProcedure.js'
+import { defaultNoteFor } from '../usageNote.js'
 import { partFlags } from '../usageParts.js'
 import { loanStampFlags, stockConflicts, asConsignment } from '../usageLoanCheck.js'
 import KitAfterCase from './cases/KitAfterCase.jsx'
@@ -467,6 +468,10 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
   // A line of the rep's own for the distributor (Brent, 17 Nov 2026), in every
   // email of this send. Optional.
   const [note, setNote] = useState('')
+  // Which distributors the note goes to; null until the rep changes it.
+  const [noteFor, setNoteFor] = useState(null)
+  const noteKeys = [...new Set((caseRecord?.items || []).filter(i => !i.excluded && i.distributorKey).map(i => i.distributorKey))]
+  const noteTargets = noteFor ?? defaultNoteFor(noteKeys)
   // Which past usage is open for a correction (scan/AmendUsage.jsx).
   const [amending, setAmending] = useState(null)
   // Which past usage is open to show its filed files (scan/CaseFiles.jsx).
@@ -582,7 +587,7 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
 
   function startNew() {
     pagesRef.current = []
-    setPages([]); setCaseRecord(null); setResult(null); setDuplicate(null); setNote('')
+    setPages([]); setCaseRecord(null); setResult(null); setDuplicate(null); setNote(''); setNoteFor(null)
     setError(''); setNotice(''); setStep('capture'); setShowCamera(true)
   }
 
@@ -717,7 +722,7 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
           partsChecked: Boolean(caseRecord.partsChecked),
           // File and send in one request (weak hospital wifi, 30 Nov 2026):
           // once the pages are up, the server sends the emails itself.
-          send: { testOnly, note }
+          send: { testOnly, note, noteFor: noteTargets }
         })
       })
       const saved = await readJson(saveRes)
@@ -743,6 +748,7 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
           usageId: saved.record.id,
           testOnly,
           note,
+          noteFor: noteTargets,
           // The pages again, so the merged scan can be attached. Nothing stores
           // them server-side — the record holds the transcription, not the
           // photographs — and this is what lets the distributor get the signed
@@ -850,7 +856,7 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
       const res = await fetch('/api/usage/agent?action=email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders },
-        body: JSON.stringify({ usageId, note, pages: sendPages })
+        body: JSON.stringify({ usageId, note, noteFor: noteTargets, pages: sendPages })
       })
       const emailed = await readJson(res)
       if (!emailed.record) throw new Error(emailed.error || 'The usage email could not be sent — try again.')
@@ -886,6 +892,7 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
           usageId: result.record.id,
           only: failedKeys,
           note,
+          noteFor: noteTargets,
           // Only from the "Send anyway" button: the rep has seen that this
           // distributor already had this patient's usage today.
           confirmRepeat: held,
@@ -1436,8 +1443,26 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
               aria-label="Note to the distributor"
               placeholder="e.g. Two extra screws were opened and not used — they're back in the set."
               style={{ width: '100%', boxSizing: 'border-box', padding: '10px 12px', border: `1px solid ${BORDER}`, borderRadius: 10, fontSize: 16, fontFamily: 'inherit', color: NAVY, resize: 'vertical' }} />
-            <span style={{ display: 'block', fontSize: 12, color: MUTED, marginTop: 4 }}>Goes in each distributor's email, above your signature.</span>
+            <span style={{ display: 'block', fontSize: 12, color: MUTED, marginTop: 4 }}>Goes in the emails ticked below, above your signature.</span>
           </label>
+          {/* Who the note is for (Brent, 11 Dec 2026): a note about implants
+              never goes to the Boost or DTBV email unless ticked. */}
+          {noteKeys.length > 0 && (
+            <div data-note-for style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+              {noteKeys.map(k => {
+                const on = noteTargets.includes(k)
+                const label = (DISTRIBUTOR_OPTIONS.find(o => o.key === k) || {}).label || k
+                return (
+                  <button key={k} type="button" data-note-to={k} aria-pressed={on}
+                    onClick={() => setNoteFor(on ? noteTargets.filter(x => x !== k) : [...noteTargets, k])}
+                    style={{ fontSize: 13, fontWeight: 600, padding: '6px 12px', minHeight: 36, borderRadius: 999, cursor: 'pointer',
+                      border: `1px solid ${on ? TEAL : BORDER}`, background: on ? colour.accentSoft : 'white', color: on ? NAVY : MUTED }}>
+                    {on ? '✓ ' : ''}{label}
+                  </button>
+                )
+              })}
+            </div>
+          )}
           <button onClick={() => confirmAndSend()} disabled={busy || sendable.length === 0 || Boolean(duplicate) || loanBlocked}
             style={{ width: '100%', padding: 15, background: (busy || sendable.length === 0 || loanBlocked) ? '#c8d2dc' : TEAL, color: 'white', border: 'none', borderRadius: 12, fontSize: 15, fontWeight: 700, cursor: (busy || sendable.length === 0) ? 'default' : 'pointer', margin: '18px 0 10px' }}>
             {busy ? 'Saving and sending…' : `Confirm — file to Dropbox & email${sendable.length ? ` (${sendable.length} item${sendable.length === 1 ? '' : 's'})` : ''}`}
