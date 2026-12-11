@@ -94,6 +94,15 @@ function shortRead(code, rk, rowDescription, words) {
   return want.split(',').length >= 2 && want === sizesIn(rowDescription)
 }
 
+/** A hyphenated code with leading zeros off its last part, or '' ("55-ST-005120" → "55ST|5120"). */
+function unpadded(code) {
+  const parts = String(code || '').toUpperCase().split(/[-\s]+/).filter(Boolean)
+  if (parts.length < 2) return ''
+  const last = parts.pop().replace(/[^A-Z0-9]/g, '').replace(/^0+(?=\d)/, '')
+  const head = parts.join('').replace(/[^A-Z0-9]/g, '')
+  return head && last ? `${head}|${last}` : ''
+}
+
 export function listedCodeFor(code, dist, book, index = indexPriceBook(book), { hospital = '', words = '', named = words } = {}) {
   const k = codeKey(code)
   if (!k || !book) return null
@@ -121,6 +130,9 @@ export function listedCodeFor(code, dist, book, index = indexPriceBook(book), { 
       if (oneApart(k, rk) || (k.length >= 6 && rk.startsWith(k) && rk.length - k.length <= 3)) found.set(rk, r.code)
       // The maker's prefix left off (Brent, 10 Dec 2026: "12-1065" for SEA-12-1065).
       else if (k.length >= 5 && rk.endsWith(k) && /^\d?[A-Z]{2,4}$/.test(rk.slice(0, rk.length - k.length))) found.set(rk, r.code)
+      // Zeros padded into the last part (Brent, 11 Dec 2026: a Reform rod read
+      // "55-ST-005120" for the list's 55-ST-5120).
+      else if (unpadded(code) && unpadded(code) === unpadded(r.code)) found.set(rk, r.code)
     }
   }
   // Two near codes (Brent, 11 Dec 2026: "AB0955-00.06" fits both the 60 and

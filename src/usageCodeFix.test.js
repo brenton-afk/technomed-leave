@@ -140,3 +140,14 @@ describe('two digits swapped', () => {
     expect(priceCheckCase([{ referenceCode: 'SEA-MM2-003201', distributorKey: 'device' }], fbook)[0].referenceCode).toBe('SEA-MM2-003201')
   })
 })
+
+describe('zeros padded into the last part (Brent, 11 Dec 2026)', () => {
+  const rbook = { lists: { e4: [
+    { code: '55-ST-5120', description: '3.5 x 120mm Straight Rod, Titanium' },
+    { code: '55-ST-5020', description: '3.5 x 20mm Straight Rod, Titanium' }
+  ] } }
+  it('55-ST-005120 is 55-ST-5120', () => {
+    const [a] = priceCheckCase([{ referenceCode: '55-ST-005120', distributorKey: 'e4', quantity: 2 }], rbook)
+    expect(a.referenceCode).toBe('55-ST-5120')
+  })
+})

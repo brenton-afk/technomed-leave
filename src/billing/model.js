@@ -135,6 +135,12 @@ export function priceLine(item, book, index = indexPriceBook(book), { hospital =
     if (inCage) return { ...base, ...lineBase, status: 'priced', unit: 0, amount: 0, included: true, why: inCage.why }
     if (sameDist) return unpriced('other-hospital', `Only on ${LIST_LABELS[sameDist.list]} — no ${priceClass(hospital) === 'RHH' ? 'RHH' : 'private hospital'} price`, lineBase)
     if (hits.length) return unpriced('other-distributor', `This code is on ${LIST_LABELS[hits[0].list] || hits[0].list}'s list, not ${distributorName(dist)}'s`, lineBase)
+    // A Reform straight rod not on the list costs what a prelordosed one does
+    // (Brent, 11 Dec 2026).
+    if (d === 'e4' && /^55S[TC]/.test(codeKey(code))) {
+      const bent = lists.flatMap(l => book.lists[l] || []).find(r => /^55LT/.test(codeKey(r.code)) && r.price > 0)
+      if (bent && qty) return { ...base, ...lineBase, list: 'e4', listLabel: LIST_LABELS.e4 || 'E4 Surgical', status: 'priced', unit: bent.price, amount: round2(bent.price * qty), why: 'Not on the list — priced as a prelordosed Reform rod' }
+    }
     return unpriced('not-listed', `Not on ${distributorName(dist)}'s price list`, lineBase)
   }
 
