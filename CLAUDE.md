@@ -5075,7 +5075,9 @@ a template, and a fixed-amount allowance on one (Aimee's Motor Vehicle
 Allowance) is not a problem. Call-ins still reach pay through the payslip
 route. Also fixed: `getAllTimesheets` de-duplicates `timesheet:index` (a race
 in `saveTimesheet`'s lrem+lpush had every approved record, and its payslip
-extras, listed twice); leave types are read from **`/PayItems`** — payroll
+extras, listed twice) — and since 13 Dec 2026 by person and fortnight too,
+because approval saves one record under both the submitted and the approved
+key (Aimee's and Mat's call-ins were still listed twice; `timesheetIndexTwice.test.js`); leave types are read from **`/PayItems`** — payroll
 1.0 has no `/LeaveTypes` (404), which had left TOIL with no id (Mat's TOIL
 taken); the approval note compares refused items by pay item, not rate id
 (the swapped Call in made Aimee's say "accepted" when it went to the payslip);

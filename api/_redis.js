@@ -432,7 +432,17 @@ export async function getAllTimesheets(limit = 100) {
     const data = await redis('get', k)
     return data ? JSON.parse(data) : null
   }))
-  return records.filter(Boolean)
+  // And one person's fortnight, one record (Brent, 13 Dec 2026: Aimee's and
+  // Mat's call-ins twice in the pay-run checklist). Approval writes the same
+  // record under both the submitted and the approved key, both saying
+  // approved — the index lists both. The newest saved wins.
+  const seen = new Set()
+  return records.filter(Boolean).filter(r => {
+    const id = `${String(r.email || '').toLowerCase()}|${r.periodStart}`
+    if (seen.has(id)) return false
+    seen.add(id)
+    return true
+  })
 }
 
 /**
