@@ -40,3 +40,5 @@ export function flagsFor(record) {
 
 /** Whether Approve all must leave this one for Erin to open. */
 export const needsDecision = record => record?.overtimeClaim?.status === 'pending'
+  // An on-call weekend claimed off the roster (13 Dec 2026) is looked at, not waved through.
+  || Boolean(record?.status === 'submitted' && record?.onCallClaimed?.length)

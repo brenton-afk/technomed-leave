@@ -5276,6 +5276,17 @@ draws the row read-only from `action=callins` (`onCall.byDay`, 17:00 Fri –
 submit `withRosterOnCall` replaces the row with the calendar's hours (anybody
 else's is emptied; a roster that cannot be read leaves it empty with a
 warning). The rate is Xero's. The call-in item is labelled "Call-in".
+**A weekend not on the roster is claimed by tapping it** (April, 13 Dec
+2026: "couldn't add my on call hours last weekend and Friday just gone" — her
+orthopaedic on-call is on no calendar the portal reads, so the row stayed
+empty). For anyone `paidOnCall`, a weekend or holiday day with nothing from the
+roster is a **+** button on the on-call row (`data-on-call-claim`): a tap fills
+the whole weekend at the roster's hours (`weekendDaysOf`), a second tap takes it
+off. On submit `withRosterOnCall` keeps it through `claimedWeekends` in
+`onCall.js` (whole weekends, `weekendHours`, never a typed number, never over a
+weekend the roster gives them), records `onCallClaimed` and a warning "… claimed
+— not on the roster, check before approving"; such a timesheet is left out of
+Approve all (`needsDecision`). `clinicalPlan/onCallClaim.test.js`.
 **Call-ins are counted by tapping** (Brent, same day: "tap call ins as a
 button on the day … tallies the number"): the `call_in` row is a tap-to-add
 button per day (`data-call-in-add`, with a − to take one off). Xero's Call-in

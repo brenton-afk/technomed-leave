@@ -28,7 +28,7 @@ import { toilBalanceFor, compareWithXero, toilLedgerFor, leaveOnDays } from '../
 import { normaliseEntries, validate, totals } from '../_timesheetValidate.js'
 import { toilOverflow, overtimeOverflow, overtimeToToil, contractFor } from '../../src/timesheetRules.js'
 import {
-  onCallHoursFor, totalHours as onCallTotal, paidOnCall, paysCallIns
+  onCallHoursFor, totalHours as onCallTotal, paidOnCall, paysCallIns, claimedWeekends
 } from '../../src/clinicalPlan/onCall.js'
 import { callInsFor, COVERED_HOURS } from '../../src/clinicalPlan/callIn.js'
 import { periodFor, currentPeriod, recentPeriods, isValidPeriodStart } from '../_fortnight.js'
@@ -383,7 +383,7 @@ async function handleSubmit(req, res, session) {
       toilTaken: totalOf(toilTaken),
       overtimeClaim: overtimeClaim ? { hours: overtimeClaim.hours } : null,
       toilBanked: overflow.moved.length ? overflow.excess : 0,
-      warnings: [...check.warnings, ...(roster.warning ? [roster.warning] : [])],
+      warnings: [...check.warnings, ...(roster.warning ? [roster.warning] : []), ...roster.claimed.map(claimWarning)],
       totals: check.totals
     })
   }
@@ -407,6 +407,7 @@ async function handleSubmit(req, res, session) {
     periodEnd: period.end,
     days: period.days,
     entries,
+    onCallClaimed: roster.claimed,
     categories: categories.map(c => ({ key: c.key, label: c.label, unit: c.unit, earningsRateID: c.earningsRateID })),
     totals: check.totals,
     warnings: [
@@ -414,6 +415,7 @@ async function handleSubmit(req, res, session) {
       ...(overflow.moved.length ? [`${overflow.excess}h over the ${overflow.limit}h fortnight banked as TOIL`] : []),
       ...(overtimeClaim ? [`${overtimeClaim.hours}h over the ${overtimeClaim.limit}h fortnight claimed as overtime at double time — needs Erin's approval`] : []),
       ...(roster.warning ? [roster.warning] : []),
+      ...roster.claimed.map(claimWarning),
       ...(xero.skipped ? [xero.existingDraft
         ? `Xero already has a ${String(xero.existingDraft.status || 'draft').toLowerCase()} timesheet for ${staff.name} this fortnight — delete it in Xero so the salary is paid as normal`
         : (xero.refusedRateIds || []).length
@@ -493,17 +495,30 @@ async function periodEvents(period) {
  */
 export async function withRosterOnCall(entries, staff, period, read = periodEvents) {
   const out = { ...entries }
+  const typed = out.on_call || {}
   delete out.on_call
-  if (!paidOnCall(staff.email)) return { entries: out, warning: '' }
+  if (!paidOnCall(staff.email)) return { entries: out, warning: '', claimed: [] }
+  let byDay = {}
+  let warning = ''
   try {
     const { onCallEntries } = await read(period)
-    const byDay = onCallHoursFor(onCallEntries, staff, period.days)
-    if (Object.keys(byDay).length) out.on_call = byDay
-    return { entries: out, warning: '' }
+    byDay = onCallHoursFor(onCallEntries, staff, period.days)
   } catch {
-    return { entries: out, warning: 'On-call hours could not be read from the roster — add them in the pay run if this was an on-call fortnight' }
+    warning = 'On-call hours could not be read from the roster — check any on-call weekends claimed below'
   }
+  // A weekend the roster does not show, claimed by tapping it (April, 13 Dec
+  // 2026) — whole weekends at the roster's hours, never a typed number, and
+  // flagged for Erin. See claimedWeekends in src/clinicalPlan/onCall.js.
+  const claim = claimedWeekends(typed, byDay, period.days)
+  const merged = { ...claim.byDay, ...byDay }
+  if (Object.keys(merged).length) out.on_call = merged
+  return { entries: out, warning, claimed: claim.weekends }
 }
+
+const shortDay = d => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
+
+/** The line Erin sees for each weekend claimed off the roster. */
+export const claimWarning = w => `On call ${shortDay(w.from)} – ${shortDay(w.to)} (${w.hours}h) claimed — not on the roster, check before approving`
 
 /**
  * What the person filing might need to claim.

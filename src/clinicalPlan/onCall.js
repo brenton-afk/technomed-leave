@@ -179,3 +179,52 @@ export function paysCallIns(email) {
   const e = String(email || '').toLowerCase()
   return Boolean(STAFF.find(s => String(s.email).toLowerCase() === e)?.paidCallIns)
 }
+
+/**
+ * A weekend on call the roster does not show (April, 13 Dec 2026: "couldn't
+ * add my on call hours last weekend and Friday just gone" — the orthopaedic
+ * on-call is on no calendar the portal reads, so her row stayed empty and
+ * could not be typed in).
+ *
+ * The person taps a day of the weekend; the whole weekend is claimed, at the
+ * same hours the roster would give it (`weekendHours`), never a typed number.
+ * Only for days that belong to a weekend or holiday run, only where the
+ * roster gives this person nothing that weekend, and only inside the period.
+ * Erin sees each claim on the timesheet before she approves.
+ *
+ * @param {Record<string, number>} typed   the on-call row as sent
+ * @param {Record<string, number>} roster  the roster's hours for this person
+ * @param {string[]} days  the period's dates
+ * @returns {{byDay: Record<string, number>, weekends: Array<{from: string, to: string, hours: number}>}}
+ */
+export function claimedWeekends(typed, roster, days) {
+  const inPeriod = new Set(days || [])
+  const byDay = {}
+  const weekends = []
+  const seen = new Set()
+  for (const [day, value] of Object.entries(typed || {}).sort()) {
+    if (!(Number(value) > 0) || !inPeriod.has(day) || roster?.[day]) continue
+    const spread = weekendHours(day)
+    if (!(day in spread)) continue
+    const dates = Object.keys(spread).sort()
+    if (seen.has(dates[0])) continue
+    seen.add(dates[0])
+    if (dates.some(d => roster?.[d])) continue
+    let hours = 0
+    for (const d of dates) {
+      if (!inPeriod.has(d)) continue
+      byDay[d] = spread[d]
+      hours += spread[d]
+    }
+    if (hours) weekends.push({ from: dates.find(d => inPeriod.has(d)), to: [...dates].reverse().find(d => inPeriod.has(d)), hours })
+  }
+  return { byDay, weekends }
+}
+
+/** The days a tap on `day` claims or unclaims: that weekend's, inside the period. */
+export function weekendDaysOf(day, days) {
+  const spread = weekendHours(day)
+  if (!(day in spread)) return {}
+  const inPeriod = new Set(days || [])
+  return Object.fromEntries(Object.entries(spread).filter(([d]) => inPeriod.has(d)))
+}

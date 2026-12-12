@@ -6,6 +6,7 @@ import { useIsDesktop } from '../design/viewport.js'
 import { toilOverflow, overtimeOverflow, overtimeKeyOf, contractFor, fortnightBalance, spreadShortfall } from '../timesheetRules.js'
 import { holidaysAmong } from '../publicHolidays.js'
 import { workPatternFor } from '../staffConfig.js'
+import { weekendDaysOf } from '../clinicalPlan/onCall.js'
 import { TOIL_TAKEN, earnsToil, totalOf, toilTakenCheck } from '../timesheetLeave.js'
 
 
@@ -490,7 +491,13 @@ export default function Timesheets({ user, onBack, actAs = null }) {
           // On-call hours are the roster's (Brent, 14 Nov 2026) — put on the
           // grid as the calendar has them, replacing anything there.
           if (d.onCall) {
-            setEntries(prev => ({ ...prev, on_call: { ...(d.onCall.byDay || {}) } }))
+            // A weekend claimed off the roster (13 Dec 2026) stays from the draft.
+            setEntries(prev => {
+              const roster = d.onCall.byDay || {}
+              const kept = Object.fromEntries(Object.entries(prev.on_call || {})
+                .filter(([day, v]) => Number(v) > 0 && !roster[day]))
+              return { ...prev, on_call: { ...kept, ...roster } }
+            })
           }
           // Logged on the server just now (Brent, 7 Nov 2026): put the same
           // call-ins on the grid on screen, which was read before they were.
@@ -1039,6 +1046,12 @@ export default function Timesheets({ user, onBack, actAs = null }) {
             them. */}
         {/* No on-call note (Brent, 15 Nov 2026): it is automatic — the row on
             the grid is enough. */}
+        {onCallCategory && (
+          <div data-on-call-hint style={{ fontSize: 12.5, color: MUTED, lineHeight: 1.45, marginBottom: 8 }}>
+            On call a weekend that isn't on the roster? Tap <strong style={{ color: NAVY }}>+</strong> on
+            that weekend's on-call row — the whole weekend is added, and Erin checks it.
+          </div>
+        )}
 
         {callInCategory && visibleCallIns.filter(c => days.indexOf(c.day) >= activeWeek * 7 && days.indexOf(c.day) < activeWeek * 7 + 7).map(c => (
           <div key={c.id} data-call-in={c.auto ? 'logged' : 'offered'} style={{ background: '#f4eefa', border: '1px solid rgba(142,36,170,0.25)', borderRadius: 10, padding: '11px 13px', marginBottom: 8 }}>
@@ -1131,8 +1144,32 @@ export default function Timesheets({ user, onBack, actAs = null }) {
                 }
                 // The roster's hours: shown, never typed (14 Nov 2026).
                 if (cat.key === 'on_call') {
+                  const fromRoster = Boolean(onCall?.byDay?.[day])
+                  const span = fromRoster ? {} : weekendDaysOf(day, period?.days || [])
+                  const cellStyle = { minHeight: 44, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, fontWeight: 700, color: value ? tint : MUTED, background: value ? '#f4eefa' : 'transparent', border: `1px dashed ${value ? 'rgba(142,36,170,0.35)' : BORDER}` }
+                  // A weekend the roster does not show (April, 13 Dec 2026):
+                  // a tap claims the whole weekend at the roster's hours, a
+                  // second tap takes it off. Erin sees the claim.
+                  if (!fromRoster && Object.keys(span).length) {
+                    return (
+                      <button key={day} type="button" data-on-call-claim={day}
+                        aria-label={value ? `Take the on-call weekend of ${day} off` : `I was on call the weekend of ${day}`}
+                        onClick={() => setEntries(prev => {
+                          const row = { ...(prev.on_call || {}) }
+                          const on = !(Number(row[day]) > 0)
+                          for (const [d, h] of Object.entries(span)) {
+                            if (onCall?.byDay?.[d]) continue
+                            if (on) row[d] = h; else delete row[d]
+                          }
+                          return { ...prev, on_call: row }
+                        })}
+                        style={{ ...cellStyle, cursor: 'pointer', fontFamily: 'inherit', borderStyle: value ? 'solid' : 'dashed', padding: 0 }}>
+                        {value || '+'}
+                      </button>
+                    )
+                  }
                   return (
-                    <div key={day} data-on-call-cell style={{ minHeight: 44, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, fontWeight: 700, color: value ? tint : MUTED, background: value ? '#f4eefa' : 'transparent', border: `1px dashed ${value ? 'rgba(142,36,170,0.35)' : BORDER}` }}>
+                    <div key={day} data-on-call-cell style={cellStyle}>
                       {value || '·'}
                     </div>
                   )

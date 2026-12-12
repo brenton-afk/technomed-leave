@@ -125,3 +125,22 @@ describe('an after-hours call-in tapped on the case (Brent, 16 Nov 2026)', () =>
     await expect(setCaseCallIn(STAFF.find(p => p.firstName === 'Brent'), { id: 'e', day: '2026-11-07', on: true }, 'Brent')).rejects.toMatchObject({ status: 400 })
   })
 })
+
+describe('an on-call weekend not on the roster (April, 13 Dec 2026)', () => {
+  const period = { start: '2026-11-30', end: '2026-12-13', days: Array.from({ length: 14 }, (_, i) => new Date(Date.UTC(2026, 10, 30 + i)).toISOString().slice(0, 10)) }
+  const none = async () => ({ onCallEntries: [{ title: 'Ben on Call 5:00 pm Fri - 7:30am Mon', date: '2026-12-04' }] })
+  const april = { email: 'april@technomed.com.au', firstName: 'April' }
+
+  it('keeps the weekend she tapped, at the roster hours, and says so', async () => {
+    const { claimWarning } = await import('./timesheet/agent.js')
+    const out = await withRosterOnCall({ on_call: { '2026-12-05': 24, '2026-12-11': 7 } }, april, period, none)
+    expect(Object.values(out.entries.on_call).reduce((a, b) => a + b, 0)).toBe(62 + 55)
+    expect(out.claimed).toHaveLength(2)
+    expect(claimWarning(out.claimed[0])).toMatch(/not on the roster/)
+  })
+
+  it('still empties it for someone not paid on-call', async () => {
+    const out = await withRosterOnCall({ on_call: { '2026-12-05': 24 } }, { email: 'brenton@technomed.com.au', firstName: 'Brent' }, period, none)
+    expect(out.entries.on_call).toBeUndefined()
+  })
+})
