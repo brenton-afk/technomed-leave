@@ -17,7 +17,7 @@ describe('leave cancelled in the portal', () => {
     })
     expect(out.rows).toHaveLength(0)
     expect(out.total).toBe(0)
-    expect(out.notes.join(' ')).toMatch(/cancelled in the portal but is still in Xero/)
+    expect(out.notes.join(' ')).toMatch(/cancelled in the portal but Xero would not take it out/)
   })
 
   it('matches by day and type when the record has no Xero id', () => {

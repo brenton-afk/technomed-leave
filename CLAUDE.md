@@ -3210,6 +3210,18 @@ what the team already writes by hand. Notably, **`api/auth/pin.js` imports it ac
    matching a cancelled record (by `xero.id`, else same days and type) and notes
    "cancelled in the portal but is still in Xero — delete it there".
    `src/timesheetLeaveCancelled.test.js`.
+   **…and the portal takes it out of Xero itself** (Brent, 12 Dec 2026: "I
+   don't want to have to update Xero separately to the portal"). Payroll AU
+   has `POST /LeaveApplications/{id}/reject` (`rejectXeroLeave` in
+   `_xeroClient.js`; the leave stays in Xero as rejected and is not paid).
+   Cancel calls it straight away (`takeCancelledOutOfXero` in
+   `api/_leaveXeroRemove.js`, `xeroRemoved` on the record); the timesheet read
+   (`leaveFor` in `api/timesheet/agent.js`) finds any cancelled leave Xero
+   still holds (`cancelledStillInXero`) and rejects it; `overlappingXeroLeave`
+   leaves rejected applications out (`isRejectedLeave`). Only if Xero refuses
+   (e.g. already paid) does Admin → Leave show **Take it out of Xero**
+   (`data-xero-remove-now`) and **Removed in Xero by hand** (`manual`).
+   `api/leaveXeroRemove.test.js`.
 
 7. **My leave** (Toni, 26 Nov 2026: "the ME section of portal could hold all
    future leave dates for yourself that have been requested and already

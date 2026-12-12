@@ -271,21 +271,22 @@ export default function AdminPortal({ user, section, onExit }) {
       setCancelling(null); setCancelNote('')
       await fetchApplications()
       const problems = [data.calendarError && `Calendar: ${data.calendarError}`, data.emailError && `Email: ${data.emailError}`].filter(Boolean)
+      if (data.xeroError) problems.push(`Xero: ${data.xeroError}`)
       if (problems.length) setError(`Cancelled, but some steps failed — ${problems.join(' · ')}`)
       setNotice(`Leave cancelled for ${app.name}.${data.calendarResult?.removed ? ' Taken off the calendar.' : ''}${!data.emailError ? ' Emailed.' : ''}`
-        + (data.xeroToRemove ? ' It is still in Xero — delete it there, then tap Removed in Xero.' : ''))
+        + (data.xeroRemoved ? ' Taken out of Xero.' : data.xeroToRemove ? ' Xero would not take it out — tap Try again below.' : ''))
     } catch (err) {
       setError('Cancel failed: ' + err.message)
     }
     setActionLoading(null)
   }
 
-  async function markXeroRemoved(app) {
+  async function markXeroRemoved(app, manual = false) {
     setActionLoading(app.id + 'xero-removed')
     try {
       const res = await fetch('/api/admin/action', {
         method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders },
-        body: JSON.stringify({ id: app.id, action: 'xero-removed' })
+        body: JSON.stringify({ id: app.id, action: 'xero-removed', manual })
       })
       const data = await res.json()
       if (data.error) throw new Error(data.error)
@@ -442,17 +443,23 @@ export default function AdminPortal({ user, section, onExit }) {
             {app.status === 'cancelled' && app.cancelled?.xeroToRemove && (
               <div data-xero-to-remove style={{ padding:'10px 16px', borderTop:'1px solid rgba(26,43,74,0.06)', display:'flex', alignItems:'center', gap:10, flexWrap:'wrap' }}>
                 <div style={{ flex:'1 1 220px', fontSize:12.5, color:'#c0392b', lineHeight:1.45 }}>
-                  Still in Xero — delete this leave in Xero (Payroll → Leave), or it will still be paid as leave.
+                  Still in Xero — the portal could not take it out yet. Try again, or if you have deleted it in Xero yourself, say so.
                 </div>
-                <button onClick={() => markXeroRemoved(app)} disabled={actionLoading === app.id + 'xero-removed'} data-xero-removed={app.id}
+                {app.xero?.id && (
+                  <button onClick={() => markXeroRemoved(app)} disabled={actionLoading === app.id + 'xero-removed'} data-xero-remove-now={app.id}
+                    style={{ padding:'8px 14px', background:'#042746', color:'white', border:'none', borderRadius:8, fontSize:13, fontWeight:600, cursor:'pointer' }}>
+                    {actionLoading === app.id + 'xero-removed' ? 'Taking it out…' : 'Take it out of Xero'}
+                  </button>
+                )}
+                <button onClick={() => markXeroRemoved(app, true)} disabled={actionLoading === app.id + 'xero-removed'} data-xero-removed={app.id}
                   style={{ padding:'8px 14px', background:'white', color:'#042746', border:'1px solid rgba(26,43,74,0.25)', borderRadius:8, fontSize:13, fontWeight:600, cursor:'pointer' }}>
-                  Removed in Xero ✓
+                  Removed in Xero by hand ✓
                 </button>
               </div>
             )}
             {app.status === 'cancelled' && app.cancelled?.xeroRemoved && (
               <div style={{ padding:'8px 16px', borderTop:'1px solid rgba(26,43,74,0.06)', fontSize:12, color:'#6b7a8d' }}>
-                Removed in Xero by {app.cancelled.xeroRemoved.by} on {new Date(app.cancelled.xeroRemoved.at).toLocaleDateString('en-AU')}
+                Taken out of Xero by {app.cancelled.xeroRemoved.by} on {new Date(app.cancelled.xeroRemoved.at).toLocaleDateString('en-AU')}
               </div>
             )}
             {app.status === 'approved' && (

@@ -355,6 +355,9 @@ export async function overlappingXeroLeave(token, tenantId, employeeId, startDat
   const data = await xeroGet(`/LeaveApplications?where=${where}`, token, tenantId)
   return (data.LeaveApplications || [])
     .filter(app => app.EmployeeID === undefined || app.EmployeeID === employeeId)
+    // A rejected application (cancelled leave the portal took out of Xero) is
+    // not leave any more.
+    .filter(app => !isRejectedLeave(app))
     .map(app => ({
       id: app.LeaveApplicationID,
       title: app.Title || '',
@@ -364,6 +367,33 @@ export async function overlappingXeroLeave(token, tenantId, employeeId, startDat
       hours: (app.LeavePeriods || []).reduce((s, p) => s + Number(p.NumberOfUnits || 0), 0)
     }))
     .filter(app => app.start && app.end && app.start <= endDate && app.end >= startDate)
+}
+
+/** Every period of the application rejected: Xero will not pay it. */
+export function isRejectedLeave(app) {
+  const periods = app?.LeavePeriods || []
+  return periods.length > 0 && periods.every(p => String(p.LeavePeriodStatus || '').toUpperCase() === 'REJECTED')
+}
+
+const XERO_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * Take leave out of Xero (Brent, 12 Dec 2026: "I don't want to have to update
+ * Xero separately to the portal"). Payroll AU's
+ * POST /LeaveApplications/{id}/reject — the leave stays on record in Xero as
+ * rejected and is not paid. A leave period already processed in a pay run is
+ * Xero's to refuse; the error says so.
+ */
+export async function rejectXeroLeave(leaveApplicationID, auth = null) {
+  if (!XERO_ID.test(String(leaveApplicationID || ''))) throw new Error('This leave has no Xero record to take out')
+  const { token, tenantId } = auth || await getXeroToken()
+  const res = await fetch(`${XERO_API_BASE}/LeaveApplications/${leaveApplicationID}/reject`, {
+    method: 'POST',
+    headers: { ...xeroHeaders(token, tenantId), 'Content-Type': 'application/json' }
+  })
+  const { ok, error } = await readXero(res, 'Taking the leave out of Xero')
+  if (!ok) throw new Error(error)
+  return { removed: true, leaveApplicationID }
 }
 
 /** Thrown when Xero already has leave over these dates. Not sent; nothing doubled. */

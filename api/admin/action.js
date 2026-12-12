@@ -2,6 +2,7 @@ import { getApplication, updateApplicationStatus, redisSetBody, redis } from '..
 import { requireAdmin } from '../_auth.js'
 import { submitToXero } from '../_xeroClient.js'
 import { amendXeroLeave } from '../_xeroClient.js'
+import { takeCancelledOutOfXero } from '../_leaveXeroRemove.js'
 import { addCalendarEvent, updateLeaveEvent, removeLeaveEvent } from '../_googleCalendar.js'
 import { sendApprovalEmail, sendDeclineEmail, sendLeaveAmendedEmail, sendLeaveCancelledEmail } from '../_email.js'
 import { cleanLeaveHours, totalHours } from '../../src/leaveHours.js'
@@ -47,7 +48,7 @@ export default async function handler(req, res) {
   if (action === 'amend') return amend(req, res, application, session)
   // ── Cancel: keep the record (Erin, 1 Dec 2026) ──
   if (action === 'cancel') return cancel(req, res, application, session)
-  if (action === 'xero-removed') return xeroRemoved(res, application, session)
+  if (action === 'xero-removed') return xeroRemoved(res, application, session, Boolean(req.body?.manual))
 
   if (application.status !== 'pending') {
     return res.status(409).json({ error: `Application has already been ${application.status}` })
@@ -239,9 +240,10 @@ async function amend(req, res, application, session) {
 // leave:pending / leave:approved onto leave:cancelled, so nothing that counts
 // leave (balances, timesheets, who's where) counts it, and kept whole with who,
 // when, the note and what it was. Approved leave also comes off the calendar.
-// Xero is not changed by the portal: the payroll API this portal uses cannot
-// cancel a leave application, so leave that reached Xero is flagged "still in
-// Xero" until someone deletes it there and taps "Removed in Xero".
+// Leave that reached Xero is taken out of it too — rejected through the payroll
+// API (Brent, 12 Dec 2026: "I don't want to have to update Xero separately to
+// the portal"). Only if Xero refuses is it flagged "still in Xero", with Try
+// again and, as a last resort, "Removed in Xero by hand".
 export function cancelledRecord(application, { by, note, at = new Date().toISOString() }) {
   const wasStatus = application.status
   return {
@@ -282,18 +284,33 @@ async function cancel(req, res, application, session) {
         if (!calendarResult.removed) calendarError = 'The calendar entry could not be found — delete it in Google Calendar by hand.'
       } catch (err) { calendarError = err.message }
     }
-    try { await sendLeaveCancelledEmail(next, `${note} (cancelled by ${by})`) } catch (err) { emailError = err.message }
-    return res.status(200).json({ success: true, status: 'cancelled', application: next,
-      xeroToRemove: next.cancelled.xeroToRemove, calendarResult, calendarError, emailError })
+    let saved = next, xeroRemoved = false, xeroError = null
+    if (next.cancelled.xeroToRemove && fresh.xero?.id) {
+      try {
+        saved = await takeCancelledOutOfXero(next, { by: `${by}, through the portal` })
+        xeroRemoved = true
+      } catch (err) { xeroError = err.message }
+    }
+    try { await sendLeaveCancelledEmail(saved, `${note} (cancelled by ${by})`) } catch (err) { emailError = err.message }
+    return res.status(200).json({ success: true, status: 'cancelled', application: saved,
+      xeroToRemove: saved.cancelled.xeroToRemove, xeroRemoved, xeroError, calendarResult, calendarError, emailError })
   } finally {
     await redis('del', claim).catch(() => {})
   }
 }
 
-/** Someone deleted the cancelled leave in Xero by hand. */
-async function xeroRemoved(res, application, session) {
+/** Take the cancelled leave out of Xero now — or, with `manual`, say someone did it by hand. */
+async function xeroRemoved(res, application, session, manual = false) {
   if (application.status !== 'cancelled' || !application.cancelled) return res.status(409).json({ error: 'Not a cancelled application' })
   const by = STAFF.find(s => s.email === session.email)?.firstName || session.email
+  if (!manual && application.xero?.id) {
+    try {
+      const saved = await takeCancelledOutOfXero(application, { by: `${by}, through the portal` })
+      return res.status(200).json({ success: true, application: saved, xeroRemoved: true })
+    } catch (err) {
+      return res.status(502).json({ error: `Xero would not take it out: ${err.message}`, canMarkByHand: true })
+    }
+  }
   const next = { ...application, cancelled: { ...application.cancelled, xeroToRemove: false, xeroRemoved: { by, at: new Date().toISOString() } } }
   await redisSetBody(`leave:${application.id}`, JSON.stringify(next))
   return res.status(200).json({ success: true, application: next })

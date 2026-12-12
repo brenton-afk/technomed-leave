@@ -20,8 +20,9 @@ import {
   overlappingXeroLeave, submitToXero, listLeaveTypes, getEmployee, FALLBACK_LEAVE_TYPE_IDS
 } from '../_xeroClient.js'
 import { redis, redisSetBody } from '../_redis.js'
+import { takeCancelledOutOfXero } from '../_leaveXeroRemove.js'
 import {
-  TOIL_TAKEN, earnsToil, leaveForPeriod, cleanToilTaken, totalOf, toilTakenCheck, runsOf, futureDays
+  TOIL_TAKEN, earnsToil, leaveForPeriod, cancelledStillInXero, cleanToilTaken, totalOf, toilTakenCheck, runsOf, futureDays
 } from '../../src/timesheetLeave.js'
 import { toilBalanceFor, compareWithXero, toilLedgerFor, leaveOnDays } from '../../src/clinicalPlan/toil.js'
 import { normaliseEntries, validate, totals } from '../_timesheetValidate.js'
@@ -999,6 +1000,15 @@ async function leaveFor(person, period, leaveIn = null) {
     if (!nameOf.has(FALLBACK_LEAVE_TYPE_IDS.SICK)) nameOf.set(FALLBACK_LEAVE_TYPE_IDS.SICK, 'Personal Leave')
     xero = xero.map(x => ({ ...x, typeName: nameOf.get(x.leaveTypeId) || '' }))
     xeroRead = true
+    // Leave cancelled in the portal that Xero still holds is taken out of Xero
+    // here, so nobody has to delete it there (Brent, 12 Dec 2026). One that
+    // Xero refuses stays in the list and leaveForPeriod notes it.
+    for (const { record, xeroId } of cancelledStillInXero({ leave, xero, email: person.email })) {
+      try {
+        await takeCancelledOutOfXero(record, { xeroId, auth: { token, tenantId } })
+        xero = xero.filter(x => x.id !== xeroId)
+      } catch { /* left for the note and Admin → Leave */ }
+    }
   } catch (err) {
     xeroError = `Xero could not be read, so this shows the portal's own leave records (${err.message})`
   }
