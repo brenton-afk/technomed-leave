@@ -172,6 +172,17 @@ export function paidOnCall(email) {
 }
 
 /**
+ * Whether this person types their own on-call hours (Brent, 13 Dec 2026:
+ * "April needs to be able to put on call hours in ad hoc — she is casual").
+ * `onCallAdHoc` in staffConfig.js. Their row is an ordinary hours row; the
+ * roster still fills any day it gives them that they leave blank.
+ */
+export function onCallAdHoc(email) {
+  const e = String(email || '').toLowerCase()
+  return Boolean(STAFF.find(s => String(s.email).toLowerCase() === e)?.onCallAdHoc)
+}
+
+/**
  * Whether this person is paid call-ins (Brent, 14 Nov 2026: "call ins … are
  * only for April, Ben, Mat and Aimee"). `paidCallIns` in staffConfig.js.
  */

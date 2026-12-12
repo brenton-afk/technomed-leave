@@ -28,7 +28,7 @@ import { toilBalanceFor, compareWithXero, toilLedgerFor, leaveOnDays } from '../
 import { normaliseEntries, validate, totals } from '../_timesheetValidate.js'
 import { toilOverflow, overtimeOverflow, overtimeToToil, contractFor } from '../../src/timesheetRules.js'
 import {
-  onCallHoursFor, totalHours as onCallTotal, paidOnCall, paysCallIns, claimedWeekends
+  onCallHoursFor, totalHours as onCallTotal, paidOnCall, paysCallIns, claimedWeekends, onCallAdHoc
 } from '../../src/clinicalPlan/onCall.js'
 import { callInsFor, COVERED_HOURS } from '../../src/clinicalPlan/callIn.js'
 import { periodFor, currentPeriod, recentPeriods, isValidPeriodStart } from '../_fortnight.js'
@@ -509,6 +509,16 @@ export async function withRosterOnCall(entries, staff, period, read = periodEven
   // A weekend the roster does not show, claimed by tapping it (April, 13 Dec
   // 2026) — whole weekends at the roster's hours, never a typed number, and
   // flagged for Erin. See claimedWeekends in src/clinicalPlan/onCall.js.
+  // A casual (April, 13 Dec 2026) types her own on-call hours, any day, any
+  // amount — kept as typed, the roster filling only days left blank.
+  if (onCallAdHoc(staff.email)) {
+    const own = Object.fromEntries(Object.entries(typed)
+      .filter(([d, v]) => period.days.includes(d) && Number(v) > 0 && Number(v) <= 24)
+      .map(([d, v]) => [d, Number(v)]))
+    const merged = { ...byDay, ...own }
+    if (Object.keys(merged).length) out.on_call = merged
+    return { entries: out, warning, claimed: [] }
+  }
   const claim = claimedWeekends(typed, byDay, period.days)
   const merged = { ...claim.byDay, ...byDay }
   if (Object.keys(merged).length) out.on_call = merged

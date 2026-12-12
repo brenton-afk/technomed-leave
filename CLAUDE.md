@@ -5289,6 +5289,12 @@ off. On submit `withRosterOnCall` keeps it through `claimedWeekends` in
 weekend the roster gives them), records `onCallClaimed` and a warning "… claimed
 — not on the roster, check before approving"; such a timesheet is left out of
 Approve all (`needsDecision`). `clinicalPlan/onCallClaim.test.js`.
+**A casual types her own on-call hours** (Brent, 13 Dec 2026: "April needs
+to be able to put on call hours in ad hoc she is casual" — the weekend tap
+would not take Friday alone). `onCallAdHoc` in `staffConfig.js` (April) /
+`onCall.js`: her on-call row is an ordinary typed hours row (no + buttons, no
+hint), and `withRosterOnCall` keeps what she typed for any day in the period
+(0–24h), the roster filling only days she left blank; no claim warning.
 **Call-ins are counted by tapping** (Brent, same day: "tap call ins as a
 button on the day … tallies the number"): the `call_in` row is a tap-to-add
 button per day (`data-call-in-add`, with a − to take one off). Xero's Call-in

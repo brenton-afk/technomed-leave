@@ -6,7 +6,7 @@ import { useIsDesktop } from '../design/viewport.js'
 import { toilOverflow, overtimeOverflow, overtimeKeyOf, contractFor, fortnightBalance, spreadShortfall } from '../timesheetRules.js'
 import { holidaysAmong } from '../publicHolidays.js'
 import { workPatternFor } from '../staffConfig.js'
-import { weekendDaysOf } from '../clinicalPlan/onCall.js'
+import { weekendDaysOf, onCallAdHoc } from '../clinicalPlan/onCall.js'
 import { TOIL_TAKEN, earnsToil, totalOf, toilTakenCheck } from '../timesheetLeave.js'
 
 
@@ -880,6 +880,8 @@ export default function Timesheets({ user, onBack, actAs = null }) {
     && (!c.auto || Number(entries.call_in?.[c.day] || 0) > 0))
   const callInCategory = categories.find(c => c.key === 'call_in')
   const onCallCategory = categories.find(c => c.key === 'on_call')
+  // A casual types her own on-call hours (April, 13 Dec 2026).
+  const onCallTyped = onCallAdHoc(user?.email)
   const hasToniSplit = categories.some(c => c.key === 'ordinary_toni_admin') && categories.some(c => c.key === 'ordinary_toni_scientific')
 
   return (
@@ -1046,7 +1048,7 @@ export default function Timesheets({ user, onBack, actAs = null }) {
             them. */}
         {/* No on-call note (Brent, 15 Nov 2026): it is automatic — the row on
             the grid is enough. */}
-        {onCallCategory && (
+        {onCallCategory && !onCallTyped && (
           <div data-on-call-hint style={{ fontSize: 12.5, color: MUTED, lineHeight: 1.45, marginBottom: 8 }}>
             On call a weekend that isn't on the roster? Tap <strong style={{ color: NAVY }}>+</strong> on
             that weekend's on-call row — the whole weekend is added, and Erin checks it.
@@ -1143,7 +1145,7 @@ export default function Timesheets({ user, onBack, actAs = null }) {
                   )
                 }
                 // The roster's hours: shown, never typed (14 Nov 2026).
-                if (cat.key === 'on_call') {
+                if (cat.key === 'on_call' && !onCallTyped) {
                   const fromRoster = Boolean(onCall?.byDay?.[day])
                   const span = fromRoster ? {} : weekendDaysOf(day, period?.days || [])
                   const cellStyle = { minHeight: 44, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, fontWeight: 700, color: value ? tint : MUTED, background: value ? '#f4eefa' : 'transparent', border: `1px dashed ${value ? 'rgba(142,36,170,0.35)' : BORDER}` }

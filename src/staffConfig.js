@@ -51,7 +51,7 @@ export const STAFF = [
   // Salaried; no timesheet (Brent, 14 Nov 2026).
   { name: 'Jeremy Sharpen', email: 'jeremy@technomed.com.au', firstName: 'Jeremy', division: 'Orthopaedics', role: 'Director of Orthopaedics', isAdmin: false, hasTimesheets: false, mobileNumber: '' },
   // Casual: enters her hours; paid the on-call allowance and call-ins (14 Nov 2026).
-  { name: 'April Foale', paidOnCall: true, paidCallIns: true, email: 'april@technomed.com.au', firstName: 'April', division: 'Orthopaedics', role: 'Clinical Support Specialist', isAdmin: false, hasTimesheets: true, mobileNumber: '' },
+  { name: 'April Foale', paidOnCall: true, onCallAdHoc: true, paidCallIns: true, email: 'april@technomed.com.au', firstName: 'April', division: 'Orthopaedics', role: 'Clinical Support Specialist', isAdmin: false, hasTimesheets: true, mobileNumber: '' },
   { name: 'Aimee Vulinovich', earnsToil: true, salaried: true, paidOnCall: true, paidCallIns: true, email: 'aimee@technomed.com.au', firstName: 'Aimee', division: 'Spine', role: 'Clinical Support Specialist', isAdmin: false, isClinicalTeam: true, hasTimesheets: true, contract: FULL_TIME_TOIL, phone: '0477 334 561', mobileNumber: '' }
 ]
 /**

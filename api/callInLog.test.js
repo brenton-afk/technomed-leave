@@ -126,10 +126,10 @@ describe('an after-hours call-in tapped on the case (Brent, 16 Nov 2026)', () =>
   })
 })
 
-describe('an on-call weekend not on the roster (April, 13 Dec 2026)', () => {
+describe('an on-call weekend not on the roster (13 Dec 2026)', () => {
   const period = { start: '2026-11-30', end: '2026-12-13', days: Array.from({ length: 14 }, (_, i) => new Date(Date.UTC(2026, 10, 30 + i)).toISOString().slice(0, 10)) }
   const none = async () => ({ onCallEntries: [{ title: 'Ben on Call 5:00 pm Fri - 7:30am Mon', date: '2026-12-04' }] })
-  const april = { email: 'april@technomed.com.au', firstName: 'April' }
+  const april = { email: 'aimee@technomed.com.au', firstName: 'Aimee' }
 
   it('keeps the weekend she tapped, at the roster hours, and says so', async () => {
     const { claimWarning } = await import('./timesheet/agent.js')
@@ -141,6 +141,23 @@ describe('an on-call weekend not on the roster (April, 13 Dec 2026)', () => {
 
   it('still empties it for someone not paid on-call', async () => {
     const out = await withRosterOnCall({ on_call: { '2026-12-05': 24 } }, { email: 'brenton@technomed.com.au', firstName: 'Brent' }, period, none)
+    expect(out.entries.on_call).toBeUndefined()
+  })
+})
+
+describe('a casual types her own on-call hours (April, 13 Dec 2026)', () => {
+  const period = { start: '2026-11-30', end: '2026-12-13', days: Array.from({ length: 14 }, (_, i) => new Date(Date.UTC(2026, 10, 30 + i)).toISOString().slice(0, 10)) }
+  const none = async () => ({ onCallEntries: [] })
+
+  it('keeps any day and any amount she typed, Friday alone included', async () => {
+    const out = await withRosterOnCall({ on_call: { '2026-12-11': 7, '2026-12-02': 3.5, '2026-12-20': 9 } },
+      { email: 'april@technomed.com.au', firstName: 'April' }, period, none)
+    expect(out.entries.on_call).toEqual({ '2026-12-11': 7, '2026-12-02': 3.5 })
+    expect(out.claimed).toEqual([])
+  })
+
+  it('Ben’s row is still the roster’s', async () => {
+    const out = await withRosterOnCall({ on_call: { '2026-12-02': 3.5 } }, { email: 'ben@technomed.com.au', firstName: 'Ben' }, period, none)
     expect(out.entries.on_call).toBeUndefined()
   })
 })
