@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { loadPriceBook, refreshPriceBook, searchPriceBook, LISTS, PRICE_FOLDER, confirmNotes } from './_priceStore.js'
+import { loadPriceBook, refreshPriceBook, searchPriceBook, allLists, PRICE_FOLDER, confirmNotes, uploadPriceList, undoPriceUpload, canUndo } from './_priceStore.js'
 import { readFile } from 'node:fs/promises'
 import { join, normalize } from 'node:path'
 import { requireSession } from './_auth.js'
@@ -917,10 +917,35 @@ async function handlePrices(req, res, session) {
       if (out.skipped) return res.status(409).json({ error: out.skipped })
       return res.status(200).json({ meta: out.meta })
     }
+    const by = staff.firstName || staff.name
+    // A distributor's own price file (13 Dec 2026): checked first, then saved.
+    if (req.query.prices === 'upload') {
+      if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+      const b = req.body || {}
+      const { status, ...out } = await uploadPriceList({ list: b.list, newList: b.newList, lines: b.lines, replace: b.replace === true, file: b.file, preview: b.preview !== false, version: b.version, by })
+      return res.status(status).json(out)
+    }
+    if (req.query.prices === 'undo') {
+      if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+      const { status, ...out } = await undoPriceUpload({ list: String(req.body?.list || ''), by })
+      return res.status(status).json(out)
+    }
     const book = await loadPriceBook({ fresh: req.query.prices === 'status' })
     if (req.query.prices === 'status') {
       const meta = book?.meta ? { ...book.meta, notes: confirmNotes(book.meta.notes) } : null
-      return res.status(200).json({ meta, lists: LISTS.map(l => ({ key: l.key, label: l.label, count: book?.lists?.[l.key]?.length || 0 })), folder: PRICE_FOLDER })
+      const defs = allLists(book?.meta)
+      const undo = await canUndo(defs.map(l => l.key))
+      return res.status(200).json({
+        meta, folder: PRICE_FOLDER,
+        lists: defs.map(l => ({
+          key: l.key, label: l.label, count: book?.lists?.[l.key]?.length || 0,
+          version: book?.meta?.versions?.[l.key] || 0, portal: book?.meta?.portalLists?.[l.key] || null, undo: Boolean(undo[l.key])
+        }))
+      })
+    }
+    // Every list, for "Download as spreadsheet" — the same columns as Toni's workbook.
+    if (req.query.prices === 'book') {
+      return res.status(200).json({ lists: allLists(book?.meta).map(l => ({ key: l.key, label: l.label, lines: book?.lists?.[l.key] || [] })) })
     }
     if (req.query.prices === 'search') return res.status(200).json({ results: searchPriceBook(book, req.query.q) })
     return res.status(400).json({ error: 'Unknown price list action' })

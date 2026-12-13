@@ -1,9 +1,13 @@
 import React, { useEffect, useState } from 'react'
+import PriceUpload from './PriceUpload.jsx'
 
 // ─── Admin → Price lists (Brent, 18 Nov 2026) ────────────────────────────────
 // The distributor price lists the portal keeps (api/_priceStore.js), read from
 // Toni's workbook in Dropbox. What it holds, a search across every list, and
 // Read it again after the spreadsheet changes. Internal only — admins.
+// Since 13 Dec 2026 a distributor's own file can be uploaded (PriceUpload),
+// a list can be put back as it was before its last upload, and every list can
+// be downloaded as one spreadsheet in the workbook's columns.
 
 const money = n => (n == null ? '—' : `$${Number(n).toLocaleString('en-AU', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`)
 const when = iso => (iso ? new Date(iso).toLocaleString('en-AU', { timeZone: 'Australia/Hobart', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')
@@ -33,6 +37,46 @@ export default function PriceLists({ user }) {
       const d = await res.json()
       if (!res.ok) throw new Error(d.error || 'Could not read the workbook')
       await load()
+    } catch (err) { setError(err.message) }
+    setBusy('')
+  }
+
+  async function undo(l) {
+    if (!window.confirm(`Put ${l.label} back as it was before its last upload?`)) return
+    setBusy(`undo-${l.key}`); setError('')
+    try {
+      const res = await fetch('/api/guides?prices=undo', { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ list: l.key }) })
+      const d = await res.json()
+      if (!res.ok) throw new Error(d.error || 'Could not put it back')
+      await load()
+    } catch (err) { setError(err.message) }
+    setBusy('')
+  }
+
+  // Every list as one workbook, a tab each, in Toni's columns.
+  async function download() {
+    setBusy('download'); setError('')
+    try {
+      const res = await fetch('/api/guides?prices=book', { headers: auth })
+      const d = await res.json()
+      if (!res.ok) throw new Error(d.error || 'Could not read the price lists')
+      const ExcelJS = (await import('exceljs')).default
+      const wb = new ExcelJS.Workbook()
+      const HEAD = ['Product range', 'Product type', 'Description', 'Product code', 'Rebate (PL) code', 'Price (AUD)', 'Price setting', 'UDI', 'ARTG', 'Supply', 'Notes']
+      for (const l of d.lists) {
+        const ws = wb.addWorksheet(l.label.replace(/[\\/?*[\]:]/g, ' ').slice(0, 31))
+        ws.addRow(HEAD).font = { bold: true }
+        for (const r of l.lines) ws.addRow([r.range, r.type, r.description, r.code, r.rebate, r.price, r.setting, r.udi, r.artg, r.supply, r.notes])
+        ws.getColumn(6).numFmt = '$#,##0.00'
+        ws.columns.forEach((c, i) => { c.width = [16, 14, 44, 18, 14, 12, 16, 18, 10, 16, 30][i] })
+        ws.views = [{ state: 'frozen', ySplit: 1 }]
+      }
+      const blob = new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(blob)
+      a.download = `TechnoMed price lists ${new Date().toLocaleDateString('en-CA', { timeZone: 'Australia/Hobart' })}.xlsx`
+      document.body.appendChild(a); a.click(); a.remove()
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000)
     } catch (err) { setError(err.message) }
     setBusy('')
   }
@@ -69,8 +113,17 @@ export default function PriceLists({ user }) {
           </div>
         )}
         {status?.lists?.map(l => (
-          <div key={l.key} data-price-list={l.key} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, padding: '6px 0', borderBottom: '1px solid rgba(26,43,74,0.06)', color: '#042746' }}>
-            <span>{l.label}</span><span style={{ color: l.count ? '#042746' : '#c0392b' }}>{l.count ? `${l.count} lines` : 'none'}</span>
+          <div key={l.key} data-price-list={l.key} style={{ fontSize: 13, padding: '6px 0', borderBottom: '1px solid rgba(26,43,74,0.06)', color: '#042746' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+              <span>{l.label}</span><span style={{ color: l.count ? '#042746' : '#c0392b' }}>{l.count ? `${l.count} lines` : 'none'}</span>
+            </div>
+            {l.portal && (
+              <div data-price-list-portal style={{ fontSize: 12, color: '#0b4f45', display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
+                <span>Kept in the portal · uploaded {when(l.portal.at)}{l.portal.by ? ` by ${l.portal.by}` : ''}{l.portal.file ? ` from ${l.portal.file}` : ''}</span>
+                {l.undo && <button type="button" data-price-undo={l.key} disabled={Boolean(busy)} onClick={() => undo(l)}
+                  style={{ flex: 'none', border: 'none', background: 'none', color: '#189a85', fontWeight: 600, fontSize: 12, cursor: 'pointer', padding: 0 }}>Undo last upload</button>}
+              </div>
+            )}
           </div>
         ))}
         {meta?.notes?.['kt-rhh'] && <div style={{ fontSize: 12, color: /Confirmed accurate/.test(meta.notes['kt-rhh']) ? '#0b4f45' : '#856404', marginTop: 8 }}>KT (RHH): {meta.notes['kt-rhh']}</div>}
@@ -79,10 +132,17 @@ export default function PriceLists({ user }) {
           {busy === 'refresh' ? 'Reading…' : meta ? 'Read it again from Dropbox' : 'Read it from Dropbox'}
         </button>
         <div style={{ fontSize: 12, color: '#6b7a8d', marginTop: 6, lineHeight: 1.5 }}>
-          Edit the spreadsheet in Dropbox; the portal reads it again overnight when it has changed, or now with this button.
-          Every scanned usage line is checked against these lists.
+          Lists marked "Kept in the portal" are updated by uploading the distributor's file below; the others still come from the
+          spreadsheet in Dropbox, read again overnight when it has changed, or now with this button. Every scanned usage line is checked against these lists.
         </div>
       </div>
+
+      <button type="button" data-price-download onClick={download} disabled={Boolean(busy) || !meta}
+        style={{ width: '100%', marginBottom: 12, padding: '10px 14px', borderRadius: 10, border: '1px solid #189a85', background: 'white', color: '#189a85', fontWeight: 600, fontSize: 13, cursor: 'pointer' }}>
+        {busy === 'download' ? 'Making the spreadsheet…' : 'Download every list as a spreadsheet'}
+      </button>
+
+      <PriceUpload user={user} lists={status?.lists || []} onSaved={load} />
 
       <form onSubmit={search} style={card}>
         <div style={{ fontSize: 14, fontWeight: 700, color: '#042746', marginBottom: 8 }}>Look up a product</div>

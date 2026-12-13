@@ -3706,6 +3706,30 @@ ARTG and notes). Self-funding quotes (`priceList` in `_priceList.js`) now price
 from it first, the 12-hour Dropbox read as fallback. **No pricing in the repo
 or tests** — fixtures are invented; the real workbook was checked locally
 (counts match its Read me: 282 / 587 / 1639 / 803 / 692 / 1001).
+**Upload a distributor's own price file** (Brent, 13 Dec 2026: "upload a file
+that we might get from a new distributor or from a distributor with price
+updates directly to the portal so that it will update the price list
+directly" — part of dropping Microsoft Office). Admin → Price lists → **Upload
+a price file** (`admin/PriceUpload.jsx`, `data-price-upload`): choose the list
+(or **A new distributor…** and its name), choose an .xlsx / .csv — read on the
+phone (exceljs / `parseCsv`); the heading row and each column are worked out
+from the headings (`detectColumns`, `fieldForHeading` in `src/prices/upload.js`,
+pure, `upload.test.js`) and can be changed; a row whose code has no digit is
+not a product. **Check the changes** (`prices=upload`, `preview`) →
+`mergeList`: matched by code (and price setting where the list has the code
+twice), a blank in the file leaves the field alone; new, changed (from → to),
+the same, and — only with "This file is their whole list" (`replace`) — taken
+off. **Save** (asked once) against the list's `version` (409 if it moved on),
+under `prices:lock`; the list before is kept at `prices:prev:{key}` for **Undo
+last upload** (`prices=undo`, once; a list the upload started goes, and a list
+that was the workbook's goes back to it). From then on the list is **the
+portal's** (`meta.portalLists`): `savePriceBook` from Toni's workbook leaves
+it alone. A new distributor's list is `meta.extraLists` (`allLists`, loaded by
+a second MGET, in search and the download); the usage check and Case billing
+use it only once that distributor is added to the portal in code. **Download
+every list as a spreadsheet** (`prices=book`, `data-price-download`) gives the
+workbook's columns, a tab per list. Admins only, as before.
+`api/priceUpload.test.js`, `admin/priceUpload.test.jsx`.
 **Files Claude puts in Dropbox** (Brent, 24 Nov 2026: "I want you to put
 the device price list into Dropbox"). Claude's Dropbox tools write text only,
 so it leaves a delivery note — a `.json` in `/Admin/Claude Inbox` — and the
