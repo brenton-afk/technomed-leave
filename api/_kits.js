@@ -118,7 +118,10 @@ export const KIT_CORRECTIONS = [
   // E4's Reform loan set went back to E4 after its last case and was never
   // taken off (Brent, 13 Dec 2026: "can you please clear that kit from the
   // portal"). Kept whole on kits:returned, with a history line.
-  { id: 'reform-e4-loan-returned-2026-12-13', seed: 'reform-loan-returned' }
+  { id: 'reform-e4-loan-returned-2026-12-13', seed: 'reform-loan-returned' },
+  // Diplomat MIS and its tulips: a long-term TM loan set at RHH, in the CSSD
+  // cooling room (Brent, 13 Dec 2026) — _kitSeedDiplomatMis.js.
+  { id: 'diplomat-mis-rhh-2026-12-13', seed: 'diplomat-mis' }
 ]
 
 /** Applies corrections not yet applied. Returns null when nothing changed. */
@@ -257,6 +260,11 @@ export async function getDefs() {
  * cannot be filed is saved without it.
  */
 async function runSeed(name) {
+  if (name === 'diplomat-mis') {
+    const { runDiplomatMis } = await import('./_kitSeedDiplomatMis.js')
+    await runDiplomatMis()
+    return
+  }
   if (name === 'reform-loan-returned') {
     await settleLoanSet({ kitId: REFORM_LOAN_KIT.id, outcome: 'return', toName: 'E4 Surgical' }, { firstName: 'Claude for Brent' })
     return
@@ -465,7 +473,7 @@ export async function saveKitDef(kit, by, renames = []) {
     // The case a distributor's loan set is held for stays through an edit.
     ...(defs.find(k => k.id === kit.id)?.heldFor ? { heldFor: defs.find(k => k.id === kit.id).heldFor } : {}),
     // A set's kit label, its note and the spares mark stay through an edit (Brent, 2 Dec 2026).
-    ...Object.fromEntries(['kitLabel', 'kitNote', 'spares'].map(f => [f, defs.find(k => k.id === kit.id)?.[f]]).filter(([, v]) => v != null))
+    ...Object.fromEntries(['kitLabel', 'kitNote', 'spares', 'longTerm'].map(f => [f, defs.find(k => k.id === kit.id)?.[f]]).filter(([, v]) => v != null))
   }
   const at = defs.findIndex(k => k.id === id)
   const next = at >= 0 ? defs.map(k => (k.id === id ? clean : k)) : [...defs, clean]

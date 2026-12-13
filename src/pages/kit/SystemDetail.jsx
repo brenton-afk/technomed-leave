@@ -105,7 +105,8 @@ export default function SystemDetail({ system, distributor = '', canEdit, user, 
   // A set belongs to a hospital when it lives there and is not a loan set; at
   // the office every TechnoMed set is at home.
   const isOwn = (kit, p) => kit.kind !== 'loan' && (p === 'office' ? kit.home === 'office' : kit.home === p && kit.kind !== 'floating')
-  const setNote = (kit, p) => (kit.kind === 'loan'
+  const setNote = (kit, p) => (kit.longTerm && kit.home === p ? `TechnoMed long-term loan set — lives at ${PLACES[p]}`
+    : kit.kind === 'loan'
     ? `${DIST_NAME[kit.distributor] || 'Distributor'} loan set at ${PLACES[p]} — goes back to ${DIST_NAME[kit.distributor] || 'them'}`
     : kit.kind === 'floating'
     ? (p === 'office' ? 'TechnoMed loan set, at home' : `TechnoMed loan set, on loan to ${PLACES[p]}`)
@@ -200,7 +201,9 @@ export default function SystemDetail({ system, distributor = '', canEdit, user, 
                       hospital first, anything on loan to it after. */}
                   {[
                     { key: 'own', title: p === 'office' ? 'At the office' : 'Consignment', note: p === 'office' ? 'TechnoMed’s own and loan sets' : `${PLACES[p]}’s own sets`, kits: sets.filter(k => isOwn(k, p)), moved: [] },
-                    { key: 'loan', title: 'On loan here', note: 'Brought in for a case — goes back afterwards', kits: sets.filter(k => !isOwn(k, p)), moved: movedIn }
+                    // A TM set that lives at a hospital (Brent, 13 Dec 2026: Diplomat MIS at RHH).
+                    { key: 'longterm', title: 'Long-term TM loan', note: 'Lives here — stays after a case', kits: sets.filter(k => !isOwn(k, p) && k.longTerm && k.home === p), moved: [] },
+                    { key: 'loan', title: 'On loan here', note: 'Brought in for a case — goes back afterwards', kits: sets.filter(k => !isOwn(k, p) && !(k.longTerm && k.home === p)), moved: movedIn }
                   ].filter(g => g.kits.length || g.moved.length).map(g => (
                     <div key={g.key} data-set-group={g.key} style={{ display: 'flex', flexDirection: 'column', gap: space.sm, marginTop: space.xs }}>
                       <div style={{ display: 'flex', alignItems: 'baseline', gap: space.sm, flexWrap: 'wrap' }}>

@@ -2989,6 +2989,17 @@ survive Set details edits (`saveKitDef`). **The shelf heading counts kits**
 (`shelfWords` in `SystemDetail.jsx`, `data-shelf-heading`): "On the shelf at
 Calvary · 3 kits · 18 spare trays", trays moved in counted apart — for every
 system. `api/kitSeedDiplomatKits.test.js`, `SystemDetail.test.jsx`.
+**Diplomat MIS is a long-term TM loan set at RHH** (Brent, 13 Dec 2026:
+"lives at RHH as a long term TM loan set. It lives in the cooling room upstairs
+in CSSD"). `diplomat-mis-rhh-2026-12-13` runs `runDiplomatMis`
+(`api/_kitSeedDiplomatMis.js`): the Diplomat MIS Instruments and Tulips trays
+(from Calvary's Diplomat agreement, sitting among Calvary's trays) move with
+their lines and photos into set `diplomat-mis-rhh` — kind `floating`, home
+RHH, `longTerm`, `kitNote` the cooling room. A long-term set is drawn under
+its own **Long-term TM loan** group at its home ("Lives here — stays after a
+case"), is never in Loan sets out (`isOnLoan` — it is at home) and is never
+asked to go back after a case; taken elsewhere for a case, it comes back to
+RHH. `longTerm` survives Set details edits. `api/kitSeedDiplomatMis.test.js`.
 **The Outrigger sits after the Calvary Mariner set** (Brent, same day: "should
 be underneath the Calvary instrument kit; not listed first") — `groupSystems`
 ranks an `INSIDE` set half a place later.
