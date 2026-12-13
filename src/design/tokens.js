@@ -65,6 +65,8 @@ export const statusTint = {
   leave: { ring: '#8e24aa', soft: '#f3e5f7', ink: '#6a1b80' },
   notworking: { ring: '#7b8794', soft: '#eef1f4', ink: '#4b5865' },
   boysweek: { ring: '#c2862f', soft: '#fbf1e1', ink: '#8a5a12' },
+  // Busy part of the day (a meeting) — not away (Brent, 13 Dec 2026).
+  busy: { ring: '#6b8bb0', soft: '#edf2f8', ink: '#3d5a7d' },
   none: { ring: '#d3dae4', soft: '#f6f8fa', ink: '#93a1ad' }
 }
 

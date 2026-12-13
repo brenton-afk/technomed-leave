@@ -42,9 +42,27 @@ describe('away for part of a day', () => {
     expect(rows[0].kind).toBe('office')
   })
 
-  it('with no status, the strip says away with the hours', () => {
+  // Brent, 13 Dec 2026: "It says Brent and Mat are 'away' … but we're not actually away."
+  it('with no status, the strip says busy for those hours — never away', () => {
     const plan = planOf([timed('a', 'Mat', '2026-12-14T11:30:00+11:00', '2026-12-14T14:30:00+11:00')])
     const rows = whosWhere({ date: '2026-12-14', away: plan.away, people: [{ ...MAT, name: 'Mat' }] })
-    expect(rows[0]).toMatchObject({ kind: 'away', when: '11:30am–2:30pm' })
+    expect(rows[0]).toMatchObject({ kind: 'busy', short: 'BUSY', when: '11:30am–2:30pm', note: 'Not available for cases' })
+  })
+
+  it('a meeting keeps where they are and adds the hours', () => {
+    const plan = planOf([{ ...timed('a', 'Mat', '2026-12-14T12:00:00+11:00', '2026-12-14T14:30:00+11:00'), summary: 'Mat — Away · Meeting' }])
+    const rows = whosWhere({ date: '2026-12-14', away: plan.away, people: [{ ...MAT, name: 'Mat' }],
+      entries: [{ email: MAT.email, kind: 'office', from: '2026-12-14', to: '2026-12-14', at: '2026-12-11T04:30:00Z' }] })
+    expect(rows[0].kind).toBe('office')
+    expect(rows[0].note).toBe('Meeting 12:00pm–2:30pm — not available for cases')
+    const alone = whosWhere({ date: '2026-12-14', away: plan.away, people: [{ ...MAT, name: 'Mat' }] })
+    expect(alone[0]).toMatchObject({ kind: 'busy', short: 'MEETING', where: 'Meeting' })
+  })
+
+  it('a timed Away saved in the portal is busy too; an all-day one is still away', () => {
+    const timedEntry = { email: MAT.email, kind: 'away', reason: 'Meeting', allDay: false, start: '12:00', end: '14:30', from: '2026-12-14', to: '2026-12-14', at: '2026-12-13T01:00:00Z' }
+    expect(whosWhere({ date: '2026-12-14', people: [{ ...MAT, name: 'Mat' }], entries: [timedEntry] })[0]).toMatchObject({ kind: 'busy', short: 'MEETING' })
+    const allDay = { ...timedEntry, allDay: true, start: undefined, end: undefined, reason: 'Conference' }
+    expect(whosWhere({ date: '2026-12-14', people: [{ ...MAT, name: 'Mat' }], entries: [allDay] })[0].kind).toBe('away')
   })
 })

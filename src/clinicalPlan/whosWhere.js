@@ -177,14 +177,31 @@ export function whosWhere({ date, day, away = [], entries = [], people = WHO_PEO
     .flatMap(g => (g.cases || []).map(c => ({ ...c, hospital: c.hospital || g.hospital })))
     .filter(c => !c.cancelled && !c.notRequired)
 
-  const rowOf = (person, entries) => {
+  const rowOf = (person, entries, { ignoreOff = false } = {}) => {
     const email = person.email.toLowerCase()
     const base = { person, initials: initialsOf(person), kind: null, short: '', where: '', when: '', note: '', entry: null, source: null }
     const mine = entries.filter(e => String(e.email || '').toLowerCase() === email && covers(e, date))
     const entryOf = kind => mine.find(e => (e.kind || 'away') === kind) || null
 
     // The calendar's answer: leave, away, RDO or training.
-    const off = away.find(a => String(a.email || '').toLowerCase() === email && (a.days || []).includes(date))
+    const off = ignoreOff ? null : away.find(a => String(a.email || '').toLowerCase() === email && (a.days || []).includes(date))
+
+    // Away for part of the day is not away (Brent, 13 Dec 2026: "Today Mat and
+    // Brent and Toni and Erin have a meeting from 12-2.30pm. It says Brent and
+    // Mat are 'away' … but we're not actually away"). Where they are comes
+    // from everything else; the hours are said on top — "Meeting 12–2:30pm,
+    // not available for cases" — and only with nothing else known is the row
+    // the busy hours themselves (kind 'busy', never Away).
+    const offWordNow = off ? (off.why?.[date] || 'Leave') : ''
+    const partOff = off && offWordNow !== 'Leave' && offWordNow !== 'Training' && off.hours?.[date]
+      ? { when: off.hours[date], why: off.reason?.[date] || '' } : null
+    const timedOwn = mine.filter(e => (e.kind || 'away') === 'away' && e.allDay === false && e.start)
+    if (partOff || timedOwn.length) {
+      const busy = partOff || { when: whenOf(timedOwn[0]), why: timedOwn[0].reason || '' }
+      const own = timedOwn[0] || entryOf('away')
+      const row = rowOf(person, entries.filter(e => !timedOwn.includes(e)), { ignoreOff: Boolean(partOff) || ignoreOff })
+      return withBusy(row, { ...busy, why: busy.why || own?.reason || '', entry: own })
+    }
 
     // The newest status saved in the portal for this day is the answer
     // (Brent, 27 Nov 2026: "not saving our locations … when we change them" —
@@ -256,6 +273,18 @@ export function whosWhere({ date, day, away = [], entries = [], people = WHO_PEO
   })
 }
 
+/** "Meeting · 12–2:30pm — not available for cases", on whatever the row already says. */
+function withBusy(row, { when, why, entry }) {
+  const what = why && !/^(away|unavailable|unavailable for cases|not available)$/i.test(why) ? why : ''
+  const words = `${what || 'Busy'} ${when} — not available for cases`
+  const busy = { when, why: what, entry: entry || null }
+  if (row.kind) return { ...row, note: [row.note, words].filter(Boolean).join(' · '), busy }
+  return {
+    ...row, kind: 'busy', short: /meeting/i.test(what) ? 'MEETING' : 'BUSY', where: what || 'Busy',
+    when, note: 'Not available for cases', entry: entry || null, source: entry ? 'added' : 'calendar', busy
+  }
+}
+
 export const BOYS_WEEK_NOTE = 'Boys week — late start, early finish'
 
 function withBoysWeek(row, entry) {
@@ -282,7 +311,7 @@ export function otherItemsWorthListing(items = [], people = WHO_PEOPLE) {
 export function groupWhosWhere(rows) {
   const order = [
     ['theatre', 'Theatre'], ['office', 'Office'], ['wfh', 'Working from home'], ['training', 'Training / travel'],
-    ['off', 'Away / leave'], ['notworking', 'Not working'], ['boysweek', 'Boys week'], ['none', 'No entry']
+    ['off', 'Away / leave'], ['busy', 'Busy part of the day'], ['notworking', 'Not working'], ['boysweek', 'Boys week'], ['none', 'No entry']
   ]
   const keyOf = r => (!r.kind ? 'none' : (r.kind === 'away' || r.kind === 'leave') ? 'off' : r.kind)
   return order.map(([key, label]) => ({ key, label, rows: rows.filter(r => keyOf(r) === key) }))

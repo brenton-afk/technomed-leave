@@ -632,6 +632,13 @@ day wins, and `oncePerPerson` never lets a timed entry hide an all-day one). The
 leader chip and its sheet do not say Away for it — "Lead Mat · out
 11:30am–2:30pm" (`data-leader-part-away`); the who's-where row gives the hours
 as `when`, and an Office status saved in the portal still wins.
+**…and the strip never says Away for it** (Brent, 13 Dec 2026: "It says Brent and
+Mat are 'away' … but we're not actually away"). A timed away (calendar `hours`,
+or a portal entry with `allDay: false`) is left out when working out where they
+are (`rowOf(…, { ignoreOff })`), then `withBusy` adds "Meeting 12:00pm–2:30pm —
+not available for cases" to the row's note; with nothing else known the row is
+kind **busy** (tag MEETING or BUSY, `statusTint.busy`, its own "Busy part of the
+day" group). An all-day Away is still Away.
 `clinicalPlan/partDayAway.test.jsx`.
 
 ### Cases is just cases — the Team button (option B, Brent 25 Nov 2026)
