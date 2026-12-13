@@ -4,6 +4,8 @@ import { connectXero } from './xeroConnect.js'
 import { todayStr } from '../../clinicalPlan/week.js'
 import { parsePastedLines, lineAmount, sellPrice, instrumentLines, instrumentTotals, DEFAULT_MARKUP, DEFAULT_FREIGHT, FREIGHT_TEXT } from '../../invoiceLines.js'
 import { shownFlags } from './quoteFlags.js'
+import { NavGroup, NavCard } from '../../design/Shell.jsx'
+import { IconFile, IconCopy, IconKit, IconStock, IconTasks, IconSearch, IconChart, IconFolder } from '../../design/icons.jsx'
 
 // ─── Invoices and quotes (Brent, 5 Nov 2026) ─────────────────────────────────
 // Calvary's purchase orders from accounts@, read by Claude into lines that a
@@ -165,24 +167,58 @@ export default function Invoices({ user }) {
 
   return (
     <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-      {/* The page title is in the admin header; the actions wrap into a grid,
-          so they never push the page wider than a phone. */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 6, marginBottom: 12 }}>
-          <button style={btn(true)} onClick={() => setSupplier(true)}>Supplier quotes → PO</button>
-          <button style={btn(false)} onClick={() => setSalesCheck(true)}>Check a sales report</button>
-          <button style={btn(false)} onClick={showRequests} disabled={requests?.running}>{requests?.running ? 'Looking…' : 'Quote requests'}</button>
-          <button style={btn(false)} onClick={showTemplates} disabled={templates?.running}>{templates?.running ? 'Reading templates…' : 'Quote templates'}</button>
-          <button style={btn(false)} onClick={checkAccounts} disabled={audit?.running}>{audit?.running ? 'Checking accounts@…' : 'Check accounts@'}</button>
-          <button style={btn(false)} onClick={load}>Refresh</button>
-          <button style={btn(true)} onClick={() => setDraft({ kind: 'invoice', blank: true })}>New invoice</button>
-          <button style={btn(true)} onClick={() => setDraft({ kind: 'quote' })}>New quote</button>
-          <button style={btn(true)} data-instrument-quote onClick={() => setInstruments(true)}>Quote instruments</button>
+      {/* Grouped like the Admin hub, so the page reads as a set of jobs rather
+          than a wall of buttons (Brent, 13 Dec 2026: "it's really basic"). */}
+      <div data-invoice-summary style={{
+        borderRadius: 14, padding: '14px 16px', marginBottom: 14, color: 'white',
+        background: 'linear-gradient(135deg, #0b3a63 0%, #042746 100%)',
+        boxShadow: '0 4px 14px rgba(4,39,70,0.18)'
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: '#7fe0cf' }}>Calvary purchase orders</div>
+            <div style={{ fontSize: 17, fontWeight: 700, marginTop: 2 }}>
+              {loading ? 'Checking accounts@ and Xero…'
+                : list.outstanding.length ? `${list.outstanding.length} waiting for you`
+                : 'All invoiced'}
+            </div>
+          </div>
+          <button type="button" data-invoice-refresh onClick={load} disabled={loading} style={{
+            padding: '7px 12px', borderRadius: 999, fontSize: 13, fontWeight: 600, cursor: 'pointer',
+            border: '1px solid rgba(255,255,255,0.25)', background: 'rgba(255,255,255,0.12)', color: 'white'
+          }}>{loading ? 'Checking…' : 'Refresh'}</button>
+        </div>
+        <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.78)', marginTop: 8, lineHeight: 1.45 }}>
+          Drafted in Xero by themselves at 9am, 6pm and whenever this page opens. Approve and send them in Xero as usual.
+        </div>
       </div>
-      <div style={{ ...muted, marginBottom: 12 }}>
-        Calvary purchase orders in accounts@ are turned into <b>draft</b> invoices in Xero by themselves —
-        at 9am and 6pm, and whenever this page is opened. Approve and send them in Xero as usual.
-        Only a PO that could not be done the usual way is left here, with the reason.
-      </div>
+
+      <NavGroup label="Create" first>
+        <NavCard icon={IconFile} tint="teal" label="New invoice" detail="A draft invoice in Xero, by hand"
+          onClick={() => setDraft({ kind: 'invoice', blank: true })} />
+        <NavCard icon={IconCopy} tint="ocean" label="New quote" detail="A draft quote in Xero"
+          onClick={() => setDraft({ kind: 'quote' })} />
+        <span data-instrument-quote onClickCapture={() => setInstruments(true)} style={{ display: 'block' }}>
+          <NavCard icon={IconKit} tint="navy" label="Quote instruments" detail="Read from Ben's emails · 40% margin and freight" />
+        </span>
+      </NavGroup>
+
+      <NavGroup label="From email">
+        <NavCard icon={IconStock} tint="amber" label="Supplier quotes → PO" detail="A supplier's quote into a Xero purchase order"
+          onClick={() => setSupplier(true)} />
+        <NavCard icon={IconTasks} tint="grape" label={requests?.running ? 'Looking…' : 'Quote requests'} detail="Self-funding requests from CNS"
+          onClick={showRequests} disabled={requests?.running} />
+        <NavCard icon={IconSearch} tint="sky" label={audit?.running ? 'Checking accounts@…' : 'Check accounts@'} detail="Remittances and how they are filed"
+          onClick={checkAccounts} disabled={audit?.running} />
+      </NavGroup>
+
+      <NavGroup label="Check">
+        <NavCard icon={IconChart} tint="rose" label="Check a sales report" detail="A distributor's monthly report against the portal"
+          onClick={() => setSalesCheck(true)} />
+        <NavCard icon={IconFolder} tint="slate" label={templates?.running ? 'Reading templates…' : 'Quote templates'} detail="The template quotes in Xero"
+          onClick={showTemplates} disabled={templates?.running} />
+      </NavGroup>
+      <div style={{ height: 14 }} />
 
       {requests && !requests.running && <QuoteRequests api={api} onChanged={showRequests} data={requests} onClose={() => setRequests(null)} onRetry={async id => { await api('quote-retry', { body: { id } }); await showRequests() }} />}
       {templates && !templates.running && <QuoteTemplates data={templates} onClose={() => setTemplates(null)} />}
@@ -190,7 +226,6 @@ export default function Invoices({ user }) {
       {xero === 'permission' && <AllowInvoices user={user} />}
       {xero === 'error' && <div style={{ ...card, color: '#b42318', fontSize: 13 }}>Xero could not be checked just now, so no purchase order is offered — one may already be invoiced. Try Refresh.</div>}
       {error && <div style={{ ...card, color: '#b42318', fontSize: 13 }}>{error}</div>}
-      {loading && <div style={muted}>Looking in accounts@ and checking Xero…</div>}
       {auto?.running && <div style={{ ...muted, margin: '4px 0 8px' }}>Making draft invoices for any new purchase orders…</div>}
       {auto?.drafted?.length > 0 && (
         <div style={{ ...card, background: '#e6f4f1', border: '1px solid #bfe3db', fontSize: 13, color: NAVY }}>

@@ -3512,6 +3512,7 @@ the quote (Brent, same day). `api/selfFundingFlag.test.js`.
   clears `booking` (`replaces` the old number) so the booking's line is
   rewritten — `descriptionWithSelfFunding` replaces an existing "Self funding:
   QU-…" line rather than adding a second.
+- **The page, tidied** (Brent, 13 Dec 2026: "it's really basic"): a navy summary card (POs waiting or "All invoiced", Refresh, the 9am / 6pm note; `data-invoice-summary`), then the actions as hub rows with icon tiles — **Create** (New invoice, New quote, Quote instruments), **From email** (Supplier quotes → PO, Quote requests, Check accounts@), **Check** (Check a sales report, Quote templates). Same handlers and labels as the old button grid.
 - **Quote prices come from Toni's price list** (Brent, 5 Nov 2026, "option 2"):
   the template decides the lines, `api/_priceList.js` the prices — the newest
   `…Distributor_Price_Lists….xlsx` in Dropbox `/Admin/Accounts`
