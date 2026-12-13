@@ -12,7 +12,7 @@ import { redis, redisSetBody } from './_redis.js'
 import { listFilesUnder } from './_dropbox.js'
 
 export const POLICY_ROOT = '/Admin/Policies and Procedures'
-const CACHE_KEY = 'policies:catalogue'
+const CACHE_KEY = 'policies:catalogue:v2'
 const CACHE_MS = 30 * 60 * 1000
 export const GENERAL = 'General'
 
@@ -20,6 +20,10 @@ const lower = s => String(s || '').toLowerCase()
 // Folders whose contents are not current: superseded copies, master templates,
 // archives. A word anywhere in the path below the root is enough.
 const HIDDEN = /(^|\/)(superseded|archived?|old versions?|master templates?[^/]*)(\/|$)/i
+// Kept in the policies folder but not a policy: the ACAN anti-slavery
+// supplier record (SUP21-…). Brent, 13 Dec 2026: "remove the SUP file from
+// the portal not from Dropbox".
+const NOT_POLICIES = /(^|\/)acan\b[^/]*(\/|$)|(^|\/)sup\d{2}-\d+[^/]*$/i
 
 const PREFER = ['pdf', 'docx', 'doc', 'xlsx', 'xls', 'pptx', 'ppt', 'txt', 'csv']
 const extOf = name => (String(name).match(/\.([a-z0-9]+)$/i)?.[1] || '').toLowerCase()
@@ -40,7 +44,7 @@ export function arrangePolicies(files = [], root = POLICY_ROOT) {
   const groups = new Map()
   for (const f of files) {
     const rel = below(f.path, root)
-    if (!rel || HIDDEN.test(rel) || /^~\$|^\./.test(f.name)) continue
+    if (!rel || HIDDEN.test(rel) || NOT_POLICIES.test(rel) || /^~\$|^\./.test(f.name)) continue
     const parts = rel.split('/')
     const section = parts.length > 1 ? parts[0] : GENERAL
     const folder = parts.length > 2 ? parts.slice(1, -1).join(' / ') : ''

@@ -120,6 +120,13 @@ export default function CaseTracker({ user, onBack }) {
     } catch (err) { setNotice(err.message) } finally { setBusy('') }
   }
 
+  // A Brainlab answer reloads the month; the open case follows it.
+  useEffect(() => {
+    if (!open || !data?.rows) return
+    const fresh = data.rows.find(r => r.id === open.id)
+    if (fresh && fresh.brainlab !== open.brainlab) setOpen(o => (o && o.id === fresh.id ? { ...o, brainlab: fresh.brainlab } : o))
+  }, [data]) // eslint-disable-line react-hooks/exhaustive-deps
+
   function saved(row, oldId, movedTo) {
     setData(d => {
       if (!d) return d
@@ -189,7 +196,7 @@ export default function CaseTracker({ user, onBack }) {
 
             {data && rows.length > 0 && (desktop
               ? <CaseTable rows={rows} today={today} isAdmin={isAdmin} onOpen={openCase} />
-              : <CaseCards rows={rows} today={today} onOpen={openCase} />)}
+              : <CaseCards rows={rows} today={today} isAdmin={isAdmin} onOpen={openCase} />)}
 
             {data && (
               <div data-ledger-footer style={{ display: 'flex', flexWrap: 'wrap', gap: space.sm, alignItems: 'center', marginTop: space.lg, ...text('caption'), color: colour.inkFaint }}>
@@ -211,7 +218,7 @@ export default function CaseTracker({ user, onBack }) {
 
       {open && (
         <CaseSheet row={open} isAdmin={isAdmin} today={today} call={call}
-          onSaved={saved} onClose={() => setOpen(null)} />
+          onSaved={saved} onRefresh={load} onClose={() => setOpen(null)} />
       )}
     </Page>
   )
@@ -226,6 +233,18 @@ function Chips({ row, today }) {
   const list = distributorsOn(row).map(d => distributorStatus(row, d, { today }))
   if (!list.length) return <span style={{ ...text('caption'), color: colour.inkFainter }}>—</span>
   return <span style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>{list.map(s => <Chip key={s.dist} status={s} small />)}</span>
+}
+
+// Brainlab on the case (13 Dec 2026): booked / used / attended for everyone,
+// and for admins where it stands for the Brainlab invoice.
+function BrainlabChip({ row, isAdmin }) {
+  const b = row.brainlab
+  if (!b) return null
+  const state = isAdmin && b.state === 'ask' ? 'owed' : isAdmin && b.state === 'bill' ? (b.invoiced ? 'done' : 'sent') : b.notUsed || row.calendar?.cancelled ? 'na' : 'booked'
+  const words = isAdmin && b.state === 'ask' ? 'Brainlab: to answer'
+    : isAdmin && b.state === 'bill' ? `Brainlab ${b.kind === 'airo' ? 'AIRO' : 'nav'}${b.invoiced ? ' ✓ invoiced' : ' · to bill'}`
+    : `${b.navigation || 'Brainlab'}${b.notUsed ? ' · not used' : ''}`
+  return <span data-brainlab-chip={b.state || 'booked'}><Chip status={{ dist: 'brainlab', state, label: words }} small /></span>
 }
 
 function Value({ row, field, strong }) {
@@ -246,7 +265,7 @@ function CaseTable({ rows, today, isAdmin, onOpen }) {
     <div data-ledger-table style={{ background: colour.surface, border: border.hairline, borderRadius: radius.card, overflowX: 'auto' }}>
       <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 960 }}>
         <thead><tr>
-          {['Date', 'Patient', 'Procedure', 'System', 'Supply', 'Hospital', 'Surgeon', 'Distributors', ...(isAdmin ? ['Billed'] : [])].map(h => <th key={h} style={th}>{h}</th>)}
+          {['Date', 'Patient', 'Procedure', 'System', 'Supply', 'Hospital', 'Surgeon', 'Distributors', 'Brainlab', ...(isAdmin ? ['Billed'] : [])].map(h => <th key={h} style={th}>{h}</th>)}
         </tr></thead>
         <tbody>
           {rows.map(r => (
@@ -259,6 +278,7 @@ function CaseTable({ rows, today, isAdmin, onOpen }) {
               <td style={td}><Value row={r} field="hospital" /></td>
               <td style={td}><Value row={r} field="surgeon" /></td>
               <td style={{ ...td, minWidth: 180 }}><Chips row={r} today={today} /></td>
+              <td style={{ ...td, minWidth: 150 }}><BrainlabChip row={r} isAdmin={isAdmin} /></td>
               {isAdmin && <td style={td}><Value row={r} field="billed" /></td>}
             </tr>
           ))}
@@ -268,7 +288,7 @@ function CaseTable({ rows, today, isAdmin, onOpen }) {
   )
 }
 
-function CaseCards({ rows, today, onOpen }) {
+function CaseCards({ rows, today, isAdmin, onOpen }) {
   return (
     <div data-ledger-cards style={{ display: 'grid', gap: space.sm }}>
       {rows.map(r => (
@@ -285,7 +305,7 @@ function CaseCards({ rows, today, onOpen }) {
               {[shown(r, 'system'), shown(r, 'supply')].filter(Boolean).join(' · ')}
             </div>
           )}
-          <div style={{ marginTop: space.sm }}><Chips row={r} today={today} /></div>
+          <div style={{ marginTop: space.sm, display: 'flex', flexWrap: 'wrap', gap: 4 }}><Chips row={r} today={today} /><BrainlabChip row={r} isAdmin={isAdmin} /></div>
         </Card>
       ))}
     </div>

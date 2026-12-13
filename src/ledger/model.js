@@ -12,6 +12,8 @@
 import { normaliseSurgeon, surnameFromField, readBooking, isCancelled, normaliseEvent, detectHospital, stripIdentifiers } from '../clinicalPlan/parse.js'
 import { colourNameFor, surgeonForColourName } from '../clinicalPlan/colours.js'
 import { INVENTORY } from '../clinicalPlan/inventory.js'
+import { descriptionNotes } from '../clinicalPlan/labelledFields.js'
+import { sortMonth, KIND_LABEL, whoAttended } from '../clinicalPlan/brainlabBilling.js'
 
 // ── The sheet's columns, in its order ───────────────────────────────────────
 // `admin`: PO numbers, the RHH proforma / recs / quote columns, commission
@@ -325,7 +327,17 @@ export function bookingsFromEvents(rawEvents = []) {
       surgeon: normaliseSurgeonName(read.surgeon || ''),
       cancelled: Boolean(isCancelled(event.rawTitle, event.description)),
       selfFundingQuote: read.selfFundingQuote || '',
-      selfFunding: Boolean(read.selfFunding)
+      selfFunding: Boolean(read.selfFunding),
+      // What the Brainlab invoice reads (api/_brainlabMonth.js), so the
+      // tracker says exactly what the invoice will (13 Dec 2026).
+      brainlabIn: {
+        id: event.id, date: String(event.start).slice(0, 10), patient: clean(read.patient || ''),
+        surgeon: read.surgeon || '', procedure: read.operation || '', hospital: read.hospital || event.location || '',
+        kit: read.kit || '', notes: descriptionNotes(event.description || '').join('\n'), brainlab: read.brainlab || '',
+        reps: read.reps || [], notRequired: Boolean(read.notRequired),
+        cancelled: Boolean(isCancelled(event.rawTitle, event.description)),
+        navigation: read.navigation || '', navigationNotUsed: Boolean(read.navigationNotUsed)
+      }
     })
   }
   return out
@@ -346,6 +358,7 @@ export function mergeCalendar(cases, bookings) {
     taken.add(row)
     row.eventId = row.eventId || b.eventId
     row.calendar = { eventId: b.eventId, cancelled: b.cancelled }
+    if (b.brainlabIn) row.brainlabIn = b.brainlabIn
     for (const k of BOOKING_FIELDS) if (!row.f[k] && b[k]) row.auto[k] = { value: b[k], from: 'calendar' }
     if (!row.f.funding && (b.selfFundingQuote || b.selfFunding)) {
       row.auto.funding = { value: b.selfFundingQuote ? `Self funding (${b.selfFundingQuote})` : 'Self funding', from: 'calendar' }
@@ -431,6 +444,54 @@ export function withScans(row, usageRecords = [], resupplies = []) {
     out.auto[field] = { value: `${back ? 'backorder — ' : ''}${words.join(', ')}`, from: 'resupply' }
   }
   return out
+}
+
+// ── Brainlab: booked, used, billed (Brent, 13 Dec 2026) ─────────────────────
+/**
+ * Where the case stands for Brainlab, worked out exactly as Admin → Brainlab
+ * invoice works it out (sortMonth), with that month's answers and whether the
+ * month's invoice already carries it. Null when the case has no navigation
+ * and no Brainlab service. Pure.
+ *   navigation  what the booking says is booked ("AIRO + Curve")
+ *   notUsed     booked but "Navigation not used"
+ *   state       'bill' | 'noF2F' | 'ask' | 'notBilled'
+ *   label       for everyone; `billing` and `amount` are for admins (forViewer)
+ */
+export function brainlabOf(row, { decisions = {}, invoiced = [] } = {}) {
+  const c = row.brainlabIn
+  if (!c) return null
+  const sorted = sortMonth([c], decisions)
+  const state = ['bill', 'noF2F', 'ask', 'notBilled'].find(k => sorted[k].length) || null
+  const hit = state ? sorted[state][0] : null
+  if (!c.navigation && !state) return null
+  const attended = whoAttended(c.reps)
+  const kind = hit?.kind || null
+  const said = decisions[c.id] || {}
+  const booked = c.navigation || (kind ? KIND_LABEL[kind] : '')
+  let label
+  if (c.navigationNotUsed) label = `${booked || 'Navigation'} booked — not used`
+  else if (c.cancelled) label = `${booked || 'Navigation'} — case cancelled`
+  else if (c.notRequired) label = `${booked || 'Navigation'} — No F2F`
+  else label = [booked || 'No navigation booked', attended.length ? `attended (${attended.join(', ')})` : (said.attended === true ? 'attended' : '')].filter(Boolean).join(' · ')
+  const isInvoiced = state === 'bill' && invoiced.includes(c.id)
+  const billing = state === 'bill' ? (isInvoiced ? `Invoiced to Brainlab · ${KIND_LABEL[kind]}` : `To bill Brainlab · ${KIND_LABEL[kind]}`)
+    : state === 'noF2F' ? 'No F2F — tracked, not billed'
+    : state === 'ask' ? (hit.question === 'kind' ? 'To answer: AIRO or navigation?' : 'To answer: did we attend?')
+    : state === 'notBilled' ? `Not billed — ${hit.reason}`
+    : 'Not a Brainlab case'
+  return {
+    navigation: c.navigation || '', notUsed: c.navigationNotUsed, kind, state, label,
+    why: hit?.why || '', question: hit?.question || '', suggested: hit?.suggested || null,
+    attended, answered: said, invoiced: isInvoiced, billing, amount: state === 'bill' ? hit.amount : null,
+    eventId: c.id
+  }
+}
+
+/** The case with its Brainlab standing laid on (row.brainlab). Pure. */
+export function withBrainlab(row, brainlab) {
+  const b = brainlabOf(row, brainlab)
+  if (!b) return row
+  return { ...row, brainlab: b }
 }
 
 // ── Who is on the case, and where each one stands ───────────────────────────
@@ -521,6 +582,7 @@ export function needsSomething(row, { today, isAdmin = false } = {}) {
   const states = distributorsOn(row).map(d => distributorStatus(row, d, { today }).state)
   if (states.some(s => s === 'partial' || s === 'backorder')) return true
   if (!allResupplied(row) && states.some(s => s === 'owed')) return true
+  if (isAdmin && row.brainlab?.state === 'ask' && row.date && row.date <= today) return true
   return isAdmin && commissionsOwing([row], { today }).length > 0
 }
 
@@ -533,6 +595,12 @@ export function forViewer(row, isAdmin) {
   if (row.auto) out.auto = drop(row.auto)
   if (row.edited) out.edited = drop(row.edited)
   if (row.history) out.history = row.history.filter(h => !ADMIN_FIELDS.has(h.field))
+  // Billing is the admin team's (Brent, 22 Nov 2026): what was booked and used, never the money.
+  if (row.brainlab) {
+    const { billing, amount, invoiced, state, question, answered, ...seen } = row.brainlab
+    out.brainlab = seen
+  }
+  delete out.brainlabIn
   return out
 }
 
@@ -540,7 +608,7 @@ export function forViewer(row, isAdmin) {
 export function matchesSearch(row, q) {
   const words = clean(q).toLowerCase().split(/\s+/).filter(Boolean)
   if (!words.length) return true
-  const hay = [row.date, ...Object.keys({ ...row.f, ...row.auto }).map(k => shown(row, k)),
+  const hay = [row.date, row.brainlab?.label || '', row.brainlab?.billing || '', ...Object.keys({ ...row.f, ...row.auto }).map(k => shown(row, k)),
     ...distributorsOn(row).map(d => DIST[d].name)].join(' ').toLowerCase()
   return words.every(w => hay.includes(w))
 }
@@ -584,9 +652,11 @@ export function caseFromBooking(seed, { id, at, by }) {
 /** Rows in the sheet's column order; admin columns only for admins. Pure. */
 export function exportTable(rows, { isAdmin }) {
   const cols = COLUMNS.filter(c => isAdmin || !c.admin)
-  const header = [...cols.map(c => c.header), 'Back order chased', 'Calendar']
+  const header = [...cols.map(c => c.header), 'Brainlab', ...(isAdmin ? ['Brainlab billing'] : []), 'Back order chased', 'Calendar']
   const body = rows.map(row => [
     ...cols.map(c => c.key === 'date' ? (row.date || row.f?.dateText || '') : shown(row, c.key)),
+    row.brainlab?.label || '',
+    ...(isAdmin ? [row.brainlab ? `${row.brainlab.billing}${row.brainlab.amount ? ` · $${row.brainlab.amount}` : ''}` : ''] : []),
     DISTS.filter(d => row.f?.[CHASED(d.key)]).map(d => `${d.name} ${row.f[CHASED(d.key)]}`).join('; '),
     row.calendar?.cancelled ? 'Cancelled' : (row.eventId ? 'On the calendar' : '')
   ])

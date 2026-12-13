@@ -117,3 +117,44 @@ describe('ledger route', () => {
     expect(r.body).toEqual({ ok: true, isAdmin: true })
   })
 })
+
+// ── Brainlab on the case (Brent, 13 Dec 2026) ──
+describe('Brainlab in the case tracker', () => {
+  const NAV = { id: 'ev7', summary: 'Mockley L4-S1 PSF - Ibbett (Mat)', description: 'Patient: Mockley\nSurgeon: Ibbett\nHospital: RHH\nProcedure: L4-S1 posterior fusion\nKit: Diplomat', start: { dateTime: '2026-12-04T08:00:00+11:00' }, end: { dateTime: '2026-12-04T10:00:00+11:00' } }
+  const ASK = { ...NAV, id: 'ev8', summary: 'Sampleford L2-3 PSF - Ibbett', description: NAV.description.replace('Mockley', 'Sampleford') }
+  const make = (r = fakeRedis(), decide) => ledgerStore({ redis: r.redis, setBody: r.setBody, readCalendar: async () => [NAV, ASK], readScans: async () => ({ usage: [], resupplies: [] }), today: () => '2026-12-10', brainlabDecide: decide })
+
+  it('says what the Brainlab invoice says, still in one MGET; billing for admins only', async () => {
+    const r = fakeRedis()
+    r.kv.set('brainlab:invoiced:2026-12', JSON.stringify({ cases: ['ev7'] }))
+    r.calls.length = 0
+    const admin = await make(r).listMonth('2026-12', { isAdmin: true })
+    expect(r.calls).toEqual(['mget'])
+    const [a, b] = admin.rows
+    expect(a.brainlab).toMatchObject({ state: 'bill', kind: 'airo', invoiced: true, amount: 300 })
+    expect(a.brainlab.label).toMatch(/AIRO.*attended \(Mat\)/)
+    expect(b.brainlab).toMatchObject({ state: 'ask', question: 'attended', billing: 'To answer: did we attend?' })
+    const staff = await make(r).listMonth('2026-12', { isAdmin: false })
+    expect(staff.rows[0].brainlab.label).toMatch(/AIRO/)
+    expect(staff.rows[0].brainlab).not.toHaveProperty('amount')
+    expect(staff.rows[0].brainlab).not.toHaveProperty('billing')
+    expect(staff.rows[0]).not.toHaveProperty('brainlabIn')
+  })
+
+  it('an answer given on the case is the Brainlab invoice\'s answer', async () => {
+    const r = fakeRedis()
+    const seen = []
+    const s = make(r, async (month, id, change, by) => { seen.push({ month, id, change, by }); const all = { [id]: { ...change, by } }; r.kv.set(`brainlab:month:${month}`, JSON.stringify(all)); return all })
+    const out = await s.brainlabAnswer({ date: '2026-12-04', eventId: 'ev8', change: { attended: true }, by: 'Brent' })
+    expect(seen).toEqual([{ month: '2026-12', id: 'ev8', change: { attended: true }, by: 'Brent' }])
+    expect(out.answered.attended).toBe(true)
+    const after = await s.listMonth('2026-12', { isAdmin: true })
+    expect(after.rows.find(x => x.eventId === 'ev8').brainlab.state).toBe('bill')
+  })
+
+  it('only an admin may answer', async () => {
+    const res = { code: 0, body: null, status(c) { this.code = c; return this }, json(b) { this.body = b; return this } }
+    await handleLedger({ query: { ledger: 'brainlab' }, method: 'POST', body: {} }, res, { email: 'toni@technomed.com.au' }, make())
+    expect([403, 404]).toContain(res.code)
+  })
+})

@@ -18,8 +18,9 @@ import { isDistributorEmail } from '../src/clinicalPlan/bookingSources.js'
 import { readBookingsWorkbook, trackerWorkbook } from './_ledgerSheet.js'
 import {
   parseBookingRows, mergeImport, mergeCalendar, bookingsFromEvents, withScans, forViewer, applyEdit,
-  caseFromBooking, monthOf, stepMonth, backOrders, commissionsOwing, sortCases, isAdminField
+  caseFromBooking, monthOf, stepMonth, backOrders, commissionsOwing, sortCases, isAdminField, withBrainlab
 } from '../src/ledger/model.js'
+import { decide as brainlabDecide } from './_brainlabMonth.js'
 
 export const LEDGER_SOURCE = '/Admin/Bookings/Spine_Booking_Doc_Reconciliation.xlsx'
 const MONTH = m => `ledger:month:${m}`
@@ -120,10 +121,22 @@ export function ledgerStore(deps = {}) {
   const writeMonth = (m, bucket) => setBody(MONTH(m), JSON.stringify(bucket))
   async function readMeta() { return parse(await redis('get', META)) || { months: [] } }
 
-  /** Rows for some months, each with the calendar and the scans laid on. */
-  async function rowsFor(months, { calendar = true, buckets } = {}) {
+  /**
+   * The Brainlab invoice's answers and what each month's invoice carried
+   * (brainlab:month:{m}, brainlab:invoiced:{m}) — one MGET for the months.
+   */
+  const readBrainlab = deps.readBrainlab || (async months => {
+    const real = months.filter(m => m !== 'undated')
+    if (!real.length) return {}
+    const raws = await redis('mget', ...real.flatMap(m => [`brainlab:month:${m}`, `brainlab:invoiced:${m}`])) || []
+    return Object.fromEntries(real.map((m, i) => [m, { decisions: parse(raws[2 * i]) || {}, invoiced: parse(raws[2 * i + 1])?.cases || [] }]))
+  })
+
+  /** Rows for some months, each with the calendar, the scans and Brainlab laid on. */
+  async function rowsFor(months, { calendar = true, buckets, brainlab: given } = {}) {
     const held = buckets || await readMonths(months)
     const scans = await readScans().catch(() => ({ usage: [], resupplies: [], failed: true }))
+    const brainlab = given || (calendar ? await readBrainlab(months).catch(() => ({})) : {})
     const calendarError = []
     const rows = []
     for (const m of months) {
@@ -131,7 +144,10 @@ export function ledgerStore(deps = {}) {
       if (calendar && m !== 'undated') {
         try { bookings = bookingsFromEvents(await readCalendar(m)) } catch (err) { calendarError.push(err.message) }
       }
-      for (const row of mergeCalendar(held[m]?.cases || [], bookings)) rows.push(withScans(row, scans.usage, scans.resupplies))
+      for (const row of mergeCalendar(held[m]?.cases || [], bookings)) {
+        const at = monthOf(row.date)
+        rows.push(withBrainlab(withScans(row, scans.usage, scans.resupplies), brainlab[at] || {}))
+      }
     }
     return { rows: sortCases(rows), calendarError: calendarError[0] || '', scansFailed: Boolean(scans.failed) }
   }
@@ -140,10 +156,12 @@ export function ledgerStore(deps = {}) {
     /** One month as a viewer may see it. */
     async listMonth(month, { isAdmin }) {
       if (!isMonth(month)) throw Object.assign(new Error('A month is YYYY-MM'), { status: 400 })
-      const raws = await redis('mget', MONTH(month), META) || []
+      // One MGET: the month, the meta, and the Brainlab invoice's answers and invoice for the month.
+      const raws = await redis('mget', MONTH(month), META, `brainlab:month:${month}`, `brainlab:invoiced:${month}`) || []
       const bucket = parse(raws[0]) || { version: 0, cases: [] }
       const meta = parse(raws[1]) || { months: [] }
-      const { rows, calendarError, scansFailed } = await rowsFor([month], { buckets: { [month]: bucket } })
+      const brainlab = { [month]: { decisions: parse(raws[2]) || {}, invoiced: parse(raws[3])?.cases || [] } }
+      const { rows, calendarError, scansFailed } = await rowsFor([month], { buckets: { [month]: bucket }, brainlab })
       return {
         month, today: today(), version: bucket.version || 0,
         rows: rows.map(r => forViewer(r, isAdmin)),
@@ -235,6 +253,21 @@ export function ledgerStore(deps = {}) {
         }
         return { row: forViewer(out.row, isAdmin), month: target }
       } finally { await unlock(month) }
+    },
+
+    /**
+     * An answer for the Brainlab invoice, given on the case (admins): the same
+     * store Admin → Brainlab invoice writes, so the two never disagree.
+     */
+    async brainlabAnswer({ date, eventId, change, by }) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) throw Object.assign(new Error('Which case?'), { status: 400 })
+      const clean = {}
+      if ('attended' in (change || {})) clean.attended = change.attended === null ? null : Boolean(change.attended)
+      if ('kind' in (change || {})) clean.kind = change.kind
+      if (!Object.keys(clean).length) throw Object.assign(new Error('Nothing to answer'), { status: 400 })
+      const decide = deps.brainlabDecide || brainlabDecide
+      const all = await decide(String(date).slice(0, 7), String(eventId || ''), clean, by)
+      return { answered: all[eventId] || {} }
     },
 
     /** Rows from a workbook into the months. Safe to run again: see mergeImport. */

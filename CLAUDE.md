@@ -4146,6 +4146,25 @@ a case opens in `CaseSheet.jsx`). **Draft**: only `mayUseDraft` (src/draftAccess
   moves the case to its month under both locks. History per case (last 60).
   `src/ledger/model.test.js`, `api/ledger.test.js`.
 
+**Brainlab on every case** (Brent, 13 Dec 2026: "The case tracker should show if
+Brainlab was used/booked/appropriately allocated … a one stop shop for all things
+related to all cases"). `bookingsFromEvents` carries what the Brainlab invoice
+reads (`brainlabIn`: procedure, kit, notes, Brainlab line, reps, No F2F,
+navigation, not used); `brainlabOf` / `withBrainlab` in `src/ledger/model.js`
+put it through the invoice's own `sortMonth` with that month's answers
+(`brainlab:month:{m}`) and invoice (`brainlab:invoiced:{m}`) — read in the
+month's one MGET — so the tracker and Admin → Brainlab invoice never disagree.
+Everyone sees what was booked, not used, cancelled or No F2F and who attended
+(`label`, a chip in the table and on cards, `data-brainlab-chip`); admins also
+see where it stands for the invoice (To bill / Invoiced / To answer / Not billed
+and why, the amount) — `forViewer` drops `billing`, `amount`, `state`,
+`question`, `answered` and `brainlabIn` for anyone else. A case's Brainlab
+section (`data-case-brainlab`) lets an admin answer **Attended?** and **Bill
+as** AIRO / Navigation / Not billed (`ledger=brainlab` → `decide` in
+`_brainlabMonth.js`, the same store). A past case still to answer counts under
+"needs something" for admins. The download adds Brainlab (and, for admins,
+Brainlab billing). `api/ledger.test.js`.
+
 ### Case billing from the usages (Brent, 10 Dec 2026)
 
 "For the case billing for a usage, you have every price already listed in the

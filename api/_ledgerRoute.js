@@ -1,5 +1,5 @@
 // ─── Case tracker route (Brent, 10 Dec 2026) ─────────────────────────────────
-// api/guides.js?ledger= — access | list | backorders | owing | export | save | import.
+// api/guides.js?ledger= — access | list | backorders | owing | export | save | brainlab | import.
 // Only people `mayUseDraft` lets in (src/draftAccess.js); everyone else gets
 // the same plain 404 as a missing route. Admin fields (POs, commission months,
 // ALL PO's, Case billed, the RHH proforma / recs / quote) are left out of every
@@ -42,6 +42,11 @@ export async function handleLedger(req, res, session, store = ledgerStore()) {
       })
       if (out.conflict) return res.status(409).json({ error: 'Someone else changed this while you had it open', current: out.current })
       return res.status(200).json(out)
+    }
+    // An answer for the Brainlab invoice, on the case (admins) — writes what Admin → Brainlab invoice reads.
+    if (what === 'brainlab') {
+      if (!isAdmin) return res.status(403).json({ error: 'Admins only' })
+      return res.status(200).json(await store.brainlabAnswer({ date: String(body.date || ''), eventId: String(body.eventId || ''), change: body.change || {}, by }))
     }
     if (what === 'import') {
       if (!isAdmin) return res.status(403).json({ error: 'Only an admin can import the spreadsheet' })

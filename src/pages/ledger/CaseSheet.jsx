@@ -91,7 +91,65 @@ function Section({ title, right, children }) {
   )
 }
 
-export default function CaseSheet({ row, isAdmin, today, call, onSaved, onClose }) {
+// ── Brainlab (Brent, 13 Dec 2026) ───────────────────────────────────────────
+// What was booked, whether it was used, who attended — for everyone; where it
+// stands for the Brainlab invoice, and the invoice's own questions, for admins
+// (answered here, they are the same answers Admin → Brainlab invoice holds).
+function BrainlabSection({ row, isAdmin, call, onAnswered }) {
+  const b = row.brainlab
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  const [answered, setAnswered] = useState(b.answered || {})
+  useEffect(() => { setAnswered(b.answered || {}) }, [b.answered])
+  async function answer(change, key) {
+    setBusy(key); setError('')
+    try {
+      const out = await call('brainlab', { method: 'POST', body: { date: row.date, eventId: b.eventId, change } })
+      setAnswered(out.answered || {})
+      onAnswered?.()
+    } catch (err) { setError(err.message) }
+    setBusy('')
+  }
+  const tone = b.state === 'ask' ? colour.warning : b.state === 'bill' ? colour.accentDeep : colour.inkMuted
+  const pill = (label, on, onClick, key) => (
+    <button key={key} type="button" data-brainlab-answer={key} disabled={Boolean(busy)} onClick={onClick}
+      style={{ ...text('caption'), fontWeight: 600, padding: '4px 10px', borderRadius: radius.pill, cursor: 'pointer',
+        border: `1px solid ${on ? colour.accentDeep : colour.line}`, background: on ? colour.accentSoft : colour.surface, color: on ? colour.accentDeep : colour.ink }}>
+      {busy === key ? '…' : label}
+    </button>
+  )
+  return (
+    <section data-case-brainlab style={{ marginTop: space.lg }}>
+      <div style={{ ...text('micro'), color: colour.inkFaint, textTransform: 'uppercase', marginBottom: space.sm }}>Brainlab</div>
+      <div style={{ background: colour.surface, border: border.hairline, borderRadius: radius.card, padding: space.md }}>
+        <div data-brainlab-label style={{ ...text('bodyStrong'), color: colour.ink, overflowWrap: 'anywhere' }}>{b.label}</div>
+        {b.why && <div style={{ ...text('caption'), color: colour.inkFaint, marginTop: 2 }}>{b.why}</div>}
+        {isAdmin && b.billing && (
+          <div data-brainlab-billing style={{ ...text('caption'), color: tone, marginTop: space.xs, fontWeight: 600 }}>
+            {b.billing}{b.amount ? ` · $${b.amount} ex GST` : ''}
+          </div>
+        )}
+        {isAdmin && b.state && !b.invoiced ? (
+          <div style={{ marginTop: space.sm, display: 'grid', gap: space.xs }}>
+            <div style={{ display: 'flex', gap: space.xs, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span style={{ ...text('caption'), color: colour.inkFaint, minWidth: 92 }}>Attended?</span>
+              {pill('Yes', answered.attended === true, () => answer({ attended: answered.attended === true ? null : true }, 'att-yes'), 'att-yes')}
+              {pill('No', answered.attended === false, () => answer({ attended: answered.attended === false ? null : false }, 'att-no'), 'att-no')}
+            </div>
+            <div style={{ display: 'flex', gap: space.xs, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span style={{ ...text('caption'), color: colour.inkFaint, minWidth: 92 }}>Bill as</span>
+              {[['airo', 'AIRO'], ['nav', 'Navigation'], ['none', 'Not billed']].map(([k, l]) =>
+                pill(l, answered.kind === k, () => answer({ kind: answered.kind === k ? null : k }, `kind-${k}`), `kind-${k}`))}
+            </div>
+          </div>
+        ) : null}
+        {error && <div style={{ ...text('caption'), color: colour.danger, marginTop: space.xs }}>{error}</div>}
+      </div>
+    </section>
+  )
+}
+
+export default function CaseSheet({ row, isAdmin, today, call, onSaved, onRefresh, onClose }) {
   useBackLayer(true, onClose)
   const desktop = useIsDesktop()
   const [extra, setExtra] = useState([])
@@ -139,6 +197,8 @@ export default function CaseSheet({ row, isAdmin, today, call, onSaved, onClose 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: space.sm }}>
             {on.map(d => <Chip key={d} status={distributorStatus(row, d, { today })} />)}
           </div>
+
+          {row.brainlab && <BrainlabSection row={row} isAdmin={isAdmin} call={call} onAnswered={onRefresh} />}
 
           <Section title="The case">
             {F('date')}{F('patient')}{F('surgeon')}{F('hospital')}{F('procedure')}{F('system')}{F('supply')}{F('funding')}{F('allResupplied')}

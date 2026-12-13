@@ -24,6 +24,11 @@ describe('policies from the Dropbox folder', () => {
     expect(sections.find(s => s.section === 'TechnoMed Staff Leave Procedures').docs.map(d => d.title)).toEqual(['TechnoMed Leave Request Policy - APRIL 2026'])
   })
 
+  it('the ACAN anti-slavery record stays in Dropbox but is not shown (Brent, 13 Dec 2026)', () => {
+    const out = arrangePolicies([f('ACAN (Anti-Slavery)/SUP21-10876 _ TechnoMed - 83610153298.pdf'), f('SUP21-10876 copy.pdf'), f('Work Health & Safety/WHS Policy.pdf')])
+    expect(out.map(s => s.section)).toEqual(['Work Health & Safety'])
+  })
+
   it('a PDF and a Word copy of the same name are one document, the PDF', () => {
     const whs = sections.find(s => s.section === 'Work Health & Safety').docs
     expect(whs.map(d => d.name)).toEqual(['Old Policy.docx', 'WHS Policy 2026.pdf'])
