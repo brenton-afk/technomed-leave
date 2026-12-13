@@ -285,15 +285,25 @@ async function handleDraft(req, res, session) {
 
 // ─── submit ────────────────────────────────────────────────
 
+/** Waiting for approval or returned — a new submission replaces it. */
+export function mayResubmit(record) {
+  return !record || record.status === 'submitted' || record.status === 'rejected'
+}
+
 async function handleSubmit(req, res, session) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   const staff = requireTimesheetSubmitter(session)
   const period = resolvePeriod(req.body?.periodStart)
 
+  // The latest submission replaces the earlier one (Brent, 13 Dec 2026:
+  // "the latest submission needs to overwrite the old submission in Xero") —
+  // while it is still waiting for approval, or was returned. Xero's DRAFT
+  // timesheet is updated in place (submitTimesheetToXero sends its ID). Once
+  // approved it is payroll's: Erin returns it first.
   const existing = await getTimesheet('submitted', staff.email, period.start)
-  if (existing && existing.status !== 'rejected') {
+  if (existing && !mayResubmit(existing)) {
     return res.status(409).json({
-      error: `A timesheet for ${period.start} to ${period.end} has already been ${existing.status}`
+      error: `A timesheet for ${period.start} to ${period.end} has already been ${existing.status} — ask Erin or Brent to return it, then submit again`
     })
   }
 
@@ -436,6 +446,9 @@ async function handleSubmit(req, res, session) {
     status: 'submitted',
     xero,
     submittedAt: new Date().toISOString(),
+    ...(existing?.status === 'submitted'
+      ? { replaced: [...(existing.replaced || []), { submittedAt: existing.submittedAt, totalHours: existing.totals?.totalHours ?? null }].slice(-10) }
+      : {}),
     // Filed by an admin for this person ("Try it as…", 15 Nov 2026).
     ...(req.actingAs ? { submittedBy: req.actingAs } : {})
   }

@@ -909,7 +909,9 @@ export default function Timesheets({ user, onBack, actAs = null }) {
 
         {alreadySubmitted && (
           <div style={{ background: '#e6f4f2', color: TEAL, padding: 12, borderRadius: 10, fontSize: 14, marginBottom: 12, lineHeight: 1.5 }}>
-            ✓ This fortnight was already <strong>{alreadySubmitted.status}</strong>. Any changes here won't be sent.
+            {alreadySubmitted.status === 'submitted'
+              ? <span data-resubmit-note>✓ This fortnight was submitted and is waiting for approval. <strong>Submit again</strong> to replace it — in the portal and in Xero.</span>
+              : <>✓ This fortnight was already <strong>{alreadySubmitted.status}</strong>. Any changes here won't be sent — ask Erin or Brent to return it first.</>}
           </div>
         )}
         {rejected && (

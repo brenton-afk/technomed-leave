@@ -5199,7 +5199,7 @@ Flow and invariants:
 
 - Staff submit → Xero as `DRAFT`. Admin approve → the **same** Xero timesheet (`TimesheetID` included in the POST, which makes it an update) flips to `APPROVED`. That is how the spec's "submit to Xero" and later "approval triggers the pay run" both hold.
 - **Validation runs before Xero**, so invalid hours never leave the app; and Xero is called before the record is stored, so a submitted record always means Xero accepted it.
-- Resubmission is blocked with 409 unless the timesheet was returned; returning requires a reason.
+- **The latest submission replaces the earlier one** (Brent, 13 Dec 2026: "the latest submission needs to overwrite the old submission in Xero") while it is still waiting for approval (or was returned): the record is overwritten (`replaced` keeps the earlier times and totals) and the same Xero DRAFT timesheet is updated by its ID (`mayResubmit` in `api/timesheet/agent.js`). Once approved it is 409 until Erin or Brent returns it; returning requires a reason. The screen says "Submit again to replace it" (`data-resubmit-note`).
 - **Due Monday 12pm from the changeover fortnight** (Erin's email of 19 Nov
   2026, "Pay cycle change": payday moves to Tuesday, first Tue 15 Dec;
   "Timesheets must now be lodged by Monday at 1200pm"; Toni, 23 Nov: the

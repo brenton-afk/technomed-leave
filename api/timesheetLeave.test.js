@@ -176,6 +176,20 @@ describe('submitting and approving', () => {
     expect(JSON.stringify(sent)).not.toMatch(/ANNUAL/)
   })
 
+  it('a later submission replaces one still waiting, in the portal and in Xero (Brent, 13 Dec 2026)', async () => {
+    expect((await call('submit', 'POST', fortnight())).statusCode).toBe(200)
+    const again = await call('submit', 'POST', fortnight({ ordinary: { '2026-11-02': 5 } }))
+    expect(again.statusCode).toBe(200)
+    expect(xeroCalls.timesheets).toHaveLength(2)
+    expect(again.payload.record.totals.totalHours).toBe(5)
+    expect(again.payload.record.replaced).toHaveLength(1)
+    // Once approved it is payroll's — returned first.
+    await call('decide', 'POST', { email: 'ben@technomed.com.au', periodStart: '2026-11-02', decision: 'approve' })
+    const late = await call('submit', 'POST', fortnight())
+    expect(late.statusCode).toBe(409)
+    expect(late.payload.error).toMatch(/return it/)
+  })
+
   it('refuses TOIL taken over the balance', async () => {
     toilBalance = 4
     const res = await call('submit', 'POST', fortnight({ toil_taken: { '2026-11-03': 7.6 } }))
