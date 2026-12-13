@@ -67,6 +67,7 @@ export default function CaseTracker({ user, onBack }) {
   const [hospital, setHospital] = useState('')
   const [dist, setDist] = useState('')
   const [needs, setNeeds] = useState(false)
+  const [surgeon, setSurgeon] = useState('')
   const [open, setOpen] = useState(null)
   const [busy, setBusy] = useState('')
   const [notice, setNotice] = useState('')
@@ -92,10 +93,12 @@ export default function CaseTracker({ user, onBack }) {
 
   const isAdmin = Boolean(data?.isAdmin)
   const today = data?.today || todayStr()
-  const rows = useMemo(() => (data?.rows || []).filter(r => matchesSearch(r, q)
+  const others = useMemo(() => (data?.rows || []).filter(r => matchesSearch(r, q)
     && (!hospital || normaliseHospital(shown(r, 'hospital')).code === hospital)
     && (!dist || distributorsOn(r).includes(dist))
     && (!needs || needsSomething(r, { today, isAdmin }))), [data, q, hospital, dist, needs, today, isAdmin])
+  // Tapping a surgeon in the key shows only their cases (Brent, 13 Dec 2026).
+  const rows = useMemo(() => surgeon ? others.filter(r => shown(r, 'surgeon') === surgeon) : others, [others, surgeon])
 
   async function importNow() {
     if (!window.confirm('Import every row of the booking spreadsheet from Dropbox? Nothing already changed in the portal is overwritten, and nothing is added twice.')) return
@@ -196,8 +199,8 @@ export default function CaseTracker({ user, onBack }) {
             )}
 
             {data && rows.length > 0 && (desktop
-              ? <><SurgeonKey rows={rows} /><CaseTable rows={rows} today={today} isAdmin={isAdmin} onOpen={openCase} /></>
-              : <><SurgeonKey rows={rows} /><CaseCards rows={rows} today={today} isAdmin={isAdmin} onOpen={openCase} /></>)}
+              ? <><SurgeonKey rows={others} chosen={surgeon} onChoose={setSurgeon} /><CaseTable rows={rows} today={today} isAdmin={isAdmin} onOpen={openCase} /></>
+              : <><SurgeonKey rows={others} chosen={surgeon} onChoose={setSurgeon} /><CaseCards rows={rows} today={today} isAdmin={isAdmin} onOpen={openCase} /></>)}
 
             {data && (
               <div data-ledger-footer style={{ display: 'flex', flexWrap: 'wrap', gap: space.sm, alignItems: 'center', marginTop: space.lg, ...text('caption'), color: colour.inkFaint }}>
@@ -282,17 +285,25 @@ function SurgeonName({ row }) {
   return <span data-surgeon-ink style={{ ...text('bodyStrong'), color: caseColours(row).ink }}>{name}</span>
 }
 
-function SurgeonKey({ rows }) {
+function SurgeonKey({ rows, chosen, onChoose }) {
   const names = [...new Set(rows.map(r => shown(r, 'surgeon')).filter(Boolean))].sort()
-  if (names.length < 2) return null
+  if (names.length < 2 && !chosen) return null
+  const chip = { ...text('caption'), fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 10px', borderRadius: radius.pill, cursor: 'pointer', border: '1.5px solid transparent' }
   return (
     <div data-surgeon-key style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: space.sm }}>
+      {chosen && (
+        <button type="button" data-surgeon-all onClick={() => onChoose('')}
+          style={{ ...chip, background: colour.surface, color: colour.ink, borderColor: colour.inkFainter }}>All surgeons</button>
+      )}
       {names.map(n => {
         const c = { surgeon: n }
+        const on = chosen === n
+        const dim = chosen && !on
         return (
-          <span key={n} style={{ ...text('caption'), fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 5, padding: '2px 9px', borderRadius: radius.pill, background: washFor(c), color: accentTextForCase(c) }}>
+          <button type="button" key={n} data-surgeon-filter={n} aria-pressed={on} onClick={() => onChoose(on ? '' : n)}
+            style={{ ...chip, background: washFor(c), color: accentTextForCase(c), borderColor: on ? accentForCase(c) : 'transparent', opacity: dim ? 0.5 : 1 }}>
             <span style={{ width: 9, height: 9, borderRadius: 3, background: accentForCase(c) }} />{n}
-          </span>
+          </button>
         )
       })}
     </div>

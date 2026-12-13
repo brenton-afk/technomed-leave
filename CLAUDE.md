@@ -4185,7 +4185,7 @@ portal"): each case in the table and on the cards is washed in its surgeon's
 portal colour (`washFor`) with a 5px bar of it down the left (`accentForCase`),
 the surgeon written in it (`accentTextForCase`, `data-surgeon-ink`), the
 hospital a badge (`data-hospital-badge`: RHH navy, Calvary teal outline), and a
-key of the month's surgeons above (`data-surgeon-key`). The Brainlab chip reads
+key of the month's surgeons above (`data-surgeon-key`). **Tapping a surgeon in that key filters the list to their cases** (Brent, 13 Dec 2026; `data-surgeon-filter`, tap again or **All surgeons** — `data-surgeon-all` — to clear; the key keeps every surgeon the other filters allow). `ledger/surgeonFilter.test.jsx`. The Brainlab chip reads
 the same way on every case — what was booked, then (admins) to bill / ✓
 invoiced / to answer / No F2F / not billed — so "AIRO + Curve · not billed" on a
 Calvary case and "AIRO + Curve · to bill" at the RHH. **The List line is never read
