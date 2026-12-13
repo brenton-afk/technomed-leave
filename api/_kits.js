@@ -7,6 +7,7 @@ import { STAFF } from '../src/staffConfig.js'
 import { getNoticeSettings } from './_bookingNotices.js'
 import { MARINER_MIS_KIT } from './_kitSeedMarinerMis.js'
 import { REFORM_LOAN_KIT } from './_kitSeedReformLoan.js'
+import { DISTRIBUTOR_NAMES as DISTRIBUTOR_NAME } from '../src/clinicalPlan/turnAround.js'
 
 // ─── The kit room: where every set is, and telling the hospitals ────────────
 // "We move the kit in the portal which updates the kit locations and then the
@@ -113,7 +114,11 @@ export const KIT_CORRECTIONS = [
   { id: 'cylox-clv-shelf-2026-12-02', seed: 'cylox-clv' },
   // Calvary's Diplomat as the Ibbett kit, Thani kits 1 and 2 and the spare
   // trays (Brent, 2 Dec 2026: "consolidate … into kits") — _kitSeedDiplomatKits.js.
-  { id: 'diplomat-clv-kits-2026-12-02', seed: 'diplomat-kits' }
+  { id: 'diplomat-clv-kits-2026-12-02', seed: 'diplomat-kits' },
+  // E4's Reform loan set went back to E4 after its last case and was never
+  // taken off (Brent, 13 Dec 2026: "can you please clear that kit from the
+  // portal"). Kept whole on kits:returned, with a history line.
+  { id: 'reform-e4-loan-returned-2026-12-13', seed: 'reform-loan-returned' }
 ]
 
 /** Applies corrections not yet applied. Returns null when nothing changed. */
@@ -252,6 +257,10 @@ export async function getDefs() {
  * cannot be filed is saved without it.
  */
 async function runSeed(name) {
+  if (name === 'reform-loan-returned') {
+    await settleLoanSet({ kitId: REFORM_LOAN_KIT.id, outcome: 'return', toName: 'E4 Surgical' }, { firstName: 'Claude for Brent' })
+    return
+  }
   if (name === 'emails-on') {
     await saveKitSettings({ emailsOn: true }, 'Brent (asked Claude, 30 Nov 2026)')
     return
@@ -1205,4 +1214,62 @@ async function colourTrayPhoto(match, b64) {
     }
     await addHistory({ kind: 'edit', kitId: kit.id, kitName: kit.name, by: 'Claude (colour tray photo)', text: `${tray.name}: photo now in colour` })
   }
+}
+
+// ─── A loan set after its case (Brent, 13 Dec 2026) ─────────────────────────
+// "If they ticked yes, at that point the kit needs to move back to the
+// distributor so it doesn't sit in the portal." The usage's kit question
+// (action=kit-after) calls this once the person answers. Back to the
+// distributor: a distributor's loan set comes off the kit room (kept whole on
+// `kits:returned`, last 50, so a wrong tap can be put back); one of our loan
+// sets goes home to the office. Held for the next case: the set is down for
+// that case where it is. Nothing is emailed from here — the loans team's email
+// goes through the notice sheet as before.
+const RETURNED = 'kits:returned'
+
+export async function settleLoanSet({ kitId, outcome, after = {}, next = null, toName = '' }, sender) {
+  const by = sender?.firstName || sender?.email || ''
+  const defs = await getDefs()
+  const kit = defs.find(k => k.id === kitId)
+  if (!kit) return { ok: false, reason: 'not on the list' }
+  const loc = (await getLoc(kitId)) || {}
+  const afterWords = after.patient ? ` after pt ${after.patient}${after.date ? ` · ${after.date}` : ''}` : ''
+  if (outcome === 'return') {
+    if (kit.kind === 'loan') {
+      await redis('lpush', RETURNED, JSON.stringify({ kit, loc, at: new Date().toISOString(), by }))
+      await redis('ltrim', RETURNED, '0', '49').catch(() => {})
+      await redisSetBody(DEFS, JSON.stringify(defs.filter(k => k.id !== kitId)))
+      await redis('del', LOC(kitId)).catch(() => {})
+      await addHistory({ kind: 'return', kitId, kitName: kit.name, from: loc.at || kit.home, to: 'distributor', by,
+        text: `Going back to ${toName || 'the distributor'}${afterWords} — off the kit room` })
+      return { ok: true, done: 'removed' }
+    }
+    if (loc.at && loc.at !== kit.home) {
+      await setLoc(kitId, { at: kit.home, checkedAt: loc.checkedAt || null, checkedBy: loc.checkedBy || null })
+      await addHistory({ kind: 'return', kitId, kitName: kit.name, from: loc.at, to: kit.home, by,
+        text: `Coming back to ${PLACES[kit.home]?.short || kit.home}${afterWords}` })
+      return { ok: true, done: 'home' }
+    }
+    return { ok: true, done: 'nothing' }
+  }
+  if (outcome === 'hold' && next) {
+    const forNext = { surname: String(next.patient || '').slice(0, 60), surgeon: String(next.surgeon || '').slice(0, 60), caseDate: String(next.date || '').slice(0, 10) }
+    if (kit.kind === 'loan' && !(loc.at && loc.at !== kit.home)) {
+      await redisSetBody(DEFS, JSON.stringify(defs.map(k => (k.id === kitId ? { ...k, heldFor: forNext } : k))))
+    } else if (loc.at && loc.at !== kit.home) {
+      await setLoc(kitId, reassignedLoc(loc, forNext, sender))
+    } else return { ok: true, done: 'nothing' }
+    await addHistory({ kind: 'keep', kitId, kitName: kit.name, from: loc.at || kit.home, to: loc.at || kit.home, by,
+      text: `Kept for pt ${forNext.surname} · ${forNext.caseDate}${afterWords}` })
+    return { ok: true, done: 'held' }
+  }
+  return { ok: true, done: 'nothing' }
+}
+
+/** Takes a loan set off the kit room without a case (the ⚙ tidy-up). */
+export async function loanSetGoneBack(kitId, sender) {
+  const kit = (await getDefs()).find(k => k.id === kitId)
+  if (!kit) throw new Error('That kit is not on the list')
+  const toName = kit.kind === 'loan' ? (DISTRIBUTOR_NAME[kit.distributor] || 'the distributor') : ''
+  return settleLoanSet({ kitId, outcome: 'return', toName }, sender)
 }

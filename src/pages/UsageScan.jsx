@@ -468,6 +468,8 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
   // A line of the rep's own for the distributor (Brent, 17 Nov 2026), in every
   // email of this send. Optional.
   const [note, setNote] = useState('')
+  // The kit question must be answered before the usage goes (Brent, 13 Dec 2026).
+  const [kitsAnswered, setKitsAnswered] = useState(true)
   // Which distributors the note goes to; null until the rep changes it.
   const [noteFor, setNoteFor] = useState(null)
   const noteKeys = [...new Set((caseRecord?.items || []).filter(i => !i.excluded && i.distributorKey).map(i => i.distributorKey))]
@@ -1437,6 +1439,16 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
           )}
           {/* The rep's own note to the distributor (Brent, 17 Nov 2026). It goes
               in the email under the case details, as typed. */}
+          {/* Where the loan kit goes now (Brent, 13 Dec 2026: "they MUST
+              answer the question about the returning of the kit"). Asked
+              before Confirm; the portal looks ahead at both hospitals first. */}
+          {caseRecord?.date && caseRecord?.patientSurname && (
+            <div style={{ marginTop: 18 }}>
+              <KitAfterCase key={`${caseRecord.date}|${caseRecord.patientSurname}`} user={user} required
+                date={caseRecord.date} surname={caseRecord.patientSurname} onAnswered={setKitsAnswered}
+                title="Before you send — the loan kit" />
+            </div>
+          )}
           <label data-usage-note style={{ display: 'block', marginTop: 18 }}>
             <span style={{ display: 'block', fontSize: 13, fontWeight: 700, color: NAVY, marginBottom: 4 }}>Note to the distributor <span style={{ fontWeight: 400, color: MUTED }}>(optional)</span></span>
             <textarea value={note} onChange={e => setNote(e.target.value)} rows={3} maxLength={600}
@@ -1463,8 +1475,13 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
               })}
             </div>
           )}
-          <button onClick={() => confirmAndSend()} disabled={busy || sendable.length === 0 || Boolean(duplicate) || loanBlocked}
-            style={{ width: '100%', padding: 15, background: (busy || sendable.length === 0 || loanBlocked) ? '#c8d2dc' : TEAL, color: 'white', border: 'none', borderRadius: 12, fontSize: 15, fontWeight: 700, cursor: (busy || sendable.length === 0) ? 'default' : 'pointer', margin: '18px 0 10px' }}>
+          {!kitsAnswered && (
+            <div data-kit-question-needed role="alert" style={{ fontSize: 13, fontWeight: 600, color: colour.danger, marginTop: 14 }}>
+              Answer the loan kit question above before you send.
+            </div>
+          )}
+          <button onClick={() => confirmAndSend()} disabled={busy || sendable.length === 0 || Boolean(duplicate) || loanBlocked || !kitsAnswered}
+            style={{ width: '100%', padding: 15, background: (busy || sendable.length === 0 || loanBlocked || !kitsAnswered) ? '#c8d2dc' : TEAL, color: 'white', border: 'none', borderRadius: 12, fontSize: 15, fontWeight: 700, cursor: (busy || sendable.length === 0) ? 'default' : 'pointer', margin: '18px 0 10px' }}>
             {busy ? 'Saving and sending…' : `Confirm — file to Dropbox & email${sendable.length ? ` (${sendable.length} item${sendable.length === 1 ? '' : 's'})` : ''}`}
           </button>
           {/* Testing the scanner should not mean emailing a distributor. This

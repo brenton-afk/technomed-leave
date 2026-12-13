@@ -7,10 +7,21 @@ const caseAt = (over = {}) => ({ id: 'c1', patient: 'Testcase', surgeon: 'JPW', 
 const booking = (over = {}) => ({ id: 'b2', patient: 'Laterone', surgeon: 'Ankush', date: '2026-12-04', hour: 8, hospital: 'Calvary', cancelled: false, supplies: [{ system: 'Reform', supply: 'Distributor Loan' }], ...over })
 
 describe('what happens to a kit after the case', () => {
-  it('finds the next case at the same hospital wanting the loan kit', () => {
-    const [k] = afterCase(caseAt(), [booking(), booking({ id: 'x', hospital: 'RHH', date: '2026-12-02' })])
+  it('finds the next case wanting the loan kit', () => {
+    const [k] = afterCase(caseAt(), [booking()])
     expect(k).toMatchObject({ system: 'Reform Cervical', kind: 'distributor', distributorName: 'E4 Surgical', site: 'CLV', priority: false })
-    expect(k.next).toMatchObject({ id: 'b2', patient: 'Laterone', surgeon: 'Ankush' })
+    expect(k.next).toMatchObject({ id: 'b2', patient: 'Laterone', surgeon: 'Ankush', site: 'CLV' })
+  })
+  it('looks at both Hobart hospitals for a loan set (Brent, 13 Dec 2026)', () => {
+    const [k] = afterCase(caseAt(), [booking(), booking({ id: 'x', hospital: 'RHH', date: '2026-12-03' })])
+    expect(k.next).toMatchObject({ id: 'x', site: 'RHH', siteName: 'RHH' })
+    const m = kitAfterEmail({ greeting: 'Sharon', theCase: caseAt(), entry: k, outcome: 'hold' })
+    expect(m.text).toMatch(/at RHH/)
+    expect(m.text).toMatch(/goes on to RHH/)
+  })
+  it('a consignment set still looks only at its own hospital', () => {
+    const c = caseAt({ supplies: [{ system: 'Diplomat', supply: 'Consignment' }] })
+    expect(afterCase(c, [booking({ hospital: 'RHH', supplies: [{ system: 'Diplomat', supply: 'Consignment' }], date: '2026-12-02' })])).toEqual([])
   })
   it('wanted the next day is a priority', () => {
     expect(afterCase(caseAt(), [booking({ date: '2026-12-02' })])[0].priority).toBe(true)

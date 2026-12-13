@@ -19,7 +19,10 @@ const when = d => {
   return d === iso ? 'today' : day(d)
 }
 
-export default function KitAfterCase({ user, id = '', date = '', surname = '', title = 'After this case — the kits' }) {
+// Every loan kit has an answer: held for a later case, or going back.
+export const allAnswered = kits => (kits || []).every(k => k.kind === 'consignment' || k.decision?.outcome)
+
+export default function KitAfterCase({ user, id = '', date = '', surname = '', title = 'After this case — the kits', required = false, onAnswered }) {
   const [data, setData] = useState(null)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
@@ -38,6 +41,15 @@ export default function KitAfterCase({ user, id = '', date = '', surname = '', t
     } catch (err) { setError(err.message) }
   }
   useEffect(() => { if (date && (id || surname)) load() }, [id, date, surname]) // eslint-disable-line react-hooks/exhaustive-deps
+  // On the usage review the answer is required (Brent, 13 Dec 2026): Confirm
+  // waits while the bookings are read, and until every loan kit is answered.
+  // If the look-ahead fails, the usage is not held up.
+  useEffect(() => {
+    if (!onAnswered) return
+    if (error && !data) onAnswered(true)
+    else if (!data) onAnswered(!required)
+    else onAnswered(allAnswered(data.kits))
+  }, [data, error, required]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function decide(kit, outcome, email) {
     setBusy(`${kit.key}:${outcome}`); setError('')
@@ -94,6 +106,7 @@ export default function KitAfterCase({ user, id = '', date = '', surname = '', t
           <div key={k.key} data-kit-after-item={k.key} style={{ display: 'flex', flexDirection: 'column', gap: space.sm, borderTop: border.hairlineSoft, paddingTop: space.sm }}>
             <div style={{ ...text('bodyStrong'), color: colour.ink }}>
               {k.system}
+              {k.kitName && <span data-kit-room-set style={{ ...text('caption'), color: colour.inkMuted, fontWeight: 400 }}> · {k.kitName} in the kit room</span>}
               <span style={{ ...text('caption'), color: colour.inkMuted, fontWeight: 400 }}>
                 {' · '}{k.kind === 'distributor' ? `${k.distributorName} loan set` : k.kind === 'tm' ? 'TechnoMed loan set' : k.kind === 'hospital' ? `borrowed from ${k.homeName}` : 'consignment'}
               </span>
@@ -124,12 +137,12 @@ export default function KitAfterCase({ user, id = '', date = '', surname = '', t
             {n && k.kind !== 'consignment' && !returned && (
               holding ? (
                 <div data-kit-holding style={{ ...text('caption'), color: colour.accentDeep, fontWeight: 600 }}>
-                  ✓ Holding it for pt {n.patient} · {n.surgeon} · {day(n.date)} — {d.by}
+                  ✓ Holding it for pt {n.patient} · {n.surgeon} · {day(n.date)}{n.site && n.site !== k.site ? ` at ${n.siteName}` : ''} — {d.by}
                 </div>
               ) : !notHolding[k.key] && (
                 <>
                   <div style={{ ...text('body'), color: colour.ink }}>
-                    Are you holding onto the kit for <strong>pt {n.patient}</strong>{n.surgeon ? ` (${n.surgeon})` : ''} on {when(n.date)}?
+                    Are you holding onto the kit for <strong>pt {n.patient}</strong>{n.surgeon ? ` (${n.surgeon})` : ''} on {when(n.date)}{n.site && n.site !== k.site ? ` at ${n.siteName}` : ''}?
                     {' '}Let {loans} know to hold it and turn it around.
                   </div>
                   <div style={{ display: 'flex', gap: space.sm, flexWrap: 'wrap' }}>
@@ -159,7 +172,10 @@ export default function KitAfterCase({ user, id = '', date = '', surname = '', t
 
             {k.kind !== 'consignment' && askReturn && !holding && (
               returned ? (
-                <div data-kit-returned style={{ ...text('caption'), color: colour.accentDeep, fontWeight: 600 }}>✓ Going back to {returnTo(k)} — {d.by}</div>
+                <div data-kit-returned style={{ ...text('caption'), color: colour.accentDeep, fontWeight: 600 }}>
+                  ✓ Going back to {returnTo(k)}{d.kitRoom === 'removed' ? ' — taken off the kit room' : d.kitRoom === 'home' ? ' — back at the office in the kit room' : ''} · {d.by}
+                  {d.kitRoomError && <span style={{ color: colour.danger, fontWeight: 400 }}> · The kit room was not updated — take it off there.</span>}
+                </div>
               ) : (
                 <>
                   <div style={{ ...text('body'), color: colour.ink }}>
@@ -180,7 +196,7 @@ export default function KitAfterCase({ user, id = '', date = '', surname = '', t
       })}
       {swapped && <div data-kit-swapped style={{ ...text('caption'), color: colour.accentDeep, fontWeight: 600 }}>✓ Swapped — pt {c.patient} now {swapped.here || 'no supply'}, pt {swapped.other.patient} now {swapped.there}.</div>}
       {error && <div role="alert" style={{ ...text('caption'), color: colour.danger }}>{error}</div>}
-      <div style={{ ...text('caption'), color: colour.inkFaint }}>Emails open for you to check before they send. Looks {28} days ahead at {c.hospital || 'this hospital'}.</div>
+      <div style={{ ...text('caption'), color: colour.inkFaint }}>Emails open for you to check before they send. Looks 28 days ahead at Calvary and the RHH{required && !allAnswered(data.kits) ? ' — answer it before you send the usage' : ''}.</div>
     </section>
   )
 }

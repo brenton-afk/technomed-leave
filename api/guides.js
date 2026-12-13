@@ -8,7 +8,7 @@ import {
 } from './_preferences.js'
 import { firstNameFor, STAFF } from '../src/staffConfig.js'
 import {
-  listKits, kitHistory, prepareMove, confirmMove, prepareOtherMove, confirmOtherMove, returnKit, checkKit, getKitOrder, saveKitOrder, logKitEvent,
+  listKits, kitHistory, prepareMove, confirmMove, prepareOtherMove, confirmOtherMove, returnKit, loanSetGoneBack, checkKit, getKitOrder, saveKitOrder, logKitEvent,
   getCouriers, saveCouriers, logCourierCall, resetAllLocations, renameSystem, reassignCase,
   saveKitDef, removeKitDef, getKitSettings, saveKitSettings, getTrayList, saveTrayList, isTrayPhotoPath, editTrayList
 } from './_kits.js'
@@ -794,6 +794,11 @@ async function handleKits(req, res, session) {
       if (!body.doc) return res.status(200).json({ agreements: await agreementStatus() })
       if (body.photos) return res.status(200).json(await addMissingPhotos(String(body.doc), who))
       return res.status(200).json(await fillFromAgreement(String(body.doc), who))
+    }
+    // A loan set that has gone back, taken off from ⚙ (Brent, 13 Dec 2026).
+    if (what === 'loan-gone' && req.method === 'POST') {
+      if (!canRemove) return res.status(403).json({ error: 'Admins and the clinical team only' })
+      return res.status(200).json(await loanSetGoneBack(String(body.kitId || ''), sender))
     }
     if (what === 'reset-all') {
       if (!canRemove) return res.status(403).json({ error: 'Only admins and the clinical team can reset every tray' })

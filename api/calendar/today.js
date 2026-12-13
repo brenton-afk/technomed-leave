@@ -53,7 +53,8 @@ import {
   getUsageHistory, getRecentResupplies, redisSetBody
 } from '../_redis.js'
 import { afterCase, kitAfterEmail, LOOK_AHEAD_DAYS, swapCandidates, swapKitSupply, retitleSupply, systemKey } from '../../src/clinicalPlan/turnAround.js'
-import { listKits } from '../_kits.js'
+import { listKits, settleLoanSet } from '../_kits.js'
+import { loanSetFor, suppliesWithLoanSets } from '../../src/kit/loanSets.js'
 import { myUpcomingLeave } from '../../src/leave/myLeave.js'
 import { onCallStore, onCallCalendar, setUpCalendar, ONCALL_SETUP_KEY } from '../_onCallSwaps.js'
 import { ROSTER_PEOPLE } from '../../src/clinicalPlan/onCallRoster.js'
@@ -3031,8 +3032,19 @@ async function handleKitAfter(req, res) {
   try {
     const theCase = await findCaseForKit({ id: q.id, date: q.date, surname: q.surname })
     if (!theCase) return res.status(200).json({ case: null, kits: [] })
-    const ahead = await bookingsOnCalendar(theCase.date, addDaysTo(theCase.date, LOOK_AHEAD_DAYS))
-    const kits = afterCase(theCase, ahead)
+    const [ahead, roomKits] = await Promise.all([
+      bookingsOnCalendar(theCase.date, addDaysTo(theCase.date, LOOK_AHEAD_DAYS)),
+      listKits().catch(() => [])
+    ])
+    // The kit room's loan sets count too (Brent, 13 Dec 2026): a system
+    // booked with no supply where a loan set of it sits is on that set.
+    const site = siteCode(theCase.hospital)
+    const withSets = { ...theCase, supplies: suppliesWithLoanSets(theCase, roomKits, site) }
+    const kits = afterCase(withSets, ahead).map(k => {
+      if (k.kind === 'consignment') return k
+      const set = loanSetFor(roomKits, { site, system: k.system, surname: theCase.patient })
+      return set ? { ...k, kitId: set.id, kitName: set.name } : k
+    })
     const caseOut = { id: theCase.id, patient: theCase.patient, surgeon: theCase.surgeon, date: theCase.date, hospital: theCase.hospital }
     if (req.method !== 'POST') {
       const saved = kits.length ? await redis('mget', ...kits.map(k => kitAfterKey(theCase.id, k.key))).catch(() => []) : []
@@ -3057,6 +3069,15 @@ async function handleKitAfter(req, res) {
     const decision = { ...(was || {}), at: new Date().toISOString(), by }
     if (outcome === 'priority') decision.priorityTagged = { at: decision.at, by }
     else { decision.outcome = outcome; decision.nextId = outcome === 'hold' ? entry.next.id : null }
+    // The kit room follows the answer: back to the distributor takes the
+    // loan set off, held keeps it for the next case (Brent, 13 Dec 2026).
+    if (outcome !== 'priority' && entry.kitId) {
+      try {
+        decision.kitRoom = (await settleLoanSet({ kitId: entry.kitId, outcome, next: entry.next,
+          toName: entry.kind === 'distributor' ? entry.distributorName : '',
+          after: { patient: theCase.patient, date: theCase.date } }, { firstName: by, email: session.email })).done
+      } catch (err) { decision.kitRoomError = err.message || 'The kit room was not updated' }
+    }
     await redisSetBody(key, JSON.stringify(decision))
     await redis('expire', key, String(60 * 86400)).catch(() => {})
     // A distributor set kept for the next case: that booking's loan is arranged.

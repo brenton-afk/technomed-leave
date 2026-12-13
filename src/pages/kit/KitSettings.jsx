@@ -2,6 +2,7 @@ import React from 'react'
 import { Overlay } from '../../design/Shell.jsx'
 import { colour, text, space, radius, border, face } from '../../design/tokens.js'
 import { useBackLayer } from '../../backButton.js'
+import { looseLoanSets } from '../../kit/loanSets.js'
 
 // ─── Kit room settings (Brent, 21 Nov 2026, option C) ────────────────────────
 // "Get rid of the two warnings/alerts at the top of the kit room page. Put
@@ -9,12 +10,18 @@ import { useBackLayer } from '../../backButton.js'
 // live here, behind the ⚙ on the kit room's band, with the courier numbers,
 // reset, agreements and the movement history.
 
-export default function KitSettings({ data, kits, busy, onClose, onEmails, onCouriers, onReset, onAgreements, onFill, history }) {
+export default function KitSettings({ data, kits, busy, onClose, onEmails, onCouriers, onReset, onAgreements, onFill, onGoneBack, history }) {
   useBackLayer(true, onClose)
   const total = kits.length
   const checked = kits.filter(k => k.checkedAt).length
   const emailsOn = Boolean(data?.settings?.emailsOn)
   const anyAway = kits.some(k => k.away || Object.keys(k.trayAt || {}).length)
+  // Loan sets still out (Brent, 13 Dec 2026: "check the kit room for loan
+  // sets that haven't been tidied up"): every distributor loan set and TM
+  // loan set away, the one whose case has passed marked.
+  const loans = looseLoanSets(kits, data?.today || '').sort((a, b) => Number(b.stale) - Number(a.stale))
+  const PLACE = { CLV: 'Calvary', RHH: 'RHH', office: 'the office' }
+  const fmt = d => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) : '')
   const row = { display: 'flex', alignItems: 'center', gap: space.sm, padding: `${space.md}px 0`, borderBottom: border.hairlineSoft }
   const btn = on => ({ ...text('caption'), fontWeight: 600, padding: '8px 12px', borderRadius: radius.pill, cursor: 'pointer', whiteSpace: 'nowrap', ...(on ? face.primary : face.secondary) })
 
@@ -53,6 +60,27 @@ export default function KitSettings({ data, kits, busy, onClose, onEmails, onCou
                 </button>
               )}
             </div>
+            {loans.length > 0 && (
+              <div style={{ ...row, flexDirection: 'column', alignItems: 'stretch' }} data-loan-sets-out>
+                <div style={{ ...text('bodyStrong'), color: colour.ink }}>Loan sets out · {loans.length}</div>
+                {loans.map(l => (
+                  <div key={l.id} data-loan-set-out={l.id} data-stale={l.stale ? 'yes' : 'no'}
+                    style={{ display: 'flex', alignItems: 'center', gap: space.sm, flexWrap: 'wrap', padding: `${space.xs}px 0` }}>
+                    <div style={{ flex: 1, minWidth: 160 }}>
+                      <div style={{ ...text('body'), color: colour.ink }}>{l.name} <span style={{ color: colour.inkMuted }}>at {PLACE[l.at] || l.at}</span></div>
+                      <div style={{ ...text('caption'), color: l.stale ? colour.danger : colour.inkFaint, fontWeight: l.stale ? 600 : 400 }}>
+                        {l.lastCase ? `${l.stale ? 'Its last case was' : 'Down for a case on'} ${fmt(l.lastCase)}` : 'No case on it'}{l.stale ? ' — has it gone back?' : ''}
+                      </div>
+                    </div>
+                    {data?.canRemove && onGoneBack && (
+                      <button data-loan-gone-back={l.id} disabled={busy === `gone:${l.id}`} onClick={() => onGoneBack(l)} style={btn(false)}>
+                        {busy === `gone:${l.id}` ? '…' : l.kind === 'loan' ? 'Gone back — take it off' : 'Back at the office'}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
             {data?.canRemove && (
               <div style={{ ...row, flexWrap: 'wrap' }}>
                 <button onClick={onCouriers} data-courier-numbers style={btn(false)}>Courier numbers</button>

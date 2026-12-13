@@ -327,6 +327,10 @@ export default function KitRoom({ user, onBack, openKit = '' }) {
           onCouriers={() => setEditingCouriers(true)}
           onAgreements={() => setAttaching(true)}
           onFill={() => setFilling(true)}
+          onGoneBack={l => {
+            if (!window.confirm(l.kind === 'loan' ? `Has ${l.name} gone back? It comes off the kit room (the history keeps a line).` : `Is ${l.name} back at the office?`)) return
+            act(`gone:${l.id}`, () => post('loan-gone', { kitId: l.id }))
+          }}
           onReset={() => {
             if (!window.confirm('Put every tray back where it lives? Nobody is emailed.')) return
             act('reset', () => post('reset-all', {}))

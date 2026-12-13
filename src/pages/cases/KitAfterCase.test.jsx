@@ -70,3 +70,14 @@ describe('which patient was the set actually used for (Ben, 24 Nov 2026)', () =>
     await waitFor(() => expect(document.body).toHaveTextContent('pt Othercase now TM Loan'))
   })
 })
+
+describe('the kit question is required on the usage review (Brent, 13 Dec 2026)', () => {
+  it('reports unanswered until the kit is answered, then answered', async () => {
+    const seen = []
+    render(<KitAfterCase user={{ token: 't' }} date="2026-12-01" surname="Testcase" required onAnswered={v => seen.push(v)} />)
+    await waitFor(() => expect(document.querySelector('[data-kit-after]')).toBeTruthy())
+    expect(seen.at(-1)).toBe(false)
+    fireEvent.click(document.querySelector('[data-kit-hold]'))
+    await waitFor(() => expect(seen.at(-1)).toBe(true))
+  })
+})

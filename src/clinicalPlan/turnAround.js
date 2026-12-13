@@ -20,6 +20,7 @@ export const DISTRIBUTOR_NAMES = { e4: 'E4 Surgical', signus: 'Signus', device: 
 const SITE_NAMES = { CLV: 'Calvary', RHH: 'RHH' }
 const LOAN_KIND = { 'Distributor Loan': 'distributor', 'TM Loan': 'tm', 'Calvary Loan': 'hospital', 'RHH Loan': 'hospital' }
 export const LOOK_AHEAD_DAYS = 28
+const HOBART = ['CLV', 'RHH']
 
 const sameSystem = (a, b) => {
   const x = inventoryFor(a)?.system || String(a || '')
@@ -54,7 +55,11 @@ export function afterCase(theCase, bookings = []) {
     // Mariner MIS cases at Calvary").
     const offShelf = system => Boolean(item.consignedVariants?.[site]) && consignedAt(item, site, system) === 0
     const next = bookings
-      .filter(b => b.id !== theCase.id && !b.cancelled && siteCode(b.hospital) === site)
+      // A loan set can be turned around for a case at either Hobart hospital
+      // (Brent, 13 Dec 2026: "look ahead to see if there are cases coming up
+      // in Hobart that might require the loan kit … before it is returned");
+      // a consignment set stays on its own hospital's shelf.
+      .filter(b => b.id !== theCase.id && !b.cancelled && (kind === 'consignment' ? siteCode(b.hospital) === site : HOBART.includes(siteCode(b.hospital))))
       .filter(b => b.date > theCase.date || (b.date === theCase.date && (b.hour ?? 24) >= (theCase.hour ?? 0)))
       .filter(b => daysApart(theCase.date, b.date) <= LOOK_AHEAD_DAYS)
       .filter(b => (b.supplies || []).some(s => sameSystem(s.system, entry.system) && offShelf(s.system) === offShelf(entry.system)))
@@ -73,7 +78,8 @@ export function afterCase(theCase, bookings = []) {
       siteName: SITE_NAMES[site] || site,
       home,
       homeName: home ? SITE_NAMES[home] : '',
-      next: next ? { id: next.id, patient: next.patient, surgeon: next.surgeon, date: next.date, procedure: next.procedure || '' } : null,
+      next: next ? { id: next.id, patient: next.patient, surgeon: next.surgeon, date: next.date, procedure: next.procedure || '',
+        site: siteCode(next.hospital), siteName: SITE_NAMES[siteCode(next.hospital)] || next.hospital || '' } : null,
       priority: soon
     })
   }
@@ -99,12 +105,14 @@ export function kitAfterEmail({ greeting = 'Loans team', theCase, entry, outcome
   const caseLine = `pt ${theCase.patient}${theCase.surgeon ? ` (${theCase.surgeon}, ${longDay(theCase.date)})` : ` (${longDay(theCase.date)})`}`
   if (outcome === 'hold' && entry.next) {
     const n = entry.next
-    const nextLine = `pt ${n.patient}${n.surgeon ? ` with ${n.surgeon}` : ''} on ${longDay(n.date)}`
+    const elsewhere = n.site && n.site !== entry.site
+    const nextLine = `pt ${n.patient}${n.surgeon ? ` with ${n.surgeon}` : ''} on ${longDay(n.date)}${elsewhere ? ` at ${n.siteName}` : ''}`
     const lines = [
       `Hi ${greeting},`,
       '',
       `Please hold on to the ${what(entry)} after ${caseLine} at ${entry.siteName} — we are keeping it on site and turning it around for ${nextLine}.`,
       entry.kind === 'distributor' ? `Please don't send it back to ${entry.distributorName}.` : 'Please keep it here rather than sending it back.',
+      elsewhere ? `It goes on to ${n.siteName} for that case — we will arrange the transfer.` : '',
       entry.priority ? `It is needed again ${daysApart(theCase.date, n.date) === 0 ? 'later today' : 'tomorrow'}, so please process it as a priority.` : '',
       '',
       'Thank you.'

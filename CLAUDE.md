@@ -2261,6 +2261,32 @@ calvary"). In `afterCase`, a variant the hospital does not hold (`consignedAt`
 a Mariner MIS or plain Mariner case at Calvary uses the consigned set, so the
 Open tray has no next case and goes back to RHH. `turnAround.test.js`.
 
+**The question must be answered, and it moves the kit room** (Brent, 13 Dec
+2026: E4's Reform loan set sat on the Calvary shelf in the kit room after it
+went back — "they MUST answer the question about the returning of the kit").
+The card is on the usage **review** now (`KitAfterCase required onAnswered`,
+title "Before you send — the loan kit"): Confirm is off until every loan kit
+has an answer (`allAnswered`; `data-kit-question-needed`), test sends are not
+held, and a failed look-ahead never holds the usage. **Both Hobart hospitals**
+are looked at for a loan set's next case ("ensure it is offered to those cases
+before it is returned"): `afterCase` takes a later booking at Calvary or the
+RHH for any loan kind (a consignment set, its own hospital only); `next` has
+`site`/`siteName`, and the hold email says it goes on to the other hospital.
+**The kit room counts** (`src/kit/loanSets.js`, pure, `loanSets.test.js`):
+`suppliesWithLoanSets` — a system booked with no supply where the kit room has
+a loan set of it (kind `loan`, or a TM loan set away) is on that set, and a set
+held for this patient is added; `loanSetFor` gives each entry its `kitId`.
+Answering runs `settleLoanSet` in `_kits.js`: back to the distributor takes a
+distributor loan set off the kit room (kept whole on `kits:returned`, last 50,
+history "Going back to E4 Surgical after pt … — off the kit room"), a TM loan
+set comes home to the office; held moves the set's case (`heldFor`, or the
+location via `reassignedLoc`). The email to Sharon / Katelin still goes
+through the notice sheet. **Kit room ⚙ → Loan sets out**
+(`data-loan-sets-out`, `looseLoanSets`): every loan set away with its last
+case, red when that has passed, **Gone back — take it off** /
+**Back at the office** (`kits=loan-gone`, admins and the clinical team). The
+E4 Reform loan set was cleared by `reform-e4-loan-returned-2026-12-13`.
+`api/kitLoanSettle.test.js`.
 **"Which patient was this actually used for?"** (Ben, 24 Nov 2026: the
 3rd case on a Calvary list was booked on the TM loan Dakota and the 4th on
 the Calvary consignment set; in theatre the nurses opened the consignment set
