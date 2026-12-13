@@ -1,4 +1,4 @@
-import { findNavigation, navigationNotUsed } from './systems.js'
+import { findNavigation, navigationNotUsed, withoutListLines } from './systems.js'
 import { STAFF } from '../staffConfig.js'
 
 // ─── What a case is billed to Brainlab (Brent, 22 Nov 2026) ──────────────────
@@ -77,7 +77,7 @@ export function brainlabService({ hospital, surgeon = '', procedure = '', kit = 
   if (navigationNotUsed(`${procedure}\n${kit}\n${notes}`)) return { kind: null, why: 'Navigation booked but not used' }
   const where = site(hospital)
   const text = `${procedure}\n${kit}`
-  const all = `${text}\n${notes}`
+  const all = `${text}\n${withoutListLines(notes)}`
   if (where === 'CLV') {
     if (/vario\s*guide/i.test(all) || (BIOPSY.test(text) && /stereotac|needle|burr\s*hole|vario/i.test(all))) {
       return { kind: 'nav', why: 'Varioguide biopsy at Calvary' }

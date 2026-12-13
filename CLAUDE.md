@@ -4172,6 +4172,21 @@ as** AIRO / Navigation / Not billed (`ledger=brainlab` → `decide` in
 "needs something" for admins. The download adds Brainlab (and, for admins,
 Brainlab billing). `api/ledger.test.js`.
 
+**Colour-coded like Toni's sheet** (Brent, 13 Dec 2026: "difficult to differentiate
+hospitals and surgeons without reading every line … use the colours from the
+portal"): each case in the table and on the cards is washed in its surgeon's
+portal colour (`washFor`) with a 5px bar of it down the left (`accentForCase`),
+the surgeon written in it (`accentTextForCase`, `data-surgeon-ink`), the
+hospital a badge (`data-hospital-badge`: RHH navy, Calvary teal outline), and a
+key of the month's surgeons above (`data-surgeon-key`). The Brainlab chip reads
+the same way on every case — what was booked, then (admins) to bill / ✓
+invoiced / to answer / No F2F / not billed — so "AIRO + Curve · not billed" on a
+Calvary case and "AIRO + Curve · to bill" at the RHH. **The List line is never read
+for navigation** (Berwick's anterior corpectomy was labelled AIRO + Curve because
+its List line told the list ahead, "2. PLIF"): `withoutListLines` in
+`systems.js`, used by `findNavigation` and `brainlabService`.
+`clinicalPlan/navListLine.test.js`.
+
 ### Case billing from the usages (Brent, 10 Dec 2026)
 
 "For the case billing for a usage, you have every price already listed in the

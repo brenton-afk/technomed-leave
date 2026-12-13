@@ -451,8 +451,15 @@ export function notesWithNavigationNotUsed(notes, on) {
   return lines.join('\n')
 }
 
+// The list line describes other people's operations, not this one (Brent,
+// 13 Dec 2026: Berwick's anterior corpectomy was labelled AIRO + Curve because
+// its List line said "following after Ankush's list … 2. PLIF"). A line that
+// is the List label, or tells another surgeon's list, is never read for navigation.
+const OTHER_CASES_LINE = /^\s*list\s*:|\b(?:after|following|behind)\b[^\n]*\blist\b|\b\w+['’]s\s+list\b/i
+export const withoutListLines = text => String(text || '').split('\n').filter(l => !OTHER_CASES_LINE.test(l)).join('\n')
+
 export function findNavigation(text) {
-  const haystack = String(text || '')
+  const haystack = withoutListLines(text)
   const excluded = n => {
     if (!n.notWhen) return false
     return typeof n.notWhen === 'function' ? n.notWhen(haystack) : n.notWhen.test(haystack)

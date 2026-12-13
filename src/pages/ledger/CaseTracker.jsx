@@ -18,6 +18,7 @@ import {
 } from '../../ledger/model.js'
 import CaseSheet from './CaseSheet.jsx'
 import { Chip } from '../../ledger/Chip.jsx'
+import { accentForCase, accentTextForCase, washFor } from '../../clinicalPlan/theme.js'
 
 export function api(user) {
   const headers = { Authorization: `Bearer ${user?.token || ''}` }
@@ -195,8 +196,8 @@ export default function CaseTracker({ user, onBack }) {
             )}
 
             {data && rows.length > 0 && (desktop
-              ? <CaseTable rows={rows} today={today} isAdmin={isAdmin} onOpen={openCase} />
-              : <CaseCards rows={rows} today={today} isAdmin={isAdmin} onOpen={openCase} />)}
+              ? <><SurgeonKey rows={rows} /><CaseTable rows={rows} today={today} isAdmin={isAdmin} onOpen={openCase} /></>
+              : <><SurgeonKey rows={rows} /><CaseCards rows={rows} today={today} isAdmin={isAdmin} onOpen={openCase} /></>)}
 
             {data && (
               <div data-ledger-footer style={{ display: 'flex', flexWrap: 'wrap', gap: space.sm, alignItems: 'center', marginTop: space.lg, ...text('caption'), color: colour.inkFaint }}>
@@ -241,10 +242,61 @@ function BrainlabChip({ row, isAdmin }) {
   const b = row.brainlab
   if (!b) return null
   const state = isAdmin && b.state === 'ask' ? 'owed' : isAdmin && b.state === 'bill' ? (b.invoiced ? 'done' : 'sent') : b.notUsed || row.calendar?.cancelled ? 'na' : 'booked'
-  const words = isAdmin && b.state === 'ask' ? 'Brainlab: to answer'
-    : isAdmin && b.state === 'bill' ? `Brainlab ${b.kind === 'airo' ? 'AIRO' : 'nav'}${b.invoiced ? ' ✓ invoiced' : ' · to bill'}`
-    : `${b.navigation || 'Brainlab'}${b.notUsed ? ' · not used' : ''}`
+  // One wording everywhere (Brent, 13 Dec 2026: billed cases read "Brainlab
+  // AIRO", unbilled ones "AIRO + Curve"): what was booked, then where it stands.
+  const what = b.navigation || (b.kind === 'airo' ? 'AIRO' : b.kind === 'nav' ? 'Navigation' : 'Brainlab')
+  const where = b.notUsed ? 'not used'
+    : !isAdmin ? ''
+    : b.state === 'ask' ? 'to answer'
+    : b.state === 'bill' ? (b.invoiced ? '✓ invoiced' : 'to bill')
+    : b.state === 'noF2F' ? 'No F2F'
+    : 'not billed'
+  const words = where ? `${what} · ${where}` : what
   return <span data-brainlab-chip={b.state || 'booked'}><Chip status={{ dist: 'brainlab', state, label: words }} small /></span>
+}
+
+// ── Surgeon colours and hospital badges (Brent, 13 Dec 2026) ─────────────────
+// "Toni's spreadsheet is colour coded for surgeon … use the colours from the
+// portal": each case is washed in its surgeon's portal colour with a bar of it
+// down the left, the surgeon written in it, and the hospital as a badge.
+const caseColours = row => {
+  const c = { surgeon: shown(row, 'surgeon') }
+  return { bar: accentForCase(c), ink: accentTextForCase(c), wash: washFor(c) }
+}
+
+function HospitalBadge({ row }) {
+  const h = normaliseHospital(shown(row, 'hospital'))
+  if (!h.code && !h.name) return <span style={{ ...text('caption'), color: colour.inkFainter }}>—</span>
+  const rhh = h.code === 'RHH'
+  return (
+    <span data-hospital-badge={h.code || 'other'} style={{ ...text('caption'), fontWeight: 700, padding: '1px 8px', borderRadius: radius.pill, whiteSpace: 'nowrap',
+      background: rhh ? colour.navy : colour.surface, color: rhh ? colour.surface : colour.accentDeep, border: `1px solid ${rhh ? colour.navy : colour.accentDeep}` }}>
+      {h.code === 'CLV' ? 'Calvary' : rhh ? 'RHH' : h.name}
+    </span>
+  )
+}
+
+function SurgeonName({ row }) {
+  const name = shown(row, 'surgeon')
+  if (!name) return <span style={{ ...text('body'), color: colour.inkFainter }}>—</span>
+  return <span data-surgeon-ink style={{ ...text('bodyStrong'), color: caseColours(row).ink }}>{name}</span>
+}
+
+function SurgeonKey({ rows }) {
+  const names = [...new Set(rows.map(r => shown(r, 'surgeon')).filter(Boolean))].sort()
+  if (names.length < 2) return null
+  return (
+    <div data-surgeon-key style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: space.sm }}>
+      {names.map(n => {
+        const c = { surgeon: n }
+        return (
+          <span key={n} style={{ ...text('caption'), fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 5, padding: '2px 9px', borderRadius: radius.pill, background: washFor(c), color: accentTextForCase(c) }}>
+            <span style={{ width: 9, height: 9, borderRadius: 3, background: accentForCase(c) }} />{n}
+          </span>
+        )
+      })}
+    </div>
+  )
 }
 
 function Value({ row, field, strong }) {
@@ -269,14 +321,14 @@ function CaseTable({ rows, today, isAdmin, onOpen }) {
         </tr></thead>
         <tbody>
           {rows.map(r => (
-            <tr key={r.id} data-case-row={r.id} onClick={() => onOpen(r)} style={{ cursor: 'pointer', opacity: r.calendar?.cancelled ? 0.55 : 1 }}>
-              <td style={{ ...td, whiteSpace: 'nowrap', ...text('body') }}>{r.date ? fmtDate(r.date) : (r.f.dateText || 'No date')}</td>
+            <tr key={r.id} data-case-row={r.id} onClick={() => onOpen(r)} style={{ cursor: 'pointer', opacity: r.calendar?.cancelled ? 0.55 : 1, background: caseColours(r).wash }}>
+              <td style={{ ...td, whiteSpace: 'nowrap', ...text('body'), borderLeft: `5px solid ${caseColours(r).bar}` }}>{r.date ? fmtDate(r.date) : (r.f.dateText || 'No date')}</td>
               <td style={td}><Value row={r} field="patient" strong /><Cancelled row={r} /></td>
               <td style={{ ...td, maxWidth: 260 }}><Value row={r} field="procedure" /></td>
               <td style={{ ...td, maxWidth: 180 }}><Value row={r} field="system" /></td>
               <td style={{ ...td, maxWidth: 160 }}><Value row={r} field="supply" /></td>
-              <td style={td}><Value row={r} field="hospital" /></td>
-              <td style={td}><Value row={r} field="surgeon" /></td>
+              <td style={td}><HospitalBadge row={r} /></td>
+              <td style={td}><SurgeonName row={r} /></td>
               <td style={{ ...td, minWidth: 180 }}><Chips row={r} today={today} /></td>
               <td style={{ ...td, minWidth: 150 }}><BrainlabChip row={r} isAdmin={isAdmin} /></td>
               {isAdmin && <td style={td}><Value row={r} field="billed" /></td>}
@@ -292,14 +344,15 @@ function CaseCards({ rows, today, isAdmin, onOpen }) {
   return (
     <div data-ledger-cards style={{ display: 'grid', gap: space.sm }}>
       {rows.map(r => (
-        <Card key={r.id} data-case-row={r.id} onClick={() => onOpen(r)} style={{ padding: space.md, cursor: 'pointer', opacity: r.calendar?.cancelled ? 0.6 : 1 }}>
+        <Card key={r.id} data-case-row={r.id} onClick={() => onOpen(r)} style={{ padding: space.md, cursor: 'pointer', opacity: r.calendar?.cancelled ? 0.6 : 1, background: caseColours(r).wash, borderLeft: `5px solid ${caseColours(r).bar}` }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: space.sm, alignItems: 'baseline' }}>
             <div style={{ minWidth: 0 }}><Value row={r} field="patient" strong /><Cancelled row={r} /></div>
             <div style={{ ...text('caption'), color: colour.inkFaint, whiteSpace: 'nowrap' }}>{r.date ? fmtDate(r.date) : 'No date'}</div>
           </div>
-          <div style={{ ...text('caption'), color: colour.inkMuted, marginTop: 2, overflowWrap: 'anywhere' }}>
-            {[shown(r, 'surgeon'), shown(r, 'hospital'), shown(r, 'procedure')].filter(Boolean).join(' · ')}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginTop: 2 }}>
+            <SurgeonName row={r} /><HospitalBadge row={r} />
           </div>
+          {shown(r, 'procedure') && <div style={{ ...text('caption'), color: colour.inkMuted, marginTop: 2, overflowWrap: 'anywhere' }}>{shown(r, 'procedure')}</div>}
           {(shown(r, 'system') || shown(r, 'supply')) && (
             <div style={{ ...text('caption'), color: colour.inkFaint, marginTop: 2, overflowWrap: 'anywhere' }}>
               {[shown(r, 'system'), shown(r, 'supply')].filter(Boolean).join(' · ')}
