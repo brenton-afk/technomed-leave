@@ -94,9 +94,13 @@ export function signoffFor(sender = {}) {
  */
 export function usageEmailContent({
   greeting, record = {}, items = [], note = '', sender = {}, scanAttached = false,
-  logoCid = 'technomed-logo', banner = null, correctionText = ''
+  logoCid = 'technomed-logo', banner = null, correctionText = '', selfFunding = '', selfFundingAttached = true
 }) {
-  const facts = caseFacts(record, items)
+  // A self-funding case says so first, with the quote attached (Brent,
+  // 13 Dec 2026: "so that the distributor is reminded").
+  const quote = String(selfFunding || '').trim()
+  const facts = [...(quote ? [['Self funding', `Yes — quote ${quote}${selfFundingAttached ? ' attached' : ''}`]] : []), ...caseFacts(record, items)]
+  const reminder = quote ? `SELF FUNDING — this patient is paying for the case. Please bill as our quote ${quote}${selfFundingAttached ? ', attached' : ''}.` : ''
   const sig = signoffFor(sender)
   const typed = cleanNote(note)
   const lead = correctionText
@@ -113,6 +117,7 @@ export function usageEmailContent({
     body: [
       para(`Hi ${greeting},`),
       correctionText ? para(correctionText, { strong: true }) : para(lead),
+      reminder ? para(reminder, { strong: true }) : '',
       factsPanel(facts),
       typed ? para(typed) : '',
       signoff({ closing: 'Thanks,', name: sig.name, role: sig.role, contact: sig.contact })
@@ -125,6 +130,7 @@ export function usageEmailContent({
     '',
     correctionText || lead,
     '',
+    ...(reminder ? [reminder, ''] : []),
     ...facts.map(([k, v]) => `${k}: ${v}`),
     ...(typed ? ['', typed] : []),
     '',

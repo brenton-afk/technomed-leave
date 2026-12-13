@@ -516,7 +516,7 @@ export async function sendTimesheetDecisionEmail(record, decision, reason = '') 
 export async function sendUsageEmail({
   to, cc, subject, distributorLabel, xlsx, xlsxFilename,
   scanPdf, scanPdfFilename, test, sender, caseId, correction,
-  greeting, record, items, note, extraAttachments = []
+  greeting, record, items, note, extraAttachments = [], selfFunding = '', selfFundingAttached = true
 }) {
   // A test send goes to the person testing and nowhere else, and has to be
   // impossible to mistake for the real thing — in the inbox list, in the subject,
@@ -530,7 +530,8 @@ export async function sendUsageEmail({
     ? `Correction — this replaces the usage sent${sentOn ? ` on ${sentOn}` : ''}. ${correction.lines.join('. ')}.`
       + (xlsx ? ` The corrected usage sheet${scanPdf ? ' and the corrected form' : ''} ${scanPdf ? 'are' : 'is'} attached.` : ' Nothing of yours remains on this usage.')
     : ''
-  const named = correction ? `CORRECTION – ${subject}` : subject
+  const funded = selfFunding ? `SELF FUNDING – ${subject}` : subject
+  const named = correction ? `CORRECTION – ${funded}` : funded
   const heading = test ? `[TEST] ${named}` : named
   const wouldHaveGone = test && to.length
     ? `Would have gone to: ${test.wouldSendTo.join(', ')}`
@@ -546,6 +547,8 @@ export async function sendUsageEmail({
     scanAttached: Boolean(scanPdf),
     logoCid: SIGNATURE_LOGO_CID,
     correctionText: fix,
+    selfFunding,
+    selfFundingAttached,
     banner: test
       ? { tone: 'warning', title: 'TEST — not sent to the distributor. The attachments are the ones that would have gone to them.', detail: wouldHaveGone }
       : null

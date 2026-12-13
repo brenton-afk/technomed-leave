@@ -890,6 +890,8 @@ async function handleEmail(req, res, session) {
         scanPdfFilename: `${theirName}_Scan.pdf`,
         // Not to the tissue bank — the quote is the implants' prices.
         extraAttachments: quotePdf && key !== 'dtbv' ? [quotePdf] : [],
+        selfFunding: key !== 'dtbv' ? quoteNumber : '',
+        selfFundingAttached: Boolean(quotePdf),
         test: test ? { wouldSendTo: distributor.to } : undefined,
         // Sent as the rep, and replies come back to them.
         sender: { name: session.name, email: session.email }

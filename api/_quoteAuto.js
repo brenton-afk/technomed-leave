@@ -97,6 +97,11 @@ export function quoteFileName(patient, number) {
 }
 
 /** Every distributor with a product on the quote, from what each line says. */
+/** A Boost allograft line: never discounted. */
+export function isBoostLine(l = {}) {
+  return detectDistributor(`${l.description || ''} ${l.code || ''}`) === 'device_boost'
+}
+
 export function distributorsOnQuote(lines = []) {
   const keys = new Set()
   for (const l of lines) {
@@ -131,7 +136,9 @@ export function checkPlan(plan, templates, { prices = null } = {}) {
     if (!from) return hold(`A line not in the "${tpl.title || tpl.number}" template was proposed: ${l.description || l.code}`)
     const quantity = Number(l.quantity)
     if (!(quantity > 0)) continue
-    const discount = from.discount || (distributorsOnQuote([from]).length ? DISCOUNT : 0)
+    // Boost never attracts the discount (Brent, 13 Dec 2026), whatever the
+    // template carries; every other distributor's product gets 20%.
+    const discount = isBoostLine(from) ? 0 : (from.discount || (distributorsOnQuote([from]).length ? DISCOUNT : 0))
     let unitPrice = Number(from.unitPrice)
     if (prices) {
       const lp = listPrice(from.code, prices)
@@ -280,7 +287,9 @@ async function followUp(id, rec, persist = async () => {}) {
         ? `Just a heads up — we have sent CNS the attached amended quote (${q.number}) for a self-funding patient. It replaces the one we sent earlier.`
         : 'Just a heads up — we have sent CNS the attached quote for a self-funding patient.', '',
       `Surgeon: ${next.surgeon || 'TBC'}`, `Patient: ${surname}`, `Procedure: ${next.procedure || 'TBC'}`, `Date: ${next.surgeryDate || fromSummary(q.summary, { date: true }).date || 'to be confirmed'}`, '',
-      'Our standing 20% self-funding discount has been applied to your products. We will mark the usage SELF FUNDING and attach the quote when the case goes ahead.']
+      key === 'device_boost'
+        ? 'No discount applies to Boost. We will mark the usage SELF FUNDING and attach the quote when the case goes ahead.'
+        : 'Our standing 20% self-funding discount has been applied to your products. We will mark the usage SELF FUNDING and attach the quote when the case goes ahead.']
     await sendBookingNotice({
       to: d.to, subject: `${amendedForThem ? 'Amended self-funding quote' : 'Self-funding quote sent'} — ${surname}${next.surgeon ? ` · ${next.surgeon}` : ''}`,
       text: lines.join('\n'), html: lines.map(l => (l ? `<p style="margin:0 0 6px">${escapeHtml(l)}</p>` : '')).join(''),

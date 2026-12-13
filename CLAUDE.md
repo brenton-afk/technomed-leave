@@ -3455,7 +3455,14 @@ label or subject), the filed quote PDF attached
 usage scan reads the booking's quote number (`bookingFacts` →
 `caseRecord.selfFundingQuote`) and `action=email` attaches the PDF the portal
 filed (`quoteFilePath`, `extraAttachments` on `sendUsageEmail`) to every
-distributor's usage email but DTBV's; never fatal. Any staff member may open
+distributor's usage email but DTBV's; never fatal. **The usage says SELF FUNDING** (Brent, 13 Dec 2026: "so that the distributor
+is reminded"): with a quote on the booking, the subject starts "SELF FUNDING –",
+the body has a bold line asking them to bill as quoted, and the panel's first row
+is "Self funding: Yes — quote QU-… attached" (`selfFunding` on `sendUsageEmail` /
+`usageEmailContent`; "attached" only when the PDF could be read).
+**Boost is never discounted** (same day): `isBoostLine` in `_quoteAuto.js` —
+`checkPlan` gives a Boost line 0% whatever the template carries, and Device's
+Boost heads-up says no discount applies. `api/selfFundingUsageEmail.test.js`. Any staff member may open
 the quote (Brent, same day). `api/selfFundingFlag.test.js`.
 - **Prepare a quote by hand, and reply to the requester** (Brent, 8 Dec
   2026: Kathy's request asked for 4 Diplomat screws for a T9–T11 fixation —
