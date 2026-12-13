@@ -189,7 +189,9 @@ export default function Invoices({ user }) {
           }}>{loading ? 'Checking…' : 'Refresh'}</button>
         </div>
         <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.78)', marginTop: 8, lineHeight: 1.45 }}>
-          Drafted in Xero by themselves at 9am, 6pm and whenever this page opens. Approve and send them in Xero as usual.
+          {auto?.paused
+            ? 'Automatic drafting is paused — press Read PO on any waiting below to draft it in Xero.'
+            : 'Drafted in Xero by themselves at 9am, 6pm and whenever this page opens. Approve and send them in Xero as usual.'}
         </div>
       </div>
 
