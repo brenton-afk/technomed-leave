@@ -3715,7 +3715,7 @@ file (`base64` + `sha256`) or `kind: 'edit'` — `appendRows` (styled like the
 last row), `replaceInFormulas`, `setCell`, `autoFilter` applied with exceljs,
 checked to keep Toni's workbook cell for cell. Only into `ALLOWED`
 (`/Admin/Accounts/`, and `/Distributors/` — MAC Surgical's drawings and IFUs
-from 25 Nov 2026, every distributor's reference documents from 30 Nov), never the usage tree; a file too big for a note
+from 25 Nov 2026, every distributor's reference documents from 30 Nov, `/Admin/Policies and Procedures/` from 13 Dec — the policies Brent approved), never the usage tree; a file too big for a note
 names an email it is attached to instead (`gmail: {mailbox, messageId,
 filename}`, our own mailboxes only, `attachmentByName` in `_gmail.js`) and the
 portal fetches it, the SHA-256 still checked; `replaces` (the Dropbox

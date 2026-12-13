@@ -22,7 +22,9 @@ import { attachmentByName } from './_gmail.js'
 export const INBOX = '/Admin/Claude Inbox'
 // /Distributors/ for reference documents (ARTG certificates, techniques) —
 // Brent, 30 Nov 2026: "Hunt … for the missing documentation" and file it.
-export const ALLOWED = ['/admin/accounts/', '/distributors/']
+// /Admin/Policies and Procedures/ for the policies Brent approved
+// (13 Dec 2026: "I'm happy with the drafts") — the portal's Policies page.
+export const ALLOWED = ['/admin/accounts/', '/distributors/', '/admin/policies and procedures/']
 // A public document a maker publishes (a surgical technique) is fetched from
 // these hosts only, over https, and must still match its SHA-256.
 export const URL_HOSTS = ['orthofix.com', 'www.orthofix.com', 'corp.orthofix.com', 'thespinemarketgroup.com']
