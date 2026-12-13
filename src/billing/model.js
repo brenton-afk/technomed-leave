@@ -81,6 +81,12 @@ const CAGE_SCREWS = [
   // Lonestar bone screws: KT's private list has no charge for them ("-"); the
   // RHH list charges them, and there the list's own price is used.
   { code: /^833[4589]\d\d$/, why: 'Included in the Lonestar interbody price — no charge on KT\'s private list' },
+  // Lonestar cover plate (83-7110 / 83-7120): no price on KT's private list.
+  // Worked back from KT's own monthly reports (Brent, 13 Dec 2026): every
+  // Calvary Lonestar case Feb 2025 – Apr 2026 was billed at exactly the cage
+  // price times the cages, so the cover plate is charged nothing privately. The RHH list's
+  // price still applies at the RHH.
+  { code: /^837[12]\d\d$/, why: 'Included in the Lonestar interbody price — KT bills private cases at the cage price alone', anyList: true },
   // Pillar SA (Brent, 11 Dec 2026): its bone screws are "-" on KT's private
   // list ("no charge on the private list (integrated cage screw)" on the RHH
   // tab), and its cover plate has no price or rebate code on either list.

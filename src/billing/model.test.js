@@ -83,6 +83,9 @@ describe('pricing a line', () => {
     expect(priceLine(kt('83-3414'), BOOK, idx, { hospital: 'RHH' })).toMatchObject({ status: 'priced', unit: 99, amount: 396 })
     expect(priceLine(item('83-7110', { distributorKey: 'kt', quantity: 3 }), BOOK, idx, { hospital: 'RHH' })).toMatchObject({ status: 'priced', unit: 33, amount: 99 })
   })
+  it('a Lonestar cover plate is $0 at a private hospital (KT bills the cage price alone)', () => {
+    expect(priceLine(item('83-7110', { distributorKey: 'kt', quantity: 2 }), BOOK, idx, { hospital: 'CLV' })).toMatchObject({ status: 'priced', amount: 0, included: true })
+  })
   it('Pillar SA screws and cover plate are in the cage price at a private hospital', () => {
     expect(priceLine(item('49-5130', { distributorKey: 'kt', quantity: 4 }), BOOK, idx, { hospital: 'CLV' })).toMatchObject({ status: 'priced', amount: 0, included: true })
     expect(priceLine(item('49-0040', { distributorKey: 'kt' }), BOOK, idx, { hospital: 'CLV' })).toMatchObject({ status: 'priced', amount: 0, included: true })
