@@ -3568,6 +3568,15 @@ the quote (Brent, same day). `api/selfFundingFlag.test.js`.
   ?action=sales-check {file}`. Nothing else, nothing writes; every call, refused
   ones included, is logged to `agent:log` (last 500). The cloud environment
   holds the same value as `TM_PORTAL_AGENT_KEY`.
+- **The key also reads Case billing and the shared mailboxes** (Brent, 13 Dec
+  2026: "You need to be able to access the portal's database … and the accounts
+  email through the portal"): `billing-month&month=`, `billing-case&id=`,
+  `usage-records&from=&to=` (whole records, removed ones left out), and
+  `mail-find` / `mail-email` / `mail-file` with `mailbox=accounts|admin|bookings`
+  (`AGENT_MAILBOXES` — never a person's own inbox; an attachment ≤ 8 MB as
+  base64). Still read-only and logged. In a cloud session the key goes in as a
+  network secret on `technomed-leave.vercel.app` (Authorization: Bearer).
+  `api/agentMail.test.js`.
 - **TechnoMed's letterhead on every draft** (Brent, 17 Nov 2026: "I just
   generated a PO from the portal, but it didn't have the Technomed logos").
   Drafts made through the API took Xero's default branding theme, which has no
