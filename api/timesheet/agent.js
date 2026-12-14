@@ -31,7 +31,7 @@ import {
   onCallHoursFor, totalHours as onCallTotal, paidOnCall, paysCallIns, claimedWeekends, onCallAdHoc
 } from '../../src/clinicalPlan/onCall.js'
 import { callInsFor, COVERED_HOURS } from '../../src/clinicalPlan/callIn.js'
-import { periodFor, currentPeriod, recentPeriods, isValidPeriodStart } from '../_fortnight.js'
+import { periodFor, currentPeriod, recentPeriods, isValidPeriodStart, periodChoices } from '../_fortnight.js'
 import { getGoogleToken, getCalendarId, CALENDAR_SCOPE_READONLY, syncToilCalendar } from '../_googleCalendar.js'
 import { sendTimesheetSubmittedEmail, sendTimesheetDecisionEmail } from '../_email.js'
 
@@ -244,11 +244,28 @@ async function handlePayItems(req, res, session) {
   if (categories.length === 0) {
     throw new Error('No pay categories found in Xero. Check the payroll settings scope and reconnect Xero.')
   }
+  const opening = await openingPeriod(staff.email)
+  const { choices } = opening
+  const asked = req.query.periodStart
+  const period = asked && choices.some(c => c.start === asked) ? periodFor(asked) : opening.period
   return res.status(200).json({
     categories,
-    period: currentPeriod(),
+    period,
+    choices,
     periods: recentPeriods(6).map(p => ({ start: p.start, end: p.end, index: p.index }))
   })
+}
+
+// Which fortnight the screen opens on, and which it may switch to.
+export async function openingPeriod(email, nowMs = Date.now()) {
+  let pick = periodChoices(nowMs)
+  if (pick.choices.length > 1) {
+    const filed = (await getAllTimesheets(100))
+      .filter(r => r.email === email && r.status !== 'rejected')
+      .map(r => r.periodStart)
+    pick = periodChoices(nowMs, filed)
+  }
+  return { period: pick.open, choices: pick.choices.map(p => ({ start: p.start, end: p.end })) }
 }
 
 // ─── draft: save and resume ────────────────────────────────
@@ -257,7 +274,8 @@ async function handleDraft(req, res, session) {
   const staff = requireTimesheetAccess(session)
 
   if (req.method === 'GET') {
-    const draft = await getTimesheetDraft(staff.email)
+    const want = req.query.periodStart && isValidPeriodStart(req.query.periodStart) ? req.query.periodStart : undefined
+    const draft = await getTimesheetDraft(staff.email, want)
     return res.status(200).json({ draft })
   }
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
@@ -273,7 +291,7 @@ async function handleDraft(req, res, session) {
   }
   // Which call-ins the portal logged stays with the draft, so a save from the
   // screen cannot make it log them again.
-  const before = await getTimesheetDraft(staff.email)
+  const before = await getTimesheetDraft(staff.email, period.start)
   if (before?.periodStart === period.start && before.autoCallIns) draft.autoCallIns = before.autoCallIns
   if (before?.periodStart === period.start && before.offCallIns) draft.offCallIns = before.offCallIns
   await saveTimesheetDraft(staff.email, draft)
@@ -453,7 +471,7 @@ async function handleSubmit(req, res, session) {
     ...(req.actingAs ? { submittedBy: req.actingAs } : {})
   }
   await saveTimesheet('submitted', record)
-  await clearTimesheetDraft(staff.email)
+  await clearTimesheetDraft(staff.email, period.start)
   if (earnsToil(staff.email)) await toilOnCalendar(staff, period, toilTaken).catch(() => {})
 
   let emailError = null
@@ -607,7 +625,7 @@ export async function logCallIns(staff, period, auto) {
   const filed = (await getAllTimesheets(100))
     .some(r => r.email === staff.email && r.periodStart === period.start && r.status !== 'rejected')
   if (filed) return []
-  const draft = await getTimesheetDraft(staff.email)
+  const draft = await getTimesheetDraft(staff.email, period.start)
   const base = draft?.periodStart === period.start
     ? draft
     : { email: staff.email, staffName: staff.name, periodStart: period.start, periodEnd: period.end, entries: {} }
@@ -648,7 +666,7 @@ export async function setCaseCallIn(staff, { id, day, on }, by) {
   if (filed) {
     throw Object.assign(new Error(`${staff.firstName}'s timesheet for that fortnight is already submitted — add the call-in there`), { status: 409 })
   }
-  const draft = await getTimesheetDraft(staff.email)
+  const draft = await getTimesheetDraft(staff.email, period.start)
   const base = draft?.periodStart === period.start
     ? draft
     : { email: staff.email, staffName: staff.name, periodStart: period.start, periodEnd: period.end, entries: {} }
@@ -690,7 +708,7 @@ async function handleCaseCallIn(req, res, session) {
   }
   const period = periodFor(day)
   const people = await Promise.all(paid.map(async s => ({
-    firstName: s.firstName, on: caseCallInOn(await getTimesheetDraft(s.email), id, period.start)
+    firstName: s.firstName, on: caseCallInOn(await getTimesheetDraft(s.email, period.start), id, period.start)
   })))
   return res.status(200).json({ people })
 }

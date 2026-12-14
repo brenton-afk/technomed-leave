@@ -399,6 +399,11 @@ function SplitModal({ days, onApply, onClose }) {
 
 // ─── Main ────────────────────────────────────────────────────
 
+function shortRange(start, end) {
+  const f = d => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+  return `${f(start)} – ${f(end)}`
+}
+
 export default function Timesheets({ user, onBack, actAs = null }) {
   // "Try it as…" (Brent, 15 Nov 2026): an admin opening someone else's
   // timesheet. Every request carries `as`; drafts are not saved.
@@ -411,6 +416,7 @@ export default function Timesheets({ user, onBack, actAs = null }) {
   const [error, setError] = useState('')
   const [categories, setCategories] = useState([])
   const [period, setPeriod] = useState(null)
+  const [choices, setChoices] = useState([])
   const [entries, setEntries] = useState({})
   const [activeWeek, setActiveWeek] = useState(0)
   const [padCell, setPadCell] = useState(null)
@@ -462,18 +468,23 @@ export default function Timesheets({ user, onBack, actAs = null }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { boot() }, [demo])
 
-  async function boot() {
+  async function boot(periodStart) {
     setLoading(true); setError('')
     try {
       const res = await fetch(
-        `/api/timesheet/agent?action=payitems${demo ? '&demo=1' : ''}${asQ}`, { headers: authHeaders })
+        `/api/timesheet/agent?action=payitems${demo ? '&demo=1' : ''}${periodStart ? `&periodStart=${periodStart}` : ''}${asQ}`, { headers: authHeaders })
       const data = await res.json()
       if (data.error) throw new Error(data.error)
       setCategories(data.categories)
       setPeriod(data.period)
+      setChoices(data.choices || [])
+      setEntries({}); setSavedAt('')
+      setCallIns([]); setOnCall(null); setLeaveDays({}); setToilRoom(null)
+      setPeriodLeave({ rows: [], pending: [], total: 0, byDay: {} })
+      setStage('entry'); setDryRunResult(null); setSubmitted(null)
 
       const [draftRes, mineRes] = await Promise.all([
-        fetch(`/api/timesheet/agent?action=draft${asQ}`, { headers: authHeaders }).then(r => r.json()),
+        fetch(`/api/timesheet/agent?action=draft&periodStart=${data.period.start}${asQ}`, { headers: authHeaders }).then(r => r.json()),
         fetch(`/api/timesheet/agent?action=mine${asQ}`, { headers: authHeaders }).then(r => r.json())
       ])
       const hasDraft = draftRes.draft?.periodStart === data.period.start
@@ -893,6 +904,26 @@ export default function Timesheets({ user, onBack, actAs = null }) {
         onBack={onBack}
       />
       <div className="tm-measure" style={{ padding: '14px 16px 0' }}>
+        {choices.length > 1 && period && (
+          <div data-period-choice style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+            {choices.map((c, i) => {
+              const on = c.start === period.start
+              return (
+                <button key={c.start} type="button" data-period-start={c.start} aria-pressed={on}
+                  disabled={busy || loading}
+                  onClick={() => { if (!on) boot(c.start) }}
+                  style={{
+                    flex: 1, minWidth: 0, padding: '10px 8px', borderRadius: 10, cursor: on ? 'default' : 'pointer',
+                    border: `1.5px solid ${on ? 'var(--tm-accent)' : BORDER}`,
+                    background: on ? 'rgba(42,181,160,0.10)' : '#fff', color: 'var(--tm-navy)', textAlign: 'center'
+                  }}>
+                  <div style={{ fontSize: 14, fontWeight: 700 }}>{i === 0 ? 'Last fortnight' : 'This fortnight'}</div>
+                  <div style={{ fontSize: 12.5, color: MUTED }}>{shortRange(c.start, c.end)}</div>
+                </button>
+              )
+            })}
+          </div>
+        )}
         {!canSubmit && (
           <div style={{
             background: 'rgba(4,39,70,0.05)', border: `1px solid ${BORDER}`,

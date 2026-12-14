@@ -394,17 +394,36 @@ export async function getUsageReviews(paths) {
 const timesheetKey = (status, email, periodStart) =>
   status === 'draft' ? `timesheet:draft:${email}` : `timesheet:${status}:${email}:${periodStart}`
 
+// One working draft per person, plus the draft of any other fortnight it
+// replaced (Toni, 14 Dec 2026: on the Monday a timesheet is due, the screen
+// can be on last fortnight or this one — switching must not lose either).
+const otherDraftKey = (email, periodStart) => `timesheet:draft:${email}:${periodStart}`
+const OTHER_DRAFT_TTL = 60 * 24 * 3600
+
 export async function saveTimesheetDraft(email, draft) {
+  const before = await getTimesheetDraft(email)
+  if (before?.periodStart && draft?.periodStart && before.periodStart !== draft.periodStart) {
+    await redisSetBody(otherDraftKey(email, before.periodStart), JSON.stringify(before))
+    await redis('expire', otherDraftKey(email, before.periodStart), String(OTHER_DRAFT_TTL))
+  }
   await redisSetBody(timesheetKey('draft', email), JSON.stringify(draft))
+  if (draft?.periodStart) await redis('del', otherDraftKey(email, draft.periodStart))
 }
 
-export async function getTimesheetDraft(email) {
+/** The person's draft; with a fortnight, that fortnight's draft (or null). */
+export async function getTimesheetDraft(email, periodStart) {
   const data = await redis('get', timesheetKey('draft', email))
-  return data ? JSON.parse(data) : null
+  const main = data ? JSON.parse(data) : null
+  if (!periodStart || main?.periodStart === periodStart) return main
+  const other = await redis('get', otherDraftKey(email, periodStart))
+  return other ? JSON.parse(other) : null
 }
 
-export async function clearTimesheetDraft(email) {
-  await redis('del', timesheetKey('draft', email))
+/** Clears a fortnight's draft once it is submitted, leaving any other. */
+export async function clearTimesheetDraft(email, periodStart) {
+  const main = await getTimesheetDraft(email)
+  if (!periodStart || main?.periodStart === periodStart) await redis('del', timesheetKey('draft', email))
+  if (periodStart) await redis('del', otherDraftKey(email, periodStart))
 }
 
 // Submitted and approved records are keyed by period so a fortnight can be

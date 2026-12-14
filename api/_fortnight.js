@@ -77,6 +77,21 @@ export function isValidPeriodStart(dateStr) {
   return fortnightStartFor(dateStr) === dateStr
 }
 
+// The fortnight a timesheet screen opens on, and the one beside it (Toni,
+// 14 Dec 2026: on the Monday it was due the screen opened on the new
+// fortnight, with no way back to the one she owed). Until Wednesday the
+// fortnight just ended is offered too, and opened first if it is not filed.
+export const LATE_DAYS = 3
+export function periodChoices(nowMs = Date.now(), filedStarts = []) {
+  const now = hobartClock(nowMs)
+  const current = periodFor(now.date)
+  const previous = periodFor(addDays(current.start, -1))
+  const inWindow = now.date < addDays(current.start, LATE_DAYS)
+  if (!inWindow) return { open: current, choices: [current] }
+  const owed = !filedStarts.includes(previous.start)
+  return { open: owed ? previous : current, choices: [previous, current] }
+}
+
 // ─── When a timesheet is due ─────────────────────────────────────────────────
 // Until the pay-cycle change, the end of the final Sunday. From the changeover
 // fortnight on (Erin, 19 Nov 2026: "Timesheets must now be lodged by Monday at

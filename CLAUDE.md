@@ -5326,7 +5326,18 @@ Flow and invariants:
   starting on or after `NOON_MONDAY_FROM` (2026-11-30) are due 12 noon Hobart
   the Monday after they end; 16–29 Nov "goes ahead as normal" (Sunday).
   `isPeriodClosed` uses it, and `periodDue` gives the fortnight owed — on that
-  Monday morning, the one just ended. The banner (`dueWords` in
+  Monday morning, the one just ended.
+  **The screen opens on the fortnight owed** (Toni, 14 Dec 2026: on the
+  Monday it was due the screen showed the fortnight starting that day, with
+  no way back). `periodChoices` in `_fortnight.js` / `openingPeriod` in
+  `api/timesheet/agent.js`: Monday to Wednesday after a fortnight ends
+  (`LATE_DAYS` 3), `payitems` returns `choices` (last and this fortnight) and
+  opens on last fortnight unless it is already filed; the screen shows a
+  **Last fortnight | This fortnight** switch (`data-period-choice`), and
+  `payitems` / `draft` take `periodStart`. A draft of another fortnight is
+  kept beside the working one (`timesheet:draft:{email}:{start}`, 60 days) so
+  switching, or a call-in logged into this fortnight, never loses it; submit
+  clears only that fortnight's draft. `api/timesheetPeriodChoice.test.js`. The banner (`dueWords` in
   `PromptBanner.jsx`) says "due Sunday" / "due Monday 12pm" / "due today by
   12pm"; the morning reminder also runs that Monday. Periods are still Monday
   to Sunday — Toni asked Erin whether they become Tuesday to Monday (her email
