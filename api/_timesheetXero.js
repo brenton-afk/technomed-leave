@@ -449,15 +449,19 @@ const unitsOf = l => Number(l?.NumberOfUnits ?? 0)
  * banked TOIL type — unless that type already has a line, which is left alone
  * and reported (Erin may have added it by hand; adding again would double it).
  */
-export function accrualLinesFor(existing, wanted) {
+export function accrualLinesFor(existing, wanted, { add = false } = {}) {
   const lines = (existing || []).map(l => ({ LeaveTypeID: l.LeaveTypeID, NumberOfUnits: unitsOf(l), AutoCalculate: Boolean(l.AutoCalculate) }))
   const added = []
   const already = []
   for (const w of wanted) {
     const there = lines.find(l => l.LeaveTypeID === w.leaveTypeID)
+    if (add && there && there.NumberOfUnits > 0) {
+      there.NumberOfUnits = Math.round((there.NumberOfUnits + w.hours) * 100) / 100; there.AutoCalculate = false
+      added.push({ ...w, expect: there.NumberOfUnits }); continue
+    }
     if (there && there.NumberOfUnits > 0) { already.push({ ...w, onPayslip: there.NumberOfUnits }); continue }
     if (there) { there.NumberOfUnits = w.hours; there.AutoCalculate = false } else lines.push({ LeaveTypeID: w.leaveTypeID, NumberOfUnits: w.hours, AutoCalculate: false })
-    added.push(w)
+    added.push({ ...w, expect: w.hours })
   }
   return { lines, added, already }
 }
@@ -485,7 +489,7 @@ async function balancesByName(employeeID) {
  * 'no-draft' (no draft pay run yet: try again once Erin creates it),
  * 'not-on-payslip', or 'already' (a line of that type is on it already).
  */
-export async function addToilToPayslip({ employeeID, periodStart, lines }) {
+export async function addToilToPayslip({ employeeID, periodStart, lines, add = false }) {
   const run = await draftPayRunFor(periodStart)
   if (!run) return await noDraftReason(periodStart)
   const runData = await xeroCall('GET', `/PayRuns/${run.id}`)
@@ -501,13 +505,13 @@ export async function addToilToPayslip({ employeeID, periodStart, lines }) {
   }
   const before = await balancesByName(employeeID)
   const slipData = await xeroCall('GET', `/Payslip/${slip.PayslipID}`)
-  const { lines: post, added, already } = accrualLinesFor(slipData.Payslip?.LeaveAccrualLines, wanted)
+  const { lines: post, added, already } = accrualLinesFor(slipData.Payslip?.LeaveAccrualLines, wanted, { add })
   if (added.length) await xeroCall('POST', `/Payslip/${slip.PayslipID}`, [{ LeaveAccrualLines: post }])
 
   // Read it back: the line is there, at the hours, or it is not done.
   const after = await xeroCall('GET', `/Payslip/${slip.PayslipID}`)
   const onSlip = after.Payslip?.LeaveAccrualLines || []
-  const missing = added.filter(w => !onSlip.some(l => l.LeaveTypeID === w.leaveTypeID && Math.abs(unitsOf(l) - w.hours) < 0.01))
+  const missing = added.filter(w => !onSlip.some(l => l.LeaveTypeID === w.leaveTypeID && Math.abs(unitsOf(l) - w.expect) < 0.01))
   if (missing.length) throw new Error(`Xero did not keep the TOIL accrual on the payslip (${missing.map(m => m.leaveType).join(', ')})`)
   return {
     status: already.length && !added.length ? 'already' : 'added',
@@ -553,7 +557,7 @@ export async function checkToilBalance({ employeeID, payRunID, lines, takenByTyp
  * there and adds one per item — unless that rate already has units there
  * (added by hand, or by an earlier try), which is left alone and reported.
  */
-export function earningsLinesFor(existing, items) {
+export function earningsLinesFor(existing, items, { add = false } = {}) {
   const lines = (existing || []).map(l => {
     const keep = { EarningsRateID: l.EarningsRateID }
     for (const k of ['NumberOfUnits', 'RatePerUnit', 'FixedAmount', 'Amount']) if (l[k] !== undefined && l[k] !== null) keep[k] = l[k]
@@ -563,27 +567,33 @@ export function earningsLinesFor(existing, items) {
   const already = []
   for (const it of items) {
     const there = lines.find(l => l.EarningsRateID === it.earningsRateID)
+    // Carried from a fortnight already paid (14 Dec 2026): added on top of
+    // whatever this payslip has for the rate, never instead of it.
+    if (add && there && Number(there.NumberOfUnits) > 0) {
+      there.NumberOfUnits = Math.round((Number(there.NumberOfUnits) + it.units) * 100) / 100
+      added.push({ ...it, expect: there.NumberOfUnits }); continue
+    }
     if (there && (Number(there.NumberOfUnits) > 0 || Number(there.FixedAmount) > 0)) { already.push({ ...it, onPayslip: Number(there.NumberOfUnits) || 0 }); continue }
     if (there) there.NumberOfUnits = it.units
     else lines.push({ EarningsRateID: it.earningsRateID, NumberOfUnits: it.units })
-    added.push(it)
+    added.push({ ...it, expect: it.units })
   }
   return { lines, added, already }
 }
 
 /** Puts the items on the person's payslip in the draft pay run for the period. */
-export async function addEarningsToPayslip({ employeeID, periodStart, items }) {
+export async function addEarningsToPayslip({ employeeID, periodStart, items, add = false }) {
   const run = await draftPayRunFor(periodStart)
   if (!run) return await noDraftReason(periodStart)
   const runData = await xeroCall('GET', `/PayRuns/${run.id}`)
   const slip = ((runData.PayRuns || [])[0]?.Payslips || []).find(p => p.EmployeeID === employeeID)
   if (!slip) return { status: 'not-on-payslip', payRunID: run.id }
   const slipData = await xeroCall('GET', `/Payslip/${slip.PayslipID}`)
-  const { lines, added, already } = earningsLinesFor(slipData.Payslip?.EarningsLines, items)
+  const { lines, added, already } = earningsLinesFor(slipData.Payslip?.EarningsLines, items, { add })
   if (added.length) await xeroCall('POST', `/Payslip/${slip.PayslipID}`, [{ EarningsLines: lines }])
   const after = await xeroCall('GET', `/Payslip/${slip.PayslipID}`)
   const onSlip = after.Payslip?.EarningsLines || []
-  const missing = added.filter(it => !onSlip.some(l => l.EarningsRateID === it.earningsRateID && Math.abs(Number(l.NumberOfUnits) - it.units) < 0.01))
+  const missing = added.filter(it => !onSlip.some(l => l.EarningsRateID === it.earningsRateID && Math.abs(Number(l.NumberOfUnits) - it.expect) < 0.01))
   if (missing.length) throw new Error(`Xero did not keep ${missing.map(m => m.name).join(', ')} on the payslip`)
   return { status: already.length && !added.length ? 'already' : 'added', payRunID: run.id, payslipID: slip.PayslipID,
     already: already.map(a => ({ name: a.name, units: a.units, onPayslip: a.onPayslip })), at: new Date().toISOString() }

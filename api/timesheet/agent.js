@@ -12,7 +12,7 @@ import {
 } from '../_payItems.js'
 import { payItemsFor, isReviewed, PAY_ITEMS } from '../../src/payOptions.js'
 import { shownWarnings } from '../../src/timesheetFlags.js'
-import { advancePayRun } from '../_payRun.js'
+import { advancePayRun, carryForward, payPeriodNow } from '../_payRun.js'
 import { sendPayRunEmail } from '../_email.js'
 import { submitTimesheetToXero, approveTimesheetInXero, buildTimesheetLines, notOnTimesheet, draftPayRunFor, toilToAccrue, addToilToPayslip, checkToilBalance, payslipItems, addEarningsToPayslip } from '../_timesheetXero.js'
 import {
@@ -1376,6 +1376,27 @@ async function postExtras(record) {
   }
 }
 
+/**
+ * Carries a record's waiting payslip items to the draft pay run of the
+ * fortnight just ended. With no draft yet, says so on the record.
+ */
+async function carryNow(record) {
+  const target = payPeriodNow(hobartToday()).start
+  const person = getStaffByEmail(record.email) || { email: record.email, name: record.staffName }
+  const result = await carryForward(target, [person], { records: [record] }).catch(() => null)
+  const fresh = await getTimesheet('approved', record.email, record.periodStart)
+  if (!fresh) return record
+  if (result && !result.done.length) {
+    for (const kind of ['payslipExtras', 'toilAccrual']) {
+      if (fresh[kind] && !fresh[kind].done && !fresh[kind].carried) {
+        fresh[kind] = { ...fresh[kind], carryTo: { start: target, status: 'no-draft', at: new Date().toISOString() } }
+      }
+    }
+    await saveTimesheet('submitted', fresh); await saveTimesheet('approved', fresh)
+  }
+  return fresh
+}
+
 /** Try again to put refused pay items on the payslip, or mark them added by hand. */
 async function handlePayslipExtras(req, res, by) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
@@ -1393,6 +1414,9 @@ async function handlePayslipExtras(req, res, by) {
   const next = { ...record, payslipExtras: ex }
   await saveTimesheet('submitted', next)
   await saveTimesheet('approved', next)
+  // That fortnight was already paid: onto the draft pay run being made now
+  // instead (14 Dec 2026).
+  if (by !== 'hand' && ex.posted?.status === 'posted') return res.status(200).json({ record: await carryNow(next) })
   return res.status(200).json({ record: next })
 }
 
@@ -1415,6 +1439,7 @@ async function handleToilAccrualPost(req, res) {
   const next = { ...record, toilAccrual: await postAccrual(record) }
   await saveTimesheet('submitted', next)
   await saveTimesheet('approved', next)
+  if (next.toilAccrual.posted?.status === 'posted') return res.status(200).json({ record: await carryNow(next) })
   return res.status(200).json({ record: next })
 }
 

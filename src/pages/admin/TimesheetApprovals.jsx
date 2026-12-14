@@ -121,15 +121,16 @@ export function rateWords(r) {
  * button doesn't actually do anything" — with no draft pay run it said the
  * same thing as before it was tapped).
  */
-export function payslipStatusText(posted, r) {
+export function payslipStatusText(posted, r, carried = null, carryTo = null) {
   const span = `${dayLabel(r.periodStart)} – ${dayLabel(r.periodEnd)}`
   const when = posted?.at ? ` (checked ${new Date(posted.at).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit', timeZone: 'Australia/Hobart' })})` : ''
+  if (carried?.status === 'check') return { bad: true, text: `It may already be on the ${dayLabel(carried.to)} pay run — check that payslip in Xero, then tap Added by hand.` }
+  if (carried?.status === 'sending') return { bad: true, text: `Being added to the ${dayLabel(carried.to)} pay run — if this stays, check that payslip in Xero.` }
   const st = posted?.status
-  if (st === 'posted') return { bad: true, text: `The ${span} pay run was already posted in Xero without this${posted.paymentDate ? ` (paid ${dayLabel(posted.paymentDate)})` : ''}. Add it to the next pay run by hand, then tap Added by hand.${when}` }
+  if (st === 'posted') return { bad: false, text: `The ${span} pay run was paid without this, so it goes on the next draft pay run by itself${carryTo?.start ? ` (${dayLabel(carryTo.start)} fortnight, once its draft is made)` : ''}.${when}` }
   if (st === 'unreadable') return { bad: true, text: `Xero could not be asked about the pay run: ${posted.error}.${when}` }
-  if (st === 'no-draft') return { bad: false, text: `There is no draft pay run for ${span} in Xero yet. The portal adds this by itself when it makes the draft pay run (once every timesheet is approved, or Monday 12pm).${when}` }
-  if (st === 'not-on-payslip') return { bad: true, text: `${r.staffName.split(' ')[0]} is not on the ${span} draft pay run — add them in Xero, then try again.${when}` }
-  return { bad: false, text: `It goes on their ${span} payslip once the draft pay run is made in Xero.` }
+  if (st === 'not-on-payslip') return { bad: true, text: `${r.staffName.split(' ')[0]} is not on the draft pay run — add them in Xero, then tap Try now.${when}` }
+  return { bad: false, text: 'Waiting for the draft pay run in Xero — the portal adds it when the draft is made.' }
 }
 
 /**
@@ -140,19 +141,27 @@ export function payslipStatusText(posted, r) {
 function PayRunChecklist({ approved, busy, onDone, onPost, onCheck, onExtrasPost, onExtrasDone }) {
   // Pay items Xero's API refused on the timesheet (29 Nov 2026: "Call in")
   // go onto the draft payslip at approval; listed only until they are there.
-  const extras = approved.filter(r => r.payslipExtras && !r.payslipExtras.done)
+  // Only what needs a person (Brent, 14 Dec 2026: "Everything needs to be
+  // resolved at the end of each timesheet approval process and there should
+  // be no hangovers"). Waiting for the draft, or for a fortnight already paid,
+  // resolves itself: the portal makes the draft pay run after the last
+  // approval and puts these on it, carried ones included (carryForward).
+  const needsPerson = x => Boolean(x.error) || ['unreadable', 'not-on-payslip'].includes(x.posted?.status)
+    || ['check', 'sending'].includes(x.carried?.status)
+  const extras = approved.filter(r => r.payslipExtras && !r.payslipExtras.done && needsPerson(r.payslipExtras))
   // Banked TOIL goes onto the draft payslip by itself (Brent, 15 Nov 2026);
   // this lists what is still to do: no draft pay run yet, a failure, or the
   // balance to read back once the pay run is posted.
-  const accruals = approved.filter(r => r.toilAccrual && (!r.toilAccrual.done
-    || (r.toilAccrual.posted?.status === 'added' && r.toilAccrual.balanceCheck?.status !== 'ok' && !r.toilAccrual.doneBy)))
+  const accruals = approved.filter(r => r.toilAccrual && ((!r.toilAccrual.done && needsPerson(r.toilAccrual))
+    // The pay run checks the balance by itself once posted; only a mismatch is shown.
+    || (r.toilAccrual.posted?.status === 'added' && r.toilAccrual.balanceCheck?.status === 'mismatch' && !r.toilAccrual.doneBy)))
   const late = approved.filter(r => r.payRunDraft && !r.payRunDraft.dismissed)
   if (!accruals.length && !late.length && !extras.length) return null
   const small = { padding: '6px 10px', borderRadius: 8, border: 'none', background: TEAL, color: 'white', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', flexShrink: 0 }
   const plain = { ...small, background: 'white', color: NAVY, border: `1px solid ${BORDER}` }
   return (
     <div data-pay-run-checklist style={{ background: '#fff8e6', border: '1px solid rgba(245,158,11,0.3)', borderRadius: 12, padding: '11px 13px', marginBottom: 12 }}>
-      <div style={{ fontSize: 13, fontWeight: 700, color: '#8a5a00', marginBottom: 6 }}>The pay run in Xero</div>
+      <div style={{ fontSize: 13, fontWeight: 700, color: '#8a5a00', marginBottom: 6 }}>Still to reach a payslip</div>
       {late.length > 0 && (
         <div style={{ fontSize: 12.5, color: '#8a5a00', lineHeight: 1.45, marginBottom: 8 }}>
           A draft pay run already existed when {late.map(r => r.staffName.split(' ')[0]).join(', ')}{late.length === 1 ? '\'s timesheet was' : '\'s timesheets were'} approved, so it won't include {late.length === 1 ? 'it' : 'them'}.
@@ -163,16 +172,16 @@ function PayRunChecklist({ approved, busy, onDone, onPost, onCheck, onExtrasPost
         const ex = r.payslipExtras
         const what = ex.items.map(i => `${i.units} × ${i.name}`).join(', ')
         const callInDays = Object.keys(r.entries?.call_in || {}).sort().map(d => `${dayLabel(d)}${r.entries.call_in[d] > 1 ? ` ×${r.entries.call_in[d]}` : ''}`)
-        const where = payslipStatusText(ex.posted, r)
+        const where = payslipStatusText(ex.posted, r, ex.carried, ex.carryTo)
         return (
           <div key={`x-${r.email}-${r.periodStart}`} data-payslip-extras style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: NAVY, padding: '6px 0', borderTop: '1px solid rgba(245,158,11,0.25)', flexWrap: 'wrap' }}>
             <div style={{ flex: '1 1 220px', lineHeight: 1.45 }}>
-              <strong>{r.staffName}</strong>, {dayLabel(r.periodStart)} – {dayLabel(r.periodEnd)}: {what}{callInDays.length ? ` (${callInDays.join(', ')})` : ''} — approved on the timesheet. Xero won't take these on a timesheet, so they go on the payslip.{' '}
+              <strong>{r.staffName}</strong>, {dayLabel(r.periodStart)} – {dayLabel(r.periodEnd)}: {what}{callInDays.length ? ` (${callInDays.join(', ')})` : ''} — approved. Xero won't take call-ins on a timesheet, so the portal puts them on the payslip.{' '}
               {ex.error ? <span style={{ color: '#b42318' }}>Could not add it to the payslip: {ex.error}</span>
                 : <span data-payslip-status style={{ color: where.bad ? '#b42318' : '#8a5a00' }}>{where.text}</span>}
             </div>
             <div style={{ display: 'flex', gap: 6 }}>
-              <button data-extras-post onClick={() => onExtrasPost(r)} disabled={busy} style={small}>{busy ? 'Checking Xero…' : 'Add to payslip'}</button>
+              <button data-extras-post onClick={() => onExtrasPost(r)} disabled={busy} style={small}>{busy ? 'Checking Xero…' : 'Try now'}</button>
               <button onClick={() => onExtrasDone(r)} disabled={busy} style={plain}>Added by hand ✓</button>
             </div>
           </div>
@@ -195,12 +204,12 @@ function PayRunChecklist({ approved, busy, onDone, onPost, onCheck, onExtrasPost
         } else {
           text = <><strong>{r.staffName}</strong> banked {what}. {
             acc.error ? <span style={{ color: '#b42318' }}>Could not add it to the payslip: {acc.error}</span>
-              : ['posted', 'unreadable', 'no-draft', 'not-on-payslip'].includes(st) ? <span style={{ color: payslipStatusText(acc.posted, r).bad ? '#b42318' : '#8a5a00' }}>{payslipStatusText(acc.posted, r).text}</span>
+              : (['posted', 'unreadable', 'no-draft', 'not-on-payslip'].includes(st) || acc.carried) ? <span style={{ color: payslipStatusText(acc.posted, r, acc.carried, acc.carryTo).bad ? '#b42318' : '#8a5a00' }}>{payslipStatusText(acc.posted, r, acc.carried, acc.carryTo).text}</span>
               : st === 'already' ? `A TOIL accrual is already on their payslip (${acc.posted.already.map(a => `${a.onPayslip}h ${a.leaveType}`).join(', ')}) — check it is right.`
               : 'It goes on their payslip as a leave accrual once the draft pay run is made in Xero.'
           }</>
           buttons = <>
-            {st !== 'already' && <button data-toil-post onClick={() => onPost(r)} disabled={busy} style={small}>Add to payslip</button>}
+            {st !== 'already' && <button data-toil-post onClick={() => onPost(r)} disabled={busy} style={small}>{busy ? 'Checking Xero…' : 'Try now'}</button>}
             <button onClick={() => onDone(r)} disabled={busy} style={plain}>Added by hand ✓</button>
           </>
         }
@@ -468,12 +477,14 @@ export default function TimesheetApprovals({ user }) {
       )}
 
       <XeroSetupCheck authHeaders={authHeaders} />
-      <PayRunChecklist approved={data.approved || []} busy={busy === 'accrual'}
+      {/* Only problems a person must fix (Brent, 14 Dec 2026: "I don't like
+          these warnings at the top of the page"). */}
+      {<PayRunChecklist approved={data.approved || []} busy={busy === 'accrual'}
         onDone={record => accrualStep('toilaccrued', record)}
         onPost={record => accrualStep('toilaccrual-post', record)}
         onCheck={record => accrualStep('toilaccrual-check', record)}
         onExtrasPost={record => accrualStep('payslipextras-post', record)}
-        onExtrasDone={record => accrualStep('payslipextras-done', record)} />
+        onExtrasDone={record => accrualStep('payslipextras-done', record)} />}
 
       {/* "Try it as…" (Brent, 15 Nov 2026): open anyone's timesheet exactly as
           they see it — dry run, or file it for them. */}

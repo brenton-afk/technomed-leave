@@ -5452,6 +5452,22 @@ the next pay run by hand), `unreadable` (Xero could not be asked), else
 call-in days, says why they go on the payslip, and gives the result
 (`payslipStatusText`, `data-payslip-status`); the button reads "Checking
 Xero…" while it runs. `admin/payslipStatus.test.jsx`, `api/noDraftReason.test.js`.
+**No hangovers** (Brent, same day: "the wrong fortnight … We can't have
+leftovers on the current approval screen. Everything needs to be resolved at
+the end of each timesheet approval process"). Mat's and Aimee's 18 Nov call-ins
+and Ben's banked TOIL were left from 16–29 Nov, whose pay run Xero had posted
+without them. `carryForward(start, people)` in `api/_payRun.js`, run whenever
+the portal makes or refills a draft pay run (after the last approval and
+hourly while it is a draft): anything still waiting from the last three
+fortnights whose pay run is POSTED (`noDraftReason`) goes on this draft
+payslip **on top** of what is there (`add: true` in `earningsLinesFor` /
+`accrualLinesFor`), claimed first on the record (`carried.status` 'sending' →
+'added', let go when nothing was written, 'check' when Xero failed part way —
+never retried by itself). Try now on a posted one carries it to the fortnight
+just ended (`carryNow` in `api/timesheet/agent.js`). The checklist shows only
+what needs a person — an error, unreadable, not on the draft, a carry to check,
+a TOIL balance mismatch, a draft made before an approval — nothing that will
+resolve itself. `api/payRunCarry.test.js`.
 
 **Pay items Xero will not take on a timesheet** (Ben, 14 Nov 2026: "Earnings
 Rate … does not exist or is not valid for timesheets (400)"). `rateFacts` in

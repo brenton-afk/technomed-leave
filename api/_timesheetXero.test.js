@@ -114,3 +114,14 @@ describe('what was sent to Xero is kept (29 Nov 2026)', () => {
     expect(entry.error).toMatch(/Call in/)
   })
 })
+
+describe('carried lines go on top (14 Dec 2026)', async () => {
+  const { earningsLinesFor, accrualLinesFor } = await import('./_timesheetXero.js')
+  it('adds units to a rate the payslip already has', () => {
+    const { lines, added } = earningsLinesFor([{ EarningsRateID: 'c', NumberOfUnits: 2 }], [{ earningsRateID: 'c', units: 1 }], { add: true })
+    expect(lines[0].NumberOfUnits).toBe(3)
+    expect(added[0].expect).toBe(3)
+    const acc = accrualLinesFor([{ LeaveTypeID: 't', NumberOfUnits: 1.5 }], [{ leaveTypeID: 't', hours: 2.75 }], { add: true })
+    expect(acc.lines[0].NumberOfUnits).toBe(4.25)
+  })
+})
