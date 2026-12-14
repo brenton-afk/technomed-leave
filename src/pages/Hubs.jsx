@@ -185,9 +185,12 @@ export function OfficeHub({ user, onNavigate, treasury = false, events = false }
     <Page>
       <Header eyebrow="TechnoMed" title="Office" />
       <Body>
-        <NavGroup label="For everyone" first>
-          {/* Meetings, their own section (Brent, 7 Dec 2026): the next agenda,
-              the live meeting, every meeting held and its actions. */}
+        {/* Grouped by job (Brent, 14 Dec 2026: Labels sat with the Case tracker
+            under "For everyone" while Case billing was off in Money). Cases
+            together, products together, money together; a group with nothing
+            this person may see is left out. */}
+        <NavGroup label="Team" first>
+          {/* Meetings, their own section (Brent, 7 Dec 2026). */}
           <NavCard icon={IconChat} label="Meetings" tint="ocean"
             detail="Next agenda, start the meeting, past meetings and their actions" onClick={go({ tab: 'office', sub: 'meetings' })} />
           {/* Policies and procedures from Dropbox (Brent, 1 Dec 2026). */}
@@ -196,18 +199,36 @@ export function OfficeHub({ user, onNavigate, treasury = false, events = false }
           {/* Broken implants and instruments, kit problems, near misses (Brent, 1 Dec 2026). */}
           <NavCard icon={IconAlert} label="Incidents" tint="rose"
             detail="Report an incident — written up for the distributor" onClick={go({ tab: 'office', sub: 'incidents' })} />
-          {/* Label Studio for everyone (Brent, 10 Dec 2026). */}
-          <NavCard icon={IconStock} label="Labels" tint="sky"
-            detail="Implant labels — edit and print" onClick={go({ tab: 'office', sub: 'labels' })} />
-          {/* Case tracker (Brent, 10 Dec 2026): only when the server lets this person in. */}
-          {caseTracker && (
-            <NavCard icon={IconFile} label="Case tracker" tint="teal"
-              detail="Every case, resupply and back order — Toni's booking sheet, live" onClick={go({ tab: 'office', sub: 'casetracker' })} />
-          )}
           {/* Dinners, in-services and RSVPs (Brent, 25 Nov 2026). */}
           {events && (
             <NavCard icon={IconChat} label="Events" tint="teal"
               detail="Invitations, RSVPs, dietary and coffee orders, check-in" onClick={go({ tab: 'office', sub: 'events' })} />
+          )}
+        </NavGroup>
+
+        {(caseTracker || billing || admin) && (
+          <NavGroup label="Cases">
+            {/* Case tracker (Brent, 10 Dec 2026): only when the server lets this person in. */}
+            {caseTracker && (
+              <NavCard icon={IconFile} label="Case tracker" tint="teal"
+                detail="Every case, resupply and back order — Toni's booking sheet, live" onClick={go({ tab: 'office', sub: 'casetracker' })} />
+            )}
+            {/* Case billing (Brent, 10 Dec 2026): only when the server answers 200. */}
+            {billing && (
+              <NavCard icon={IconWallet} tint="amber" label="Case billing" detail="Every usage priced from the price lists — only you see this" onClick={go({ tab: 'office', sub: 'billing' })} />
+            )}
+            {admin && (
+              <NavCard icon={IconChart} tint="slate" label="Usage checks" detail="What the portal has learned to expect on a usage" onClick={section('learning')} />
+            )}
+          </NavGroup>
+        )}
+
+        <NavGroup label="Products">
+          {/* Label Studio for everyone (Brent, 10 Dec 2026). */}
+          <NavCard icon={IconStock} label="Labels" tint="sky"
+            detail="Implant labels — edit and print" onClick={go({ tab: 'office', sub: 'labels' })} />
+          {extras.stock && (
+            <NavCard icon={IconStock} tint="teal" label="Stock on hand (preview)" detail="The stock mock-ups to try — only you see this" onClick={section('stock')} />
           )}
         </NavGroup>
 
@@ -222,20 +243,11 @@ export function OfficeHub({ user, onNavigate, treasury = false, events = false }
             <NavGroup label="Admin · money">
               <NavCard icon={IconWallet} tint="amber" label="Invoices & quotes" detail="POs, self-funding quotes, supplier quotes, sales reports" onClick={section('invoices')} />
               <NavCard icon={IconFile} tint="navy" label="Brainlab invoice" detail="Each month's AIRO and navigation cases" onClick={section('brainlab')} />
-              {billing && (
-                <NavCard icon={IconWallet} tint="teal" label="Case billing" detail="Every usage priced from the price lists — only you see this" onClick={go({ tab: 'office', sub: 'billing' })} />
-              )}
               <NavCard icon={IconFile} tint="teal" label="Price lists" detail="Every distributor's prices and rebate codes" onClick={section('prices')} />
-              <NavCard icon={IconChart} tint="slate" label="Usage checks" detail="What the portal has learned to expect on a usage" onClick={section('learning')} />
               {extras.commissions && (
                 <NavCard icon={IconChart} tint="navy" label="Commissions" detail="Worked out from Xero before the 1st" onClick={section('commissions')} />
               )}
             </NavGroup>
-            {extras.stock && (
-              <NavGroup label="Admin · products">
-                <NavCard icon={IconStock} tint="teal" label="Stock on hand (preview)" detail="The stock mock-ups to try — only you see this" onClick={section('stock')} />
-              </NavGroup>
-            )}
             <NavGroup label="Admin · email and system">
               <NavCard icon={IconChat} tint="sky" label="Supplier notices" detail="Who is told about bookings and loan sets" onClick={section('notices')} />
               <NavCard icon={IconFile} tint="slate" label="Sent email" detail="Every email the portal has sent" onClick={section('email')} />
