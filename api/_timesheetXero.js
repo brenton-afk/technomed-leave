@@ -383,6 +383,32 @@ export async function draftPayRunFor(periodStart) {
   }
 }
 
+/**
+ * Why there is no draft pay run for the period (Brent, 14 Dec 2026: "Add to
+ * payslip button doesn't actually do anything" — it found no draft and said
+ * nothing new). 'posted': that fortnight's pay run was already posted, so the
+ * line has to go in a later pay run; 'unreadable': Xero could not be asked;
+ * else 'no-draft' — the draft is not made yet. `at` is when it looked.
+ */
+export async function noDraftReason(periodStart) {
+  const at = new Date().toISOString()
+  try {
+    const { token, tenantId } = await getXeroToken()
+    const res = await fetch(`${XERO_API_BASE}/PayRuns`, {
+      headers: { Authorization: `Bearer ${token}`, 'Xero-tenant-id': tenantId, Accept: 'application/json' }
+    })
+    const { ok, data, error } = await readXero(res, 'Xero pay runs')
+    if (!ok) return { status: 'unreadable', error: error || 'Xero would not list the pay runs', at }
+    const runs = Array.isArray(data) ? data : data.PayRuns || []
+    const posted = runs.find(r => String(r.PayRunStatus || '').toUpperCase() === 'POSTED'
+      && xeroDateToIso(r.PayRunPeriodStartDate) === String(periodStart).slice(0, 10))
+    if (posted) return { status: 'posted', paymentDate: xeroDateToIso(posted.PaymentDate), at }
+    return { status: 'no-draft', at }
+  } catch (err) {
+    return { status: 'unreadable', error: err.message, at }
+  }
+}
+
 /** Xero's TOIL leave type for each TOIL pay item. */
 export const TOIL_LEAVE_FOR = { toil_accrued: 'TOIL', toil_toni_admin: 'TOIL - Admin', toil_toni_scientific: 'TOIL - Science' }
 
@@ -461,7 +487,7 @@ async function balancesByName(employeeID) {
  */
 export async function addToilToPayslip({ employeeID, periodStart, lines }) {
   const run = await draftPayRunFor(periodStart)
-  if (!run) return { status: 'no-draft' }
+  if (!run) return await noDraftReason(periodStart)
   const runData = await xeroCall('GET', `/PayRuns/${run.id}`)
   const slip = ((runData.PayRuns || [])[0]?.Payslips || []).find(p => p.EmployeeID === employeeID)
   if (!slip) return { status: 'not-on-payslip', payRunID: run.id }
@@ -548,7 +574,7 @@ export function earningsLinesFor(existing, items) {
 /** Puts the items on the person's payslip in the draft pay run for the period. */
 export async function addEarningsToPayslip({ employeeID, periodStart, items }) {
   const run = await draftPayRunFor(periodStart)
-  if (!run) return { status: 'no-draft' }
+  if (!run) return await noDraftReason(periodStart)
   const runData = await xeroCall('GET', `/PayRuns/${run.id}`)
   const slip = ((runData.PayRuns || [])[0]?.Payslips || []).find(p => p.EmployeeID === employeeID)
   if (!slip) return { status: 'not-on-payslip', payRunID: run.id }

@@ -219,14 +219,22 @@ export function leaveForPeriod({ leave = {}, xero = [], xeroRead = true, email, 
   }
 
   const order = r => LEAVE_ORDER.indexOf(r.type)
-  const list = [...rows.values()].sort((a, b) => order(a) - order(b))
+  const all = [...rows.values()].sort((a, b) => order(a) - order(b))
   const byDay = {}
-  for (const r of list) for (const [d, h] of Object.entries(r.byDay)) byDay[d] = round2((byDay[d] || 0) + h)
+  for (const r of all) for (const [d, h] of Object.entries(r.byDay)) byDay[d] = round2((byDay[d] || 0) + h)
+  // TOIL applied for in advance (Brent, 14 Dec 2026: "We need 'TOIL taken'
+  // separated out from annual leave and entered into the time sheet"). It is
+  // shown on the timesheet's own TOIL taken row, read only, beside any TOIL
+  // typed there ad hoc — never as a leave row. It still counts as leave in
+  // `total` and `byDay`: it is time off, not time worked.
+  const toilRow = all.find(r => r.type === 'TOIL')
+  const list = all.filter(r => r.type !== 'TOIL')
   return {
     rows: list,
+    toil: toilRow ? { byDay: toilRow.byDay, total: toilRow.total, inXero: toilRow.inXero, notInXero: toilRow.notInXero } : null,
     pending: [...pendingRows.values()].sort((a, b) => order(a) - order(b))
       .map(({ type, label, byDay: b, total }) => ({ type, label, byDay: b, total })),
-    total: round2(list.reduce((s, r) => s + r.total, 0)),
+    total: round2(all.reduce((s, r) => s + r.total, 0)),
     byDay,
     notes,
     source: xeroRead ? 'xero' : 'portal'

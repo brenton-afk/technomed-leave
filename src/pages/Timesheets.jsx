@@ -635,6 +635,10 @@ export default function Timesheets({ user, onBack, actAs = null }) {
   const takesToil = earnsToil(user?.email)
   const toilTaken = takesToil ? (entries[TOIL_TAKEN] || {}) : {}
   const toilTakenTotal = totalOf(toilTaken)
+  // TOIL applied for and approved in advance (Brent, 14 Dec 2026): shown on
+  // the TOIL taken row, read only, never as a leave row. Already in Xero.
+  const advanceToil = periodLeave.toil?.byDay || {}
+  const advanceToilTotal = round2(Number(periodLeave.toil?.total || 0))
   const toilCheck = toilTakenCheck({ taken: toilTakenTotal, balance: toilRoom?.balance ?? null, alreadyClaimed: toilRoom?.claimed || 0 })
   const leaveTotal = round2(Number(periodLeave.total || 0) + toilTakenTotal)
   const overflow = useMemo(() => toilOverflow({
@@ -772,7 +776,7 @@ export default function Timesheets({ user, onBack, actAs = null }) {
             <span style={{ fontSize: 14, fontWeight: 700, color: NAVY }}>Hours worked</span>
             <strong style={{ fontSize: 16, color: TEAL }}>{filedTotals.totalHours}h</strong>
           </div>
-          {[...(periodLeave.rows || []).map(r => [r.label, r.total]), ...(toilTakenTotal ? [['TOIL taken', toilTakenTotal]] : [])].map(([label, hours]) => (
+          {[...(periodLeave.rows || []).map(r => [r.label, r.total]), ...(toilTakenTotal + advanceToilTotal ? [['TOIL taken', round2(toilTakenTotal + advanceToilTotal)]] : [])].map(([label, hours]) => (
             <div key={label} data-review-leave={label} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderTop: '1px solid rgba(26,43,74,0.06)' }}>
               <span style={{ fontSize: 14, color: NAVY }}>{label}</span>
               <strong style={{ fontSize: 14, color: NAVY }}>{hours}h</strong>
@@ -786,7 +790,7 @@ export default function Timesheets({ user, onBack, actAs = null }) {
           )}
           {leaveTotal > 0 && (
             <div style={{ fontSize: 12.5, color: MUTED, paddingTop: 6, lineHeight: 1.45 }}>
-              Leave goes to Xero as leave, not on the timesheet{toilTakenTotal ? ' — your TOIL taken is sent when Erin approves this' : ''}.
+              Leave goes to Xero as leave, not on the timesheet{advanceToilTotal ? ` — ${advanceToilTotal}h of your TOIL taken was approved in advance and is already in Xero` : ''}{toilTakenTotal ? `${advanceToilTotal ? '; the other' : ' — your TOIL taken'} ${advanceToilTotal ? `${toilTakenTotal}h is` : 'is'} sent when Erin approves this` : ''}.
             </div>
           )}
         </div>
@@ -1255,7 +1259,7 @@ export default function Timesheets({ user, onBack, actAs = null }) {
           {/* TOIL taken (Brent, 12 Nov 2026): typed like ordinary hours, by
               those who earn TOIL. Never more than the balance; sent to Xero
               as TOIL leave when Erin approves the timesheet. */}
-          {takesToil && (
+          {(takesToil || advanceToilTotal > 0) && (
             <div data-toil-taken-row style={{ display: 'grid', gridTemplateColumns: '84px repeat(7, minmax(0, 1fr))', gap: 3, marginBottom: 3 }}>
               <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', fontSize: 10.5, fontWeight: 600, color: NAVY, lineHeight: 1.2, paddingRight: 4 }}>
                 <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
@@ -1264,8 +1268,17 @@ export default function Timesheets({ user, onBack, actAs = null }) {
                 {toilRoom?.available !== null && toilRoom?.available !== undefined && (
                   <span style={{ color: MUTED, fontWeight: 400 }}>{toilRoom.available}h available</span>
                 )}
+                {advanceToilTotal > 0 && <span style={{ color: MUTED, fontWeight: 400 }}>dashed = approved</span>}
               </div>
-              {weekDays.map((day, i) => (
+              {weekDays.map((day, i) => advanceToil[day] ? (
+                <div key={day} data-toil-advance={day} title="TOIL applied for and approved in advance — already in Xero"
+                  style={{ padding: '11px 0', borderRadius: 8, fontSize: 14, textAlign: 'center', fontWeight: 700, color: PURPLE,
+                    background: '#f4eefa', border: '1px dashed rgba(142,36,170,0.4)' }}>
+                  {advanceToil[day]}
+                </div>
+              ) : !takesToil ? (
+                <div key={day} style={{ padding: '11px 0', textAlign: 'center', fontSize: 14, color: 'rgba(26,43,74,0.2)' }}>·</div>
+              ) : (
                 <GridCell key={day}
                   desktop={desktop}
                   value={entries[TOIL_TAKEN]?.[day]}

@@ -344,15 +344,23 @@ async function handleSubmit(req, res, session) {
   // than the balance. Kept apart from the pay items — it is leave, and goes to
   // Xero as a TOIL leave application when the timesheet is approved.
   const toilTaken = earnsToil(staff.email) ? cleanToilTaken(req.body?.entries?.[TOIL_TAKEN], period.days) : {}
+
+  // The leave on these days — portal and Xero — kept with the timesheet, so
+  // Erin approves exactly what was submitted.
+  const periodLeave = await leaveFor(staff, period)
+
+  // A day whose TOIL was applied for and approved in advance is already TOIL
+  // leave in Xero (Brent, 14 Dec 2026). The same day typed again on the
+  // timesheet would take it twice, so the typed hours are left off.
+  const advanceToil = periodLeave.toil?.byDay || {}
+  const takenTwice = Object.keys(toilTaken).filter(d => advanceToil[d]).sort()
+  for (const d of takenTwice) delete toilTaken[d]
+
   if (totalOf(toilTaken) > 0) {
     const room = await toilRoom(staff, { except: period.start })
     const check = toilTakenCheck({ taken: totalOf(toilTaken), balance: room.balance, alreadyClaimed: room.claimed })
     if (!check.ok) return res.status(400).json({ error: check.error, available: check.available })
   }
-
-  // The leave on these days — portal and Xero — kept with the timesheet, so
-  // Erin approves exactly what was submitted.
-  const periodLeave = await leaveFor(staff, period)
 
   // Ordinary hours past a full-time contract go to TOIL — the same split the
   // screen showed before submit. See src/timesheetRules.js. Leave and TOIL
@@ -440,6 +448,7 @@ async function handleSubmit(req, res, session) {
     totals: check.totals,
     warnings: [
       ...check.warnings,
+      ...(takenTwice.length ? [`TOIL typed on ${takenTwice.join(', ')} left off — that TOIL was already applied for and approved, so it is in Xero once`] : []),
       ...(overflow.moved.length ? [`${overflow.excess}h over the ${overflow.limit}h fortnight banked as TOIL`] : []),
       ...(overtimeClaim ? [`${overtimeClaim.hours}h over the ${overtimeClaim.limit}h fortnight claimed as overtime at double time — needs Erin's approval`] : []),
       ...(roster.warning ? [roster.warning] : []),
@@ -459,7 +468,7 @@ async function handleSubmit(req, res, session) {
     ],
     toilOverflow: overflow.moved.length ? { excess: overflow.excess, limit: overflow.limit, moved: overflow.moved } : null,
     overtimeClaim,
-    leave: { rows: periodLeave.rows, pending: periodLeave.pending, total: periodLeave.total, notes: periodLeave.notes, source: periodLeave.source, xeroError: periodLeave.xeroError || undefined },
+    leave: { rows: periodLeave.rows, toil: periodLeave.toil || null, byDay: periodLeave.byDay, pending: periodLeave.pending, total: periodLeave.total, notes: periodLeave.notes, source: periodLeave.source, xeroError: periodLeave.xeroError || undefined },
     toilTaken,
     status: 'submitted',
     xero,

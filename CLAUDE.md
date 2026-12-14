@@ -5426,6 +5426,32 @@ only, kept in step on every draft save and submit, map in
 `toilcal:{email}:{periodStart}`); past days never. Admin → Timesheets shows the
 leave block per timesheet (in Xero ✓ / not), TOIL taken and its Xero status,
 and re-reads leave on open to say if it changed since submission.
+**TOIL applied for in advance is TOIL taken, not a leave row** (Brent, 14 Dec
+2026: Mat's 6.6h TOIL showed lumped with annual leave as "TOIL leave"; "staff
+need the ability to put TOIL Taken hours in adhoc as well as apply for them in
+advance and Erin needs to be able to approve either"). `leaveForPeriod` takes
+the TOIL type out of `rows` into `toil` ({byDay, total, inXero}); `total` and
+`byDay` still count it (time off). The timesheet's TOIL taken row draws those
+days read only and dashed (`data-toil-advance`), the rest typed as before; a
+day typed on the timesheet that was already approved in advance is left off on
+submit with a warning (it is in Xero once). Advance TOIL is approved in Admin →
+Leave as any leave; typed TOIL by approving the timesheet. Erin's card
+(`LeaveBlock`, exported) has one TOIL taken block — "Applied for in advance …
+approved, in Xero ✓" and "Typed on the timesheet … sent when you approve" — and
+warns on TOIL typed and applied for the same day (`data-toil-twice`) and on
+worked hours on a leave day (`data-leave-and-worked`, the record now keeps
+`leave.byDay`). `src/timesheetToilAdvance.test.js`,
+`admin/toilAdvanceBlock.test.jsx`.
+**Add to payslip says what it found** (Brent, same day: "Add to payslip
+button doesn't actually do anything" — with no draft pay run it returned
+`no-draft` and the line read as before). `noDraftReason` in
+`_timesheetXero.js` (used by `addEarningsToPayslip` and `addToilToPayslip`):
+`posted` — that fortnight's pay run was already posted without it (add it to
+the next pay run by hand), `unreadable` (Xero could not be asked), else
+`no-draft`; each with `at`. The checklist line names the fortnight and the
+call-in days, says why they go on the payslip, and gives the result
+(`payslipStatusText`, `data-payslip-status`); the button reads "Checking
+Xero…" while it runs. `admin/payslipStatus.test.jsx`, `api/noDraftReason.test.js`.
 
 **Pay items Xero will not take on a timesheet** (Ben, 14 Nov 2026: "Earnings
 Rate … does not exist or is not valid for timesheets (400)"). `rateFacts` in

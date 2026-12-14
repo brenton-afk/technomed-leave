@@ -117,6 +117,22 @@ export function rateWords(r) {
 }
 
 /**
+ * What the last "Add to payslip" found (Brent, 14 Dec 2026: "Add to payslip
+ * button doesn't actually do anything" — with no draft pay run it said the
+ * same thing as before it was tapped).
+ */
+export function payslipStatusText(posted, r) {
+  const span = `${dayLabel(r.periodStart)} – ${dayLabel(r.periodEnd)}`
+  const when = posted?.at ? ` (checked ${new Date(posted.at).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit', timeZone: 'Australia/Hobart' })})` : ''
+  const st = posted?.status
+  if (st === 'posted') return { bad: true, text: `The ${span} pay run was already posted in Xero without this${posted.paymentDate ? ` (paid ${dayLabel(posted.paymentDate)})` : ''}. Add it to the next pay run by hand, then tap Added by hand.${when}` }
+  if (st === 'unreadable') return { bad: true, text: `Xero could not be asked about the pay run: ${posted.error}.${when}` }
+  if (st === 'no-draft') return { bad: false, text: `There is no draft pay run for ${span} in Xero yet. The portal adds this by itself when it makes the draft pay run (once every timesheet is approved, or Monday 12pm).${when}` }
+  if (st === 'not-on-payslip') return { bad: true, text: `${r.staffName.split(' ')[0]} is not on the ${span} draft pay run — add them in Xero, then try again.${when}` }
+  return { bad: false, text: `It goes on their ${span} payslip once the draft pay run is made in Xero.` }
+}
+
+/**
  * Before the pay run (Claude in Chrome's audit, 15 Nov 2026): Xero does not
  * add banked TOIL to the balance by itself, and a draft pay run made before a
  * timesheet was approved does not include it. Both are listed here for Erin.
@@ -146,16 +162,17 @@ function PayRunChecklist({ approved, busy, onDone, onPost, onCheck, onExtrasPost
       {extras.map(r => {
         const ex = r.payslipExtras
         const what = ex.items.map(i => `${i.units} × ${i.name}`).join(', ')
-        const st = ex.posted?.status
+        const callInDays = Object.keys(r.entries?.call_in || {}).sort().map(d => `${dayLabel(d)}${r.entries.call_in[d] > 1 ? ` ×${r.entries.call_in[d]}` : ''}`)
+        const where = payslipStatusText(ex.posted, r)
         return (
           <div key={`x-${r.email}-${r.periodStart}`} data-payslip-extras style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: NAVY, padding: '6px 0', borderTop: '1px solid rgba(245,158,11,0.25)', flexWrap: 'wrap' }}>
-            <div style={{ flex: '1 1 220px', lineHeight: 1.45 }}><strong>{r.staffName}</strong>: {what}. {
-              ex.error ? <span style={{ color: '#b42318' }}>Could not add it to the payslip: {ex.error}</span>
-                : st === 'not-on-payslip' ? 'They are not on the draft pay run — add them, then try again.'
-                : 'It goes on their payslip once the draft pay run is made in Xero.'
-            }</div>
+            <div style={{ flex: '1 1 220px', lineHeight: 1.45 }}>
+              <strong>{r.staffName}</strong>, {dayLabel(r.periodStart)} – {dayLabel(r.periodEnd)}: {what}{callInDays.length ? ` (${callInDays.join(', ')})` : ''} — approved on the timesheet. Xero won't take these on a timesheet, so they go on the payslip.{' '}
+              {ex.error ? <span style={{ color: '#b42318' }}>Could not add it to the payslip: {ex.error}</span>
+                : <span data-payslip-status style={{ color: where.bad ? '#b42318' : '#8a5a00' }}>{where.text}</span>}
+            </div>
             <div style={{ display: 'flex', gap: 6 }}>
-              <button data-extras-post onClick={() => onExtrasPost(r)} disabled={busy} style={small}>Add to payslip</button>
+              <button data-extras-post onClick={() => onExtrasPost(r)} disabled={busy} style={small}>{busy ? 'Checking Xero…' : 'Add to payslip'}</button>
               <button onClick={() => onExtrasDone(r)} disabled={busy} style={plain}>Added by hand ✓</button>
             </div>
           </div>
@@ -178,7 +195,7 @@ function PayRunChecklist({ approved, busy, onDone, onPost, onCheck, onExtrasPost
         } else {
           text = <><strong>{r.staffName}</strong> banked {what}. {
             acc.error ? <span style={{ color: '#b42318' }}>Could not add it to the payslip: {acc.error}</span>
-              : st === 'not-on-payslip' ? 'They are not on the draft pay run — add them, then try again.'
+              : ['posted', 'unreadable', 'no-draft', 'not-on-payslip'].includes(st) ? <span style={{ color: payslipStatusText(acc.posted, r).bad ? '#b42318' : '#8a5a00' }}>{payslipStatusText(acc.posted, r).text}</span>
               : st === 'already' ? `A TOIL accrual is already on their payslip (${acc.posted.already.map(a => `${a.onPayslip}h ${a.leaveType}`).join(', ')}) — check it is right.`
               : 'It goes on their payslip as a leave accrual once the draft pay run is made in Xero.'
           }</>
@@ -228,18 +245,30 @@ function OvertimeBlock({ record, choice, onChoose }) {
  * member saw it when they submitted, whether each part is in Xero, and any
  * leave added or changed since.
  */
-function LeaveBlock({ record, live, busy, onRetry }) {
+export function LeaveBlock({ record, live, busy, onRetry }) {
   const rows = record.leave?.rows || []
   const toil = record.toilTaken || {}
   const toilTotal = sumOf(toil)
+  // TOIL applied for and approved in advance (Brent, 14 Dec 2026): part of
+  // TOIL taken, never a leave row. As it stands now where it has been read,
+  // else as it was when submitted.
+  const advance = (live ? live.toil : record.leave?.toil) || null
+  const advanceTotal = round2(advance?.total || 0)
   const liveTotal = live ? round2(live.total) : null
   const changed = live && liveTotal !== round2(record.leave?.total || 0)
-  if (!rows.length && !toilTotal && !changed) return null
+  // Leave on a day that also carries worked hours, or TOIL typed on a day
+  // already taken in advance — either can pay the same time twice.
+  const leaveByDay = (live ? live.byDay : record.leave?.byDay) || {}
+  const workedOn = d => Object.entries(record.entries || {})
+    .filter(([k]) => k.startsWith('ordinary')).reduce((t, [, v]) => t + Number(v?.[d] || 0), 0)
+  const bothOn = Object.keys(leaveByDay).filter(d => leaveByDay[d] > 0 && workedOn(d) > 0).sort()
+  const twice = Object.keys(toil).filter(d => advance?.byDay?.[d]).sort()
+  if (!rows.length && !toilTotal && !advanceTotal && !changed && !bothOn.length) return null
   const line = { display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 12, marginBottom: 2 }
   return (
     <div data-leave-block style={{ background: '#f8f4fc', border: '1px solid rgba(142,36,170,0.2)', borderRadius: 8, padding: 10, marginBottom: 10 }}>
       <div style={{ fontSize: 11.5, fontWeight: 700, color: PURPLE, marginBottom: 6 }}>Leave — paid as leave, not on the Xero timesheet</div>
-      {rows.map(r => (
+      {rows.filter(r => r.type !== 'TOIL' || !advance).map(r => (
         <div key={r.type} style={{ marginBottom: 6 }}>
           <div style={line}><strong style={{ color: NAVY }}>{r.label}</strong><span style={{ color: PURPLE, fontWeight: 700 }}>{r.total}h</span></div>
           <div style={{ fontSize: 11, color: MUTED }}>{daysText(r.byDay)}</div>
@@ -248,10 +277,22 @@ function LeaveBlock({ record, live, busy, onRetry }) {
           </div>
         </div>
       ))}
+      {(toilTotal > 0 || advanceTotal > 0) && (
+        <div data-toil-taken-block style={{ marginBottom: 6 }}>
+          <div style={line}><strong style={{ color: NAVY }}>TOIL taken</strong><span style={{ color: PURPLE, fontWeight: 700 }}>{round2(toilTotal + advanceTotal)}h</span></div>
+          {advanceTotal > 0 && (
+            <div data-toil-advance-line style={{ fontSize: 11, marginBottom: 3 }}>
+              <span style={{ color: MUTED }}>Applied for in advance: {daysText(advance.byDay)} · </span>
+              <span style={{ color: advance.inXero === false ? '#c0392b' : TEAL }}>
+                {advance.inXero === false ? 'approved in the portal but not in Xero — add it in Xero' : 'approved, in Xero ✓'}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
       {toilTotal > 0 && (
         <div style={{ marginBottom: 6 }}>
-          <div style={line}><strong style={{ color: NAVY }}>TOIL taken</strong><span style={{ color: PURPLE, fontWeight: 700 }}>{toilTotal}h</span></div>
-          <div style={{ fontSize: 11, color: MUTED }}>{daysText(toil)}</div>
+          <div style={{ fontSize: 11, color: MUTED }}>Typed on the timesheet: {daysText(toil)}</div>
           <div style={{ fontSize: 11, color: record.toilLeave?.ok === false ? '#c0392b' : record.toilLeave?.ok ? TEAL : MUTED }}>
             {record.status === 'approved'
               ? (record.toilLeave?.ok ? 'Sent to Xero as TOIL leave ✓' : `Not in Xero yet: ${record.toilLeave?.error || 'not sent'}`)
@@ -270,10 +311,20 @@ function LeaveBlock({ record, live, busy, onRetry }) {
       )}
       {(record.leave?.notes || []).map((n, i) => <div key={i} style={{ fontSize: 11, color: MUTED }}>{n}</div>)}
       {record.leave?.xeroError && <div style={{ fontSize: 11, color: '#8a5a00' }}>{record.leave.xeroError}</div>}
+      {twice.length > 0 && (
+        <div data-toil-twice style={{ fontSize: 11.5, color: '#c0392b', marginTop: 4 }}>
+          TOIL on {twice.map(dayLabel).join(', ')} is typed on the timesheet and was also applied for in advance — return it so it is taken once.
+        </div>
+      )}
+      {bothOn.length > 0 && (
+        <div data-leave-and-worked style={{ fontSize: 11.5, color: '#8a5a00', marginTop: 4 }}>
+          Worked hours and leave on the same day: {bothOn.map(d => `${dayLabel(d)} ${round2(workedOn(d))}h worked + ${leaveByDay[d]}h leave`).join(' · ')} — check it is a part day, not paid twice.
+        </div>
+      )}
       {changed && (
         <div data-leave-changed style={{ fontSize: 11.5, color: '#8a5a00', marginTop: 4 }}>
           Leave has changed since this was submitted — it is now {liveTotal}h
-          {live.rows?.length ? ` (${live.rows.map(r => `${r.label} ${r.total}h`).join(' · ')})` : ''}.
+          {live.rows?.length || live.toil ? ` (${[...(live.rows || []).map(r => `${r.label} ${r.total}h`), ...(live.toil ? [`TOIL taken ${live.toil.total}h`] : [])].join(' · ')})` : ''}.
         </div>
       )}
     </div>
