@@ -7,10 +7,8 @@ import TimesheetApprovals, { payslipStatusText } from './TimesheetApprovals.jsx'
 const r = { staffName: 'Alpha Bravo', periodStart: '2026-11-16', periodEnd: '2026-11-29' }
 
 describe('what reaching the payslip found', () => {
-  it('a fortnight already paid goes on the next draft by itself', () => {
-    const out = payslipStatusText({ status: 'posted', at: '2026-12-14T03:00:00Z' }, r, null, { start: '2026-11-30' })
-    expect(out.bad).toBe(false)
-    expect(out.text).toMatch(/next draft pay run by itself/)
+  it('says when that pay run is already posted', () => {
+    expect(payslipStatusText({ status: 'posted', at: '2026-12-14T03:00:00Z' }, r).text).toMatch(/already posted/)
   })
   it('a carry that failed part way asks for a check in Xero', () => {
     expect(payslipStatusText({ status: 'posted' }, r, { status: 'check', to: '2026-11-30' }).bad).toBe(true)

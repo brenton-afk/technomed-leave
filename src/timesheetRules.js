@@ -194,3 +194,42 @@ export function overtimeToToil({ entries, categories, moved = [], overtimeKey = 
   return { entries: next, ok: true, toilKey: toil.key }
 }
 
+
+// ─── TOIL taken after the timesheet was submitted (Brent, 14 Dec 2026) ───────
+// Mat submitted 71h with 7.6h of leave, so 2.6h was banked; his 6.6h TOIL
+// application for Fri 11 Dec was approved after that. With 14.2h off, only
+// 61.8h of the 76 needed working — 9.2h over, not 2.6. Approval works the
+// banking out again from the leave as it now stands.
+
+/** The entries as typed, before hours over the fortnight were moved to TOIL. Pure. */
+export function undoToilOverflow(entries, moved = [], categories = []) {
+  const next = Object.fromEntries(Object.entries(entries || {}).map(([k, v]) => [k, { ...v }]))
+  const ordinary = (categories || []).filter(c => c.kind === 'ordinary').map(c => c.key)
+  const toilKeys = (categories || []).filter(c => c.kind === 'toil' || c.key === 'toil_accrued').map(c => c.key)
+  for (const { day, hours } of moved || []) {
+    const from = toilKeys.find(k => Number(next[k]?.[day] || 0) >= hours - 0.001)
+    if (!from || !ordinary.length) continue
+    const left = round2(Number(next[from][day]) - hours)
+    if (left > 0) next[from][day] = left; else delete next[from][day]
+    const to = ordinary.find(k => next[k]?.[day]) || ordinary[0]
+    next[to] = { ...(next[to] || {}), [day]: round2(Number(next[to]?.[day] || 0) + hours) }
+  }
+  for (const key of Object.keys(next)) if (!Object.keys(next[key]).length) delete next[key]
+  return next
+}
+
+/**
+ * The fortnight's TOIL in one line: the Xero balance now, banked this
+ * fortnight, taken this fortnight (applied for in advance and typed), and what
+ * is left after the pay run. Pure.
+ */
+export function toilReconcile({ entries, moved = [], categories = [], contract, leaveTotal = 0, typed = 0, advance = 0, balance = null }) {
+  const base = undoToilOverflow(entries, moved, categories)
+  const ordinary = (categories || []).filter(c => c.kind === 'ordinary').map(c => c.key)
+  const worked = round2(ordinary.reduce((s, k) => s + Object.values(base[k] || {}).reduce((t, v) => t + Number(v || 0), 0), 0))
+  const limit = contract?.fortnightHours ? round2(Math.max(0, contract.fortnightHours - Number(leaveTotal || 0) - Number(typed || 0))) : null
+  const banked = limit === null || !contract?.overflowToToil ? 0 : round2(Math.max(0, worked - limit))
+  const taken = round2(Number(advance || 0) + Number(typed || 0))
+  const end = balance === null || balance === undefined ? null : round2(Number(balance) + banked - taken)
+  return { worked, limit, banked, taken, start: balance ?? null, end }
+}

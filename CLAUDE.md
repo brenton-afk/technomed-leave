@@ -5452,22 +5452,29 @@ the next pay run by hand), `unreadable` (Xero could not be asked), else
 call-in days, says why they go on the payslip, and gives the result
 (`payslipStatusText`, `data-payslip-status`); the button reads "Checking
 Xero…" while it runs. `admin/payslipStatus.test.jsx`, `api/noDraftReason.test.js`.
-**No hangovers** (Brent, same day: "the wrong fortnight … We can't have
-leftovers on the current approval screen. Everything needs to be resolved at
-the end of each timesheet approval process"). Mat's and Aimee's 18 Nov call-ins
-and Ben's banked TOIL were left from 16–29 Nov, whose pay run Xero had posted
-without them. `carryForward(start, people)` in `api/_payRun.js`, run whenever
-the portal makes or refills a draft pay run (after the last approval and
-hourly while it is a draft): anything still waiting from the last three
-fortnights whose pay run is POSTED (`noDraftReason`) goes on this draft
-payslip **on top** of what is there (`add: true` in `earningsLinesFor` /
-`accrualLinesFor`), claimed first on the record (`carried.status` 'sending' →
-'added', let go when nothing was written, 'check' when Xero failed part way —
-never retried by itself). Try now on a posted one carries it to the fortnight
-just ended (`carryNow` in `api/timesheet/agent.js`). The checklist shows only
-what needs a person — an error, unreadable, not on the draft, a carry to check,
-a TOIL balance mismatch, a draft made before an approval — nothing that will
-resolve itself. `api/payRunCarry.test.js`.
+**A closed pay run stays closed** (Brent, same day: "I can't understand why
+you are making changes to an old pay run. It makes no sense since it is
+closed"). The pay-run checklist on Admin → Timesheets looks only at the
+fortnight being paid now (`payingFrom`, the fortnight before the current one)
+and shows only what needs a person — an error, Xero unreadable, not on the
+draft, a TOIL balance mismatch, a draft made before an approval. Nothing is
+ever carried from a posted fortnight onto a later pay run (a carry-forward was
+built and removed the same day). `earningsLinesFor` / `accrualLinesFor` keep
+an `add` option, unused.
+**TOIL banked follows the leave at approval** (Brent, same day: Mat typed
+71h with 7.6h of TOIL applied for — 2.6h banked — then 6.6h more TOIL was
+approved after he submitted). On approve (no hours edited by Erin, no overtime
+claim, someone who banks TOIL) the leave is read again; if its total changed,
+`undoToilOverflow` (`src/timesheetRules.js`) puts the moved hours back,
+`toilOverflow` works the banking out again against the leave now
+(71 − (76 − 14.2) = 9.2h), TOIL typed on a day now approved in advance is
+dropped, and the record keeps `recalculated` and a warning. Erin's card shows
+**TOIL this fortnight** (`data-toil-reconcile`, `toilReconcile`): the Xero
+balance now + banked − taken (advance and typed) = after the pay run, red when
+below zero, and says when approving banks a different figure from submit.
+Either way of taking TOIL works: a TOIL leave application (approved in Admin →
+Leave, a TOIL leave application in Xero) or TOIL taken typed on the timesheet
+(a TOIL leave application on approval). `src/toilReconcile.test.js`.
 **One-off timesheet corrections** live in `api/_timesheetFixes.js`
 (`TIMESHEET_FIXES`, each once under `timesheet:fixes:{id}`, run from the admin
 list and before a carry-forward). First: Mat's and Aimee's 18 Nov call-in

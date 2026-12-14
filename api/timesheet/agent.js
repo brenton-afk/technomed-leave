@@ -12,7 +12,7 @@ import {
 } from '../_payItems.js'
 import { payItemsFor, isReviewed, PAY_ITEMS } from '../../src/payOptions.js'
 import { shownWarnings } from '../../src/timesheetFlags.js'
-import { advancePayRun, carryForward, payPeriodNow } from '../_payRun.js'
+import { advancePayRun } from '../_payRun.js'
 import { applyTimesheetFixes } from '../_timesheetFixes.js'
 import { sendPayRunEmail } from '../_email.js'
 import { submitTimesheetToXero, approveTimesheetInXero, buildTimesheetLines, notOnTimesheet, draftPayRunFor, toilToAccrue, addToilToPayslip, checkToilBalance, payslipItems, addEarningsToPayslip } from '../_timesheetXero.js'
@@ -27,7 +27,7 @@ import {
 } from '../../src/timesheetLeave.js'
 import { toilBalanceFor, compareWithXero, toilLedgerFor, leaveOnDays } from '../../src/clinicalPlan/toil.js'
 import { normaliseEntries, validate, totals } from '../_timesheetValidate.js'
-import { toilOverflow, overtimeOverflow, overtimeToToil, contractFor } from '../../src/timesheetRules.js'
+import { toilOverflow, overtimeOverflow, overtimeToToil, contractFor, undoToilOverflow } from '../../src/timesheetRules.js'
 import {
   onCallHoursFor, totalHours as onCallTotal, paidOnCall, paysCallIns, claimedWeekends, onCallAdHoc
 } from '../../src/clinicalPlan/onCall.js'
@@ -1256,6 +1256,33 @@ async function handleDecide(req, res) {
     ? normaliseEntries(entries, categories, record.days)
     : record.entries
 
+  // Leave approved after the timesheet was submitted (Brent, 14 Dec 2026:
+  // Mat's 6.6h TOIL for 11 Dec came after his timesheet, which had banked
+  // 2.6h on 7.6h of leave). The hours over the fortnight are worked out again
+  // from the leave as it now stands, so the banked TOIL is right — no
+  // returning the timesheet, nothing left over. Not when Erin has edited the
+  // hours or overtime was claimed: those are decided as they stand.
+  let recalc = null
+  let toilTakenNow = record.toilTaken || {}
+  let leaveNow = null
+  if (!entries && !record.overtimeClaim && contractFor(email)?.overflowToToil) {
+    try {
+      const live = await leaveFor(staff || { email, name: record.staffName }, periodFor(record.periodStart))
+      const was = Math.round(Number(record.leave?.total || 0) * 100) / 100
+      const now = Math.round(Number(live.total || 0) * 100) / 100
+      if (Math.abs(now - was) >= 0.01) {
+        const advance = live.toil?.byDay || {}
+        toilTakenNow = Object.fromEntries(Object.entries(toilTakenNow).filter(([d]) => !advance[d]))
+        const base = undoToilOverflow(record.entries, record.toilOverflow?.moved || [], categories)
+        const over = toilOverflow({ entries: base, categories, days: record.days, contract: contractFor(email), leaveHours: now + totalOf(toilTakenNow) })
+        finalEntries = over.entries
+        leaveNow = live
+        recalc = { leaveWas: was, leaveNow: now, bankedWas: record.toilOverflow?.excess || 0, bankedNow: over.moved.length ? over.excess : 0,
+          toilOverflow: over.moved.length ? { excess: over.excess, limit: over.limit, moved: over.moved } : null }
+      }
+    } catch { /* leave could not be read: approved as submitted */ }
+  }
+
   // Overtime claimed at double time must be decided (Brent, 14 Nov 2026):
   // paid as claimed, or banked as TOIL on the same days.
   const claimed = record.overtimeClaim?.status === 'pending' ? record.overtimeClaim : null
@@ -1282,6 +1309,14 @@ async function handleDecide(req, res) {
     entries: finalEntries,
     totals: check.totals,
     overtimeClaim,
+    ...(recalc ? {
+      toilOverflow: recalc.toilOverflow,
+      toilTaken: toilTakenNow,
+      leave: { rows: leaveNow.rows, toil: leaveNow.toil || null, byDay: leaveNow.byDay, pending: leaveNow.pending, total: leaveNow.total, notes: leaveNow.notes, source: leaveNow.source },
+      recalculated: { at: new Date().toISOString(), leaveWas: recalc.leaveWas, leaveNow: recalc.leaveNow, bankedWas: recalc.bankedWas, bankedNow: recalc.bankedNow },
+      warnings: [...(record.warnings || []).filter(w => !/banked as TOIL$/.test(w)),
+        `Leave changed after submitting (${recalc.leaveWas}h → ${recalc.leaveNow}h), so the TOIL banked was worked out again at approval: ${recalc.bankedWas}h → ${recalc.bankedNow}h`]
+    } : {}),
     status: 'approved',
     editedByAdmin: edited,
     decidedBy: admin.email,
@@ -1290,7 +1325,7 @@ async function handleDecide(req, res) {
 
   // TOIL taken is checked against the balance again — it may have moved since
   // the timesheet was submitted. Over it, the timesheet is not approved.
-  const taking = totalOf(record.toilTaken)
+  const taking = totalOf(approvedRecord.toilTaken)
   if (taking > 0) {
     const room = await toilRoom(staff || { email, name: record.staffName }, { except: record.periodStart })
     const check = toilTakenCheck({ taken: taking, balance: room.balance, alreadyClaimed: room.claimed })
@@ -1378,27 +1413,6 @@ async function postExtras(record) {
   }
 }
 
-/**
- * Carries a record's waiting payslip items to the draft pay run of the
- * fortnight just ended. With no draft yet, says so on the record.
- */
-async function carryNow(record) {
-  const target = payPeriodNow(hobartToday()).start
-  const person = getStaffByEmail(record.email) || { email: record.email, name: record.staffName }
-  const result = await carryForward(target, [person], { records: [record] }).catch(() => null)
-  const fresh = await getTimesheet('approved', record.email, record.periodStart)
-  if (!fresh) return record
-  if (result && !result.done.length) {
-    for (const kind of ['payslipExtras', 'toilAccrual']) {
-      if (fresh[kind] && !fresh[kind].done && !fresh[kind].carried) {
-        fresh[kind] = { ...fresh[kind], carryTo: { start: target, status: 'no-draft', at: new Date().toISOString() } }
-      }
-    }
-    await saveTimesheet('submitted', fresh); await saveTimesheet('approved', fresh)
-  }
-  return fresh
-}
-
 /** Try again to put refused pay items on the payslip, or mark them added by hand. */
 async function handlePayslipExtras(req, res, by) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
@@ -1416,9 +1430,6 @@ async function handlePayslipExtras(req, res, by) {
   const next = { ...record, payslipExtras: ex }
   await saveTimesheet('submitted', next)
   await saveTimesheet('approved', next)
-  // That fortnight was already paid: onto the draft pay run being made now
-  // instead (14 Dec 2026).
-  if (by !== 'hand' && ex.posted?.status === 'posted') return res.status(200).json({ record: await carryNow(next) })
   return res.status(200).json({ record: next })
 }
 
@@ -1441,7 +1452,6 @@ async function handleToilAccrualPost(req, res) {
   const next = { ...record, toilAccrual: await postAccrual(record) }
   await saveTimesheet('submitted', next)
   await saveTimesheet('approved', next)
-  if (next.toilAccrual.posted?.status === 'posted') return res.status(200).json({ record: await carryNow(next) })
   return res.status(200).json({ record: next })
 }
 

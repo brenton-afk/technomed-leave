@@ -1,6 +1,7 @@
 import { flagsFor, needsDecision, shownWarnings } from '../../timesheetFlags.js'
 import { STAFF } from '../../staffConfig.js'
 import Timesheets from '../Timesheets.jsx'
+import { toilReconcile, contractFor } from '../../timesheetRules.js'
 import React, { useState, useEffect, useMemo } from 'react'
 import { useBackLayer } from '../../backButton.js'
 import { Overlay } from '../../design/Shell.jsx'
@@ -121,13 +122,15 @@ export function rateWords(r) {
  * button doesn't actually do anything" — with no draft pay run it said the
  * same thing as before it was tapped).
  */
+const addDaysIso = (iso, n) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
+
 export function payslipStatusText(posted, r, carried = null, carryTo = null) {
   const span = `${dayLabel(r.periodStart)} – ${dayLabel(r.periodEnd)}`
   const when = posted?.at ? ` (checked ${new Date(posted.at).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit', timeZone: 'Australia/Hobart' })})` : ''
   if (carried?.status === 'check') return { bad: true, text: `It may already be on the ${dayLabel(carried.to)} pay run — check that payslip in Xero, then tap Added by hand.` }
   if (carried?.status === 'sending') return { bad: true, text: `Being added to the ${dayLabel(carried.to)} pay run — if this stays, check that payslip in Xero.` }
   const st = posted?.status
-  if (st === 'posted') return { bad: false, text: `The ${span} pay run was paid without this, so it goes on the next draft pay run by itself${carryTo?.start ? ` (${dayLabel(carryTo.start)} fortnight, once its draft is made)` : ''}.${when}` }
+  if (st === 'posted') return { bad: true, text: `The ${span} pay run is already posted in Xero.${when}` }
   if (st === 'unreadable') return { bad: true, text: `Xero could not be asked about the pay run: ${posted.error}.${when}` }
   if (st === 'not-on-payslip') return { bad: true, text: `${r.staffName.split(' ')[0]} is not on the draft pay run — add them in Xero, then tap Try now.${when}` }
   return { bad: false, text: 'Waiting for the draft pay run in Xero — the portal adds it when the draft is made.' }
@@ -138,7 +141,7 @@ export function payslipStatusText(posted, r, carried = null, carryTo = null) {
  * add banked TOIL to the balance by itself, and a draft pay run made before a
  * timesheet was approved does not include it. Both are listed here for Erin.
  */
-function PayRunChecklist({ approved, busy, onDone, onPost, onCheck, onExtrasPost, onExtrasDone }) {
+function PayRunChecklist({ approved: all, payingFrom, busy, onDone, onPost, onCheck, onExtrasPost, onExtrasDone }) {
   // Pay items Xero's API refused on the timesheet (29 Nov 2026: "Call in")
   // go onto the draft payslip at approval; listed only until they are there.
   // Only what needs a person (Brent, 14 Dec 2026: "Everything needs to be
@@ -146,6 +149,10 @@ function PayRunChecklist({ approved, busy, onDone, onPost, onCheck, onExtrasPost
   // be no hangovers"). Waiting for the draft, or for a fortnight already paid,
   // resolves itself: the portal makes the draft pay run after the last
   // approval and puts these on it, carried ones included (carryForward).
+  // Only the fortnight being paid now (Brent, 14 Dec 2026: "I can't
+  // understand why you are making changes to an old pay run … it is closed").
+  // A fortnight whose pay run is posted is finished and never shown again.
+  const approved = (all || []).filter(r => !payingFrom || r.periodStart >= payingFrom)
   const needsPerson = x => Boolean(x.error) || ['unreadable', 'not-on-payslip'].includes(x.posted?.status)
     || ['check', 'sending'].includes(x.carried?.status)
   const extras = approved.filter(r => r.payslipExtras && !r.payslipExtras.done && needsPerson(r.payslipExtras))
@@ -273,6 +280,19 @@ export function LeaveBlock({ record, live, busy, onRetry }) {
   const bothOn = Object.keys(leaveByDay).filter(d => leaveByDay[d] > 0 && workedOn(d) > 0).sort()
   const twice = Object.keys(toil).filter(d => advance?.byDay?.[d]).sort()
   if (!rows.length && !toilTotal && !advanceTotal && !changed && !bothOn.length) return null
+  // The fortnight's TOIL in one line (Brent, 14 Dec 2026: "reconcile this"):
+  // Xero's balance now, banked, taken, and what is left after the pay run —
+  // with the banking as approval will work it out from the leave as it stands.
+  const kinds = (record.categories || []).map(c => ({ ...c,
+    kind: c.kind || (c.key.startsWith('ordinary') ? 'ordinary' : /^toil_(accrued|toni)/.test(c.key) ? 'toil' : undefined) }))
+  const room = live?.room
+  const sum = room && room.balance !== null && room.balance !== undefined && !record.overtimeClaim
+    ? toilReconcile({ entries: record.entries, moved: record.toilOverflow?.moved || [], categories: kinds,
+        contract: contractFor(record.email), leaveTotal: live ? live.total : (record.leave?.total || 0),
+        typed: sumOf(Object.fromEntries(Object.entries(toil).filter(([d]) => !advance?.byDay?.[d]))),
+        advance: advanceTotal, balance: room.balance })
+    : null
+  const bankedAtSubmit = round2(record.toilOverflow?.excess || 0)
   const line = { display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 12, marginBottom: 2 }
   return (
     <div data-leave-block style={{ background: '#f8f4fc', border: '1px solid rgba(142,36,170,0.2)', borderRadius: 8, padding: 10, marginBottom: 10 }}>
@@ -320,6 +340,16 @@ export function LeaveBlock({ record, live, busy, onRetry }) {
       )}
       {(record.leave?.notes || []).map((n, i) => <div key={i} style={{ fontSize: 11, color: MUTED }}>{n}</div>)}
       {record.leave?.xeroError && <div style={{ fontSize: 11, color: '#8a5a00' }}>{record.leave.xeroError}</div>}
+      {sum && (sum.banked > 0 || sum.taken > 0) && record.status === 'submitted' && (
+        <div data-toil-reconcile style={{ fontSize: 11.5, marginTop: 6, padding: '7px 9px', borderRadius: 7, background: 'white', border: '1px solid rgba(142,36,170,0.2)', color: NAVY, lineHeight: 1.5 }}>
+          <strong>TOIL this fortnight:</strong> {sum.start}h in Xero now + {sum.banked}h banked − {sum.taken}h taken ={' '}
+          <strong style={{ color: sum.end < 0 ? '#c0392b' : NAVY }}>{sum.end}h</strong> after this pay run.
+          {Math.abs(sum.banked - bankedAtSubmit) >= 0.01 && (
+            <div style={{ color: MUTED }}>Leave changed since submitting, so approving banks {sum.banked}h, not the {bankedAtSubmit}h worked out then.</div>
+          )}
+          {sum.end < 0 && <div style={{ color: '#c0392b' }}>More TOIL taken than there is — return it, or change some of it to annual leave.</div>}
+        </div>
+      )}
       {twice.length > 0 && (
         <div data-toil-twice style={{ fontSize: 11.5, color: '#c0392b', marginTop: 4 }}>
           TOIL on {twice.map(dayLabel).join(', ')} is typed on the timesheet and was also applied for in advance — return it so it is taken once.
@@ -417,7 +447,7 @@ export default function TimesheetApprovals({ user }) {
     try {
       const res = await fetch(`/api/timesheet/agent?action=leavedays&periodStart=${record.periodStart}&email=${encodeURIComponent(record.email)}`, { headers: authHeaders })
       const body = await res.json()
-      if (!body.error) setLiveLeave(p => ({ ...p, [k]: body.leave || null }))
+      if (!body.error) setLiveLeave(p => ({ ...p, [k]: body.leave ? { ...body.leave, room: body.toil || null } : null }))
     } catch { /* the snapshot still shows */ }
   }
 
@@ -479,7 +509,7 @@ export default function TimesheetApprovals({ user }) {
       <XeroSetupCheck authHeaders={authHeaders} />
       {/* Only problems a person must fix (Brent, 14 Dec 2026: "I don't like
           these warnings at the top of the page"). */}
-      {<PayRunChecklist approved={data.approved || []} busy={busy === 'accrual'}
+      {<PayRunChecklist approved={data.approved || []} payingFrom={data.currentPeriod?.start ? addDaysIso(data.currentPeriod.start, -14) : null} busy={busy === 'accrual'}
         onDone={record => accrualStep('toilaccrued', record)}
         onPost={record => accrualStep('toilaccrual-post', record)}
         onCheck={record => accrualStep('toilaccrual-check', record)}

@@ -15,11 +15,10 @@
 // every approval call `advancePayRun`, which does the next step and stops.
 
 import { redis } from './_redis.js'
-import { getTimesheet, saveTimesheet, getAllTimesheets } from './_redis.js'
+import { getTimesheet, saveTimesheet } from './_redis.js'
 import { STAFF } from '../src/staffConfig.js'
-import { applyTimesheetFixes } from './_timesheetFixes.js'
 import { periodFor, periodDeadline, isPeriodClosed, addDays, FORTNIGHT_DAYS } from './_fortnight.js'
-import { xeroCall, addToilToPayslip, addEarningsToPayslip, checkToilBalance, noDraftReason } from './_timesheetXero.js'
+import { xeroCall, addToilToPayslip, addEarningsToPayslip, checkToilBalance } from './_timesheetXero.js'
 
 const KEY = start => `payrun:${start}`
 const xeroDay = v => {
@@ -107,58 +106,6 @@ async function fillPayslips(start, people) {
   return { done, failed }
 }
 
-/**
- * Carried forward (Brent, 14 Dec 2026: Mat's and Aimee's 18 Nov call-ins and
- * Ben's banked TOIL sat "for the wrong fortnight" at the top of the page —
- * that fortnight's pay run had been posted without them). Anything still
- * waiting from an earlier fortnight whose pay run Xero has POSTED goes on this
- * fortnight's draft payslip, on top of what is there. Claimed on the record
- * first (`carried`), so a failure part way never adds it twice: a claim left
- * at 'sending' is for a person to check, not to retry.
- */
-export async function carryForward(start, people, { records } = {}) {
-  if (!records) await applyTimesheetFixes()
-  const emails = new Set(people.map(p => String(p.email).toLowerCase()))
-  const oldest = addDays(start, -FORTNIGHT_DAYS * 3)
-  const list = (records || await getAllTimesheets(200)).filter(r => r?.status === 'approved' && r.xero?.employeeID
-    && r.periodStart < start && r.periodStart >= oldest && emails.has(String(r.email).toLowerCase()))
-  const postedCache = new Map()
-  const isPosted = async ps => {
-    if (!postedCache.has(ps)) postedCache.set(ps, (await noDraftReason(ps)).status === 'posted')
-    return postedCache.get(ps)
-  }
-  const done = []; const failed = []
-  for (const r of list) {
-    for (const kind of ['payslipExtras', 'toilAccrual']) {
-      const x = r[kind]
-      if (!x || x.done || x.carried) continue
-      if (!(await isPosted(r.periodStart))) continue
-      const at = new Date().toISOString()
-      let rec = { ...r, [kind]: { ...x, carried: { to: start, at, status: 'sending' } } }
-      await saveTimesheet('submitted', rec); await saveTimesheet('approved', rec)
-      let carried
-      try {
-        const res = kind === 'payslipExtras'
-          ? await addEarningsToPayslip({ employeeID: r.xero.employeeID, periodStart: start, items: x.items, add: true })
-          : await addToilToPayslip({ employeeID: r.xero.employeeID, periodStart: start, lines: x.lines, add: true })
-        const ok = res.status === 'added'
-        carried = ok
-          ? { ...x, carried: { to: start, at, status: 'added', payRunID: res.payRunID }, done: true, doneBy: 'portal (carried forward)', error: null }
-          // Nothing written (no draft, not on it): the claim is let go to try again.
-          : { ...x, carried: undefined, error: null }
-        ;(ok ? done : failed).push(`${r.staffName}: ${kind === 'payslipExtras' ? 'call-ins' : 'TOIL'} from ${r.periodStart}${ok ? '' : ` — ${res.status}`}`)
-      } catch (err) {
-        carried = { ...x, carried: { to: start, at, status: 'check', error: err.message } }
-        failed.push(`${r.staffName}: ${err.message}`)
-      }
-      rec = { ...r, [kind]: carried }
-      r[kind] = carried
-      await saveTimesheet('submitted', rec); await saveTimesheet('approved', rec)
-    }
-  }
-  return { done, failed }
-}
-
 /** After the pay run is posted: every banked TOIL balance read back. */
 async function checkBalances(start, people) {
   const mismatches = []
@@ -216,8 +163,6 @@ export async function advancePayRun(periodStart, { now = Date.now(), notify = as
 
   if (state.step === 'made') {
     const filled = await fillPayslips(start, people)
-    const carried = await carryForward(start, people).catch(err => ({ done: [], failed: [err.message] }))
-    filled.done.push(...carried.done); filled.failed.push(...carried.failed)
     Object.assign(state, { step: 'told', filled })
     await notify({ kind: 'ready', start, end: addDays(start, FORTNIGHT_DAYS - 1), missing: state.missing || [], filled })
     await writeState(start, state)
@@ -230,8 +175,6 @@ export async function advancePayRun(periodStart, { now = Date.now(), notify = as
     if (status === 'DRAFT') {
       // A late approval or a payslip that could not be written yet: try again.
       const again = await fillPayslips(start, people)
-      const carried = await carryForward(start, people).catch(() => ({ done: [], failed: [] }))
-      again.done.push(...carried.done)
       if (again.done.length) Object.assign(state, { filled: { done: [...(state.filled?.done || []), ...again.done], failed: again.failed } })
       await writeState(start, state)
       return state
