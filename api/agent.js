@@ -43,7 +43,7 @@ import { parseTheatreList } from '../src/clinicalPlan/parseTheatreList.js'
 import { sourceOf } from '../src/clinicalPlan/bookingSources.js'
 import { defaultDeps as billingDeps } from './_billingRoute.js'
 import { monthBilling, priceCase } from '../src/billing/model.js'
-import { getUsageRecordsBulk } from './_redis.js'
+import { getUsageRecordsBulk, getAllTimesheets } from './_redis.js'
 import { searchMailboxOf, readMessageHeadline, attachmentByName } from './_gmail.js'
 
 // The mailboxes this key may read — the business's shared ones only, never a
@@ -94,6 +94,20 @@ export default async function handler(req, res) {
       const result = await payrollCheck()
       await log({ action, ok: true, problems: result.people.reduce((n, p) => n + p.problems.length, 0), ip })
       return res.status(200).json(result)
+    }
+    // Timesheets (Brent, 14 Dec 2026: "You need to have access to the
+    // timesheet"). Read-only: submitted and approved records, optionally one
+    // person (email) and one fortnight (period = its Monday). Staff hours and
+    // TOIL only — nothing about patients.
+    if (action === 'timesheets' && req.method === 'GET') {
+      const email = String(req.query.email || '').toLowerCase()
+      const period = String(req.query.period || '')
+      const all = await getAllTimesheets(200)
+      const records = all.filter(r =>
+        (!email || String(r.email || '').toLowerCase() === email) &&
+        (!period || r.periodStart === period))
+      await log({ action, ok: true, count: records.length, ip })
+      return res.status(200).json({ records })
     }
     if (action === 'usage' && req.method === 'GET') {
       const from = String(req.query.from || '')

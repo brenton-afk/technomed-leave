@@ -3628,6 +3628,9 @@ the quote (Brent, same day). `api/selfFundingFlag.test.js`.
   base64). Still read-only and logged. In a cloud session the key goes in as a
   network secret on `technomed-leave.vercel.app` (Authorization: Bearer).
   `api/agentMail.test.js`.
+- **…and timesheets** (Brent, 14 Dec 2026: "You need to have access to the
+  timesheet"): `timesheets&email=&period=` — submitted and approved records,
+  read-only, logged.
 - **TechnoMed's letterhead on every draft** (Brent, 17 Nov 2026: "I just
   generated a PO from the portal, but it didn't have the Technomed logos").
   Drafts made through the API took Xero's default branding theme, which has no
