@@ -5478,6 +5478,34 @@ below zero, and says when approving banks a different figure from submit.
 Either way of taking TOIL works: a TOIL leave application (approved in Admin →
 Leave, a TOIL leave application in Xero) or TOIL taken typed on the timesheet
 (a TOIL leave application on approval). `src/toilReconcile.test.js`.
+**The split is worked out again at approval, every time** (Brent, 14 Dec 2026:
+Mat's 11 Dec TOIL came after he submitted; the approved Xero timesheet went
+with 68.4 Ordinary + 2.6 TOIL Accrued and he was paid 6.6h over his salary).
+`toilSplit` in `src/timesheetRules.js` (pure, `timesheetToilSplit.test.js`):
+for a contract that banks the excess, Ordinary Hours are never more than 76
+less the leave and TOIL taken as they stand **at approval** — the rest is TOIL
+Accrued (Mat: 61.8 + 9.2). `handleDecide` applies it to every approval (Erin's
+edited hours too, only their excess moving; not an overtime claim), and the
+warning names the change. Erin's card shows **Approving sends to Xero:
+Ordinary … · TOIL Accrued …** (`data-toil-split`) before she taps Approve.
+**Leave changed after approval** is a red block on an approved card
+(`data-toil-after-approval`): the split it should have had and the Xero change
+(timesheet Ordinary −/+, TOIL Accrued +/−; payslip accrual while a draft; once
+posted, an accrual on the next pay run or leave it as paid) — never fixed
+silently; **Settled — leave it as it is** (`action=toil-settle`,
+`leaveChangeSettled`). Mat's was settled by `mat-toil-left-paid-2026-11-30`
+(6.6h left as paid out, 0.96h stands). Approved tab → **Check earlier fortnights
+for leave changed after submitting** (`action=toil-audit`, read-only, since
+1 Nov). **The after-the-pay-run check reads the payslip**: it used to take the
+balance Xero showed when the TOIL went on the draft (Mat's read 4.36h against
+12.56h on 29 Nov — Xero had already taken some of the fortnight's TOIL off) and
+subtract only TOIL typed on the timesheet, never TOIL applied for in advance —
+hence "Xero 0.96h, expected 6.96h" when 12.56 + 2.6 − 14.2 = 0.96 was right.
+`checkToilBalance` now compares the TOIL accrual on the posted payslip with
+what the portal banked (`toilPayslipMismatches`, `mismatchWords`), reporting the
+balance beside it; checks made the old way are made again once on the admin
+list (`recheckOldBalanceChecks`). `_timesheetXero.accrual.test.js`,
+`admin/toilSplitCard.test.jsx`.
 **One-off timesheet corrections** live in `api/_timesheetFixes.js`
 (`TIMESHEET_FIXES`, each once under `timesheet:fixes:{id}`, run from the admin
 list and before a carry-forward). First: Mat's and Aimee's 18 Nov call-in

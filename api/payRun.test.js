@@ -29,7 +29,8 @@ vi.mock('./_timesheetXero.js', () => ({
   }),
   addToilToPayslip: vi.fn(async () => ({ status: 'added', payRunID: 'run1', lines: [{ leaveType: 'TOIL', hours: 2, before: 5 }] })),
   addEarningsToPayslip: vi.fn(async () => ({ status: 'added' })),
-  checkToilBalance: vi.fn(async () => ({ status: 'ok' }))
+  checkToilBalance: vi.fn(async () => ({ status: 'ok' })),
+  mismatchWords: m => `${m.leaveType} ${m.actual}h, ${m.expected}h`
 }))
 import { readiness, advancePayRun } from './_payRun.js'
 import { addToilToPayslip, addEarningsToPayslip, checkToilBalance } from './_timesheetXero.js'

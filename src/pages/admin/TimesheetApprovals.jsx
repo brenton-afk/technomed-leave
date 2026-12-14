@@ -1,7 +1,7 @@
 import { flagsFor, needsDecision, shownWarnings } from '../../timesheetFlags.js'
 import { STAFF } from '../../staffConfig.js'
 import Timesheets from '../Timesheets.jsx'
-import { toilReconcile, contractFor } from '../../timesheetRules.js'
+import { toilReconcile, contractFor, toilSplit } from '../../timesheetRules.js'
 import React, { useState, useEffect, useMemo } from 'react'
 import { useBackLayer } from '../../backButton.js'
 import { Overlay } from '../../design/Shell.jsx'
@@ -202,7 +202,7 @@ function PayRunChecklist({ approved: all, payingFrom, busy, onDone, onPost, onCh
         let text, buttons
         if (acc.done && st === 'added') {
           text = check?.status === 'mismatch'
-            ? <>On <strong>{r.staffName}</strong>'s payslip: {what}. <span style={{ color: '#b42318', fontWeight: 700 }}>After the pay run Xero's balance does not match — {check.mismatches.map(m => `${m.leaveType}: Xero ${m.actual ?? 'none'}h, expected ${m.expected}h`).join('; ')}.</span></>
+            ? <>On <strong>{r.staffName}</strong>'s payslip: {what}. <span style={{ color: '#b42318', fontWeight: 700 }}>After the pay run Xero's balance does not match — {check.mismatches.map(m => m.what === 'accrual' ? `${m.leaveType} accrual on the posted payslip ${m.actual ?? 'none'}h, the portal banked ${m.expected}h` : `${m.leaveType}: Xero ${m.actual ?? 'none'}h, expected ${m.expected}h`).join('; ')}.</span></>
             : <>Added to <strong>{r.staffName}</strong>'s draft payslip: {what}. Once the pay run is posted, check the balance.</>
           buttons = <>
             <button data-toil-check onClick={() => onCheck(r)} disabled={busy} style={small}>Check the balance</button>
@@ -261,7 +261,7 @@ function OvertimeBlock({ record, choice, onChoose }) {
  * member saw it when they submitted, whether each part is in Xero, and any
  * leave added or changed since.
  */
-export function LeaveBlock({ record, live, busy, onRetry }) {
+export function LeaveBlock({ record, live, busy, onRetry, onSettle }) {
   const rows = record.leave?.rows || []
   const toil = record.toilTaken || {}
   const toilTotal = sumOf(toil)
@@ -280,6 +280,20 @@ export function LeaveBlock({ record, live, busy, onRetry }) {
   const bothOn = Object.keys(leaveByDay).filter(d => leaveByDay[d] > 0 && workedOn(d) > 0).sort()
   const twice = Object.keys(toil).filter(d => advance?.byDay?.[d]).sort()
   if (!rows.length && !toilTotal && !advanceTotal && !changed && !bothOn.length) return null
+  // The Ordinary / TOIL Accrued split as approval sends it, against the leave
+  // as it stands (Brent, 14 Dec 2026: Mat's 68.4 + 2.6 should have been
+  // 61.8 + 9.2 once his 11 Dec TOIL was approved).
+  const splitKinds = (record.categories || []).map(c => ({ ...c,
+    kind: c.kind || (c.key.startsWith('ordinary') ? 'ordinary' : /^toil_(accrued|toni)/.test(c.key) ? 'toil' : undefined) }))
+  const typedOnly = sumOf(Object.fromEntries(Object.entries(toil).filter(([d]) => !advance?.byDay?.[d])))
+  const split = !record.overtimeClaim && record.days
+    ? toilSplit({ entries: record.entries, moved: record.toilOverflow?.moved || [], categories: splitKinds, days: record.days,
+        contract: contractFor(record.email), leaveHours: (live ? live.total : (record.leave?.total || 0)) + typedOnly })
+    : null
+  const splitMoves = split && (Math.abs(split.now.ordinary - split.was.ordinary) >= 0.01 || Math.abs(split.now.toil - split.was.toil) >= 0.01)
+  const dOrd = split ? round2(split.now.ordinary - split.was.ordinary) : 0
+  const dToil = split ? round2(split.now.toil - split.was.toil) : 0
+  const signed = n => `${n > 0 ? '+' : ''}${n}h`
   // The fortnight's TOIL in one line (Brent, 14 Dec 2026: "reconcile this"):
   // Xero's balance now, banked, taken, and what is left after the pay run —
   // with the banking as approval will work it out from the leave as it stands.
@@ -350,6 +364,31 @@ export function LeaveBlock({ record, live, busy, onRetry }) {
           {sum.end < 0 && <div style={{ color: '#c0392b' }}>More TOIL taken than there is — return it, or change some of it to annual leave.</div>}
         </div>
       )}
+      {splitMoves && record.status === 'submitted' && (
+        <div data-toil-split style={{ fontSize: 11.5, marginTop: 6, padding: '7px 9px', borderRadius: 7, background: 'white', border: '1px solid rgba(142,36,170,0.2)', color: NAVY, lineHeight: 1.5 }}>
+          <strong>Approving sends to Xero:</strong> Ordinary {split.now.ordinary}h · TOIL Accrued {split.now.toil}h
+          <div style={{ color: MUTED }}>Submitted as Ordinary {split.was.ordinary}h · TOIL Accrued {split.was.toil}h — worked out again from the leave as it stands ({split.limit}h of the fortnight left to work).</div>
+        </div>
+      )}
+      {splitMoves && changed && record.status === 'approved' && !record.leaveChangeSettled && (
+        <div data-toil-after-approval style={{ fontSize: 12, marginTop: 6, padding: '9px 10px', borderRadius: 8, background: '#fdecea', border: '1px solid rgba(192,57,43,0.3)', color: '#b42318', lineHeight: 1.5 }}>
+          <strong>Leave changed after this was approved and sent to Xero</strong> — it was {round2(record.leave?.total || 0)}h, it is now {liveTotal}h.
+          <div style={{ color: NAVY, marginTop: 4 }}>
+            It should be Ordinary <strong>{split.now.ordinary}h</strong> · TOIL Accrued <strong>{split.now.toil}h</strong> (Xero has Ordinary {split.was.ordinary}h · TOIL Accrued {split.was.toil}h).
+          </div>
+          <div style={{ color: NAVY, marginTop: 4 }}>
+            In Xero: on the timesheet, Ordinary Hours {signed(dOrd)} and TOIL Accrued {signed(dToil)}; on the payslip, the TOIL accrual {split.was.toil}h → {split.now.toil}h while the pay run is a draft.
+            If the pay run is posted, {Math.abs(dOrd)}h {dOrd < 0 ? 'was paid as ordinary hours' : 'was not paid'}: {dToil > 0 ? `add a ${dToil}h TOIL accrual on the next pay run, or leave it as paid` : `take ${Math.abs(dToil)}h of TOIL off on the next pay run, or leave it`}.
+          </div>
+          {onSettle && <button data-toil-settle onClick={onSettle} disabled={busy}
+            style={{ marginTop: 6, padding: '6px 12px', borderRadius: 8, border: `1px solid ${BORDER}`, background: 'white', fontSize: 12, fontWeight: 700, color: NAVY, cursor: 'pointer' }}>
+            Settled — leave it as it is
+          </button>}
+        </div>
+      )}
+      {record.leaveChangeSettled && (
+        <div style={{ fontSize: 11, color: MUTED, marginTop: 4 }}>Leave changed after approval — settled by {record.leaveChangeSettled.by}: {record.leaveChangeSettled.note}</div>
+      )}
       {twice.length > 0 && (
         <div data-toil-twice style={{ fontSize: 11.5, color: '#c0392b', marginTop: 4 }}>
           TOIL on {twice.map(dayLabel).join(', ')} is typed on the timesheet and was also applied for in advance — return it so it is taken once.
@@ -364,6 +403,43 @@ export function LeaveBlock({ record, live, busy, onRetry }) {
         <div data-leave-changed style={{ fontSize: 11.5, color: '#8a5a00', marginTop: 4 }}>
           Leave has changed since this was submitted — it is now {liveTotal}h
           {live.rows?.length || live.toil ? ` (${[...(live.rows || []).map(r => `${r.label} ${r.total}h`), ...(live.toil ? [`TOIL taken ${live.toil.total}h`] : [])].join(' · ')})` : ''}.
+        </div>
+      )}
+    </div>
+  )
+}
+
+/**
+ * Leave changed after submitting, since 1 Nov 2026 (Brent, 14 Dec 2026: "Check
+ * whether the same thing could have happened to anyone else"). Reads only.
+ */
+function ToilAudit({ authHeaders }) {
+  const [state, setState] = useState(null)
+  async function run() {
+    setState({ busy: true })
+    try {
+      const res = await fetch('/api/timesheet/agent?action=toil-audit&from=2026-11-01', { headers: authHeaders })
+      const body = await res.json()
+      if (body.error) throw new Error(body.error)
+      setState({ found: body.found })
+    } catch (err) { setState({ error: err.message }) }
+  }
+  return (
+    <div data-toil-audit style={{ marginTop: 12, fontSize: 12.5, color: NAVY }}>
+      <button onClick={run} disabled={state?.busy}
+        style={{ padding: '7px 12px', borderRadius: 8, border: `1px solid ${BORDER}`, background: 'white', fontSize: 12.5, fontWeight: 700, color: NAVY, cursor: 'pointer' }}>
+        {state?.busy ? 'Checking Xero…' : 'Check earlier fortnights for leave changed after submitting'}
+      </button>
+      {state?.error && <div style={{ color: '#b42318', marginTop: 6 }}>{state.error}</div>}
+      {state?.found && (
+        <div style={{ marginTop: 6, lineHeight: 1.5 }}>
+          {!state.found.length ? 'None since 1 Nov — every approved timesheet still matches its leave.'
+            : state.found.map(f => (
+              <div key={f.email + f.periodStart} data-toil-audit-row style={{ padding: '4px 0', borderTop: `1px solid ${BORDER}` }}>
+                <strong>{f.name}</strong>, fortnight from {dayLabel(f.periodStart)}: {f.error ? `could not check — ${f.error}`
+                  : <>leave {f.leaveWas}h at submit, {f.leaveNow}h now. {f.should ? `Sent Ordinary ${f.was.ordinary}h · TOIL Accrued ${f.was.toil}h; should be ${f.should.ordinary}h · ${f.should.toil}h.` : 'Overtime was claimed — check by hand.'}{f.settled ? ` Settled: ${f.settled.note}` : ''}</>}
+              </div>
+            ))}
         </div>
       )}
     </div>
@@ -451,6 +527,23 @@ export default function TimesheetApprovals({ user }) {
     } catch { /* the snapshot still shows */ }
   }
 
+  // Leave changed after approval, dealt with (or left as paid) by a person.
+  async function settleLeaveChange(record) {
+    const note = window.prompt('What was done about it? (e.g. "Left as paid", "6.6h TOIL accrual added on the next pay run")', 'Left as paid')
+    if (note === null) return
+    setBusy(record.email + 'toil'); setError('')
+    try {
+      const res = await fetch('/api/timesheet/agent?action=toil-settle', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({ email: record.email, periodStart: record.periodStart, note })
+      })
+      const body = await res.json()
+      if (body.error) throw new Error(body.error)
+      await load()
+    } catch (err) { setError(err.message) }
+    setBusy('')
+  }
+
   async function retryToil(record) {
     setBusy(record.email + 'toil'); setError('')
     try {
@@ -509,6 +602,7 @@ export default function TimesheetApprovals({ user }) {
       <XeroSetupCheck authHeaders={authHeaders} />
       {/* Only problems a person must fix (Brent, 14 Dec 2026: "I don't like
           these warnings at the top of the page"). */}
+      {tab === 'approved' && <ToilAudit authHeaders={authHeaders} />}
       {<PayRunChecklist approved={data.approved || []} payingFrom={data.currentPeriod?.start ? addDaysIso(data.currentPeriod.start, -14) : null} busy={busy === 'accrual'}
         onDone={record => accrualStep('toilaccrued', record)}
         onPost={record => accrualStep('toilaccrual-post', record)}
@@ -666,7 +760,7 @@ export default function TimesheetApprovals({ user }) {
                 ))}
 
                 <OvertimeBlock record={record} choice={otChoice[key]} onChoose={c => setOtChoice(prev => ({ ...prev, [key]: c }))} />
-                <LeaveBlock record={record} live={liveLeave[key]} busy={busy === record.email + 'toil'} onRetry={() => retryToil(record)} />
+                <LeaveBlock record={record} live={liveLeave[key]} busy={busy === record.email + 'toil'} onRetry={() => retryToil(record)} onSettle={() => settleLeaveChange(record)} />
 
                 {shownWarnings(record).length > 0 && (
                   <div style={{ background: '#fff8e6', color: '#8a5a00', borderRadius: 8, padding: 10, fontSize: 11.5, lineHeight: 1.5, marginBottom: 10 }}>

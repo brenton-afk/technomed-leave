@@ -15,6 +15,18 @@ export const TIMESHEET_FIXES = [
     removeCallIns: true,
     by: 'Brent',
     reason: 'No call-in for that fortnight (Brent, 14 Dec 2026)'
+  },
+  // Brent, 14 Dec 2026: Mat's 11 Dec TOIL (6.6h) was approved after his
+  // timesheet, so 6.6h went as Ordinary Hours instead of TOIL Accrued. "I've
+  // decided to leave his 6.6h as paid out in cash, so his 0.96h balance
+  // stands" — the leave-changed-after-approval warning is settled.
+  {
+    id: 'mat-toil-left-paid-2026-11-30',
+    periodStart: '2026-11-30',
+    people: ['mat@technomed.com.au'],
+    settle: '6.6h left as paid out; TOIL balance 0.96h stands (12.56 + 2.6 − 14.2)',
+    by: 'Brent',
+    statuses: ['approved', 'submitted']
   }
 ]
 
@@ -51,8 +63,9 @@ export async function applyTimesheetFixes() {
       for (const email of fix.people) {
         for (const status of ['approved', 'submitted']) {
           const rec = await getTimesheet(status, email, fix.periodStart)
-          if (!rec || rec.removedCallIns) continue
-          if (fix.removeCallIns) await saveTimesheet(status, withoutCallIns(rec, fix))
+          if (!rec) continue
+          if (fix.removeCallIns && !rec.removedCallIns) await saveTimesheet(status, withoutCallIns(rec, fix))
+          if (fix.settle && !rec.leaveChangeSettled) await saveTimesheet(status, { ...rec, leaveChangeSettled: { by: fix.by, at: new Date().toISOString(), note: fix.settle } })
         }
       }
       done.push(fix.id)

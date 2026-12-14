@@ -18,7 +18,7 @@ import { redis } from './_redis.js'
 import { getTimesheet, saveTimesheet } from './_redis.js'
 import { STAFF } from '../src/staffConfig.js'
 import { periodFor, periodDeadline, isPeriodClosed, addDays, FORTNIGHT_DAYS } from './_fortnight.js'
-import { xeroCall, addToilToPayslip, addEarningsToPayslip, checkToilBalance } from './_timesheetXero.js'
+import { xeroCall, addToilToPayslip, addEarningsToPayslip, checkToilBalance, mismatchWords } from './_timesheetXero.js'
 
 const KEY = start => `payrun:${start}`
 const xeroDay = v => {
@@ -115,11 +115,11 @@ async function checkBalances(start, people) {
     if (!posted?.payRunID || r.toilAccrual.balanceCheck?.status === 'ok') continue
     const taken = Object.values(r.toilTaken || {}).reduce((s, v) => s + Number(v || 0), 0)
     const staff = STAFF.find(s => s.email === p.email)
-    const check = await checkToilBalance({ employeeID: r.xero.employeeID, payRunID: posted.payRunID, lines: posted.lines || [],
+    const check = await checkToilBalance({ employeeID: r.xero.employeeID, payRunID: posted.payRunID, payslipID: posted.payslipID, lines: posted.lines || [],
       takenByType: taken > 0 ? { [staff?.toilLeaveType || 'TOIL']: taken } : {} })
     const next = { ...r, toilAccrual: { ...r.toilAccrual, balanceCheck: check } }
     await saveTimesheet('submitted', next); await saveTimesheet('approved', next)
-    if (check.status === 'mismatch') mismatches.push(`${p.name}: ${check.mismatches.map(m => `${m.leaveType} Xero ${m.actual ?? 'none'}h, expected ${m.expected}h`).join('; ')}`)
+    if (check.status === 'mismatch') mismatches.push(`${p.name}: ${check.mismatches.map(mismatchWords).join('; ')}`)
   }
   return mismatches
 }

@@ -534,14 +534,55 @@ export function toilBalanceMismatches(lines, after, takenByType = {}) {
   }).filter(m => m.actual === null || Math.abs(m.actual - m.expected) > 0.01)
 }
 
-/** After the pay run is posted: reads the balances back. */
-export async function checkToilBalance({ employeeID, payRunID, lines, takenByType }) {
+/**
+ * The payslip check (Brent, 14 Dec 2026: Mat's "Xero 0.96h, expected 6.96h").
+ * The old check took the balance Xero showed when the TOIL went on the draft
+ * payslip, added what was banked and took off only TOIL typed on the
+ * timesheet. That snapshot is not the balance before the pay run — Xero had
+ * already taken some of the fortnight's TOIL off it (Mat's read 4.36h against
+ * 12.56h on 29 Nov) — and TOIL applied for in advance was never taken off at
+ * all. So now: what the portal is answerable for is the TOIL accrual on the
+ * posted payslip, and that is what is checked. Xero's balance after the pay
+ * run is reported beside it, for the eye. Pure.
+ */
+export function toilPayslipMismatches(lines, onPayslip, after = {}) {
+  return (lines || []).map(l => {
+    const units = onPayslip[plainType(l.leaveType)]
+    return { leaveType: l.leaveType, what: 'accrual', expected: Math.round(Number(l.hours) * 100) / 100,
+      actual: units === undefined ? null : Math.round(units * 100) / 100, balance: after[plainType(l.leaveType)] ?? null }
+  }).filter(m => m.actual === null || Math.abs(m.actual - m.expected) > 0.01)
+}
+
+/** One mismatch in words, for the screen and the email. */
+export function mismatchWords(m) {
+  return m.what === 'accrual'
+    ? `${m.leaveType} accrual on the posted payslip ${m.actual ?? 'none'}h, the portal banked ${m.expected}h`
+    : `${m.leaveType} Xero ${m.actual ?? 'none'}h, expected ${m.expected}h`
+}
+
+/** After the pay run is posted: reads the payslip's TOIL accrual back. */
+export async function checkToilBalance({ employeeID, payRunID, payslipID, lines, takenByType }) {
   const runData = await xeroCall('GET', `/PayRuns/${payRunID}`)
-  const status = String((runData.PayRuns || [])[0]?.PayRunStatus || '').toUpperCase()
+  const run = (runData.PayRuns || [])[0] || {}
+  const status = String(run.PayRunStatus || '').toUpperCase()
   if (status !== 'POSTED') return { status: 'not-posted', payRunStatus: status || 'unknown' }
   const after = await balancesByName(employeeID)
-  const mismatches = toilBalanceMismatches(lines, after, takenByType)
-  return { status: mismatches.length ? 'mismatch' : 'ok', mismatches, checkedAt: new Date().toISOString() }
+  const slipID = payslipID || (run.Payslips || []).find(p => p.EmployeeID === employeeID)?.PayslipID
+  if (!slipID) {
+    const mismatches = toilBalanceMismatches(lines, after, takenByType)
+    return { status: mismatches.length ? 'mismatch' : 'ok', mismatches, checkedAt: new Date().toISOString() }
+  }
+  const slip = await xeroCall('GET', `/Payslip/${slipID}`)
+  const idFor = await toilTypeIds()
+  const onPayslip = {}
+  for (const l of lines || []) {
+    const id = idFor(l.leaveType)
+    const line = (slip.Payslip?.LeaveAccrualLines || []).find(a => a.LeaveTypeID === id)
+    if (line) onPayslip[plainType(l.leaveType)] = unitsOf(line)
+  }
+  const mismatches = toilPayslipMismatches(lines, onPayslip, after)
+  const balances = (lines || []).map(l => ({ leaveType: l.leaveType, after: after[plainType(l.leaveType)] ?? null }))
+  return { status: mismatches.length ? 'mismatch' : 'ok', how: 'payslip', mismatches, balances, checkedAt: new Date().toISOString() }
 }
 
 

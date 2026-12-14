@@ -233,3 +233,32 @@ export function toilReconcile({ entries, moved = [], categories = [], contract, 
   const end = balance === null || balance === undefined ? null : round2(Number(balance) + banked - taken)
   return { worked, limit, banked, taken, start: balance ?? null, end }
 }
+
+// ─── The Ordinary / TOIL Accrued split as approval sends it (Brent, 14 Dec 2026)
+// For a contract that banks the excess (76h a fortnight), Ordinary Hours sent
+// to Xero are never more than the contract less the leave and TOIL taken; the
+// rest is TOIL Accrued. Mat: 71h worked, 14.2h off → 61.8 Ordinary + 9.2 TOIL.
+
+const sumKeys = (entries, keys) => round2(keys.reduce((s, k) =>
+  s + Object.values(entries?.[k] || {}).reduce((t, v) => t + Number(v || 0), 0), 0))
+
+/**
+ * The timesheet's hours worked out again against the leave as it stands. Pure.
+ * Returns the entries to send and the split before and after, or null where
+ * the person has no contract that banks the excess.
+ */
+export function toilSplit({ entries, moved = [], categories = [], days, contract, leaveHours = 0 }) {
+  if (!contract?.fortnightHours || !contract.overflowToToil) return null
+  const ordinary = (categories || []).filter(c => c.kind === 'ordinary').map(c => c.key)
+  const toil = (categories || []).filter(c => (c.kind === 'toil' || c.key === 'toil_accrued') && c.key !== 'toil_taken').map(c => c.key)
+  const base = undoToilOverflow(entries, moved, categories)
+  const over = toilOverflow({ entries: base, categories, days, contract, leaveHours })
+  return {
+    entries: over.entries,
+    moved: over.moved,
+    banked: over.moved.length ? round2(over.excess) : 0,
+    limit: round2(Math.max(0, contract.fortnightHours - Number(leaveHours || 0))),
+    was: { ordinary: sumKeys(entries, ordinary), toil: sumKeys(entries, toil) },
+    now: { ordinary: sumKeys(over.entries, ordinary), toil: sumKeys(over.entries, toil) }
+  }
+}

@@ -27,7 +27,7 @@ import {
 } from '../../src/timesheetLeave.js'
 import { toilBalanceFor, compareWithXero, toilLedgerFor, leaveOnDays } from '../../src/clinicalPlan/toil.js'
 import { normaliseEntries, validate, totals } from '../_timesheetValidate.js'
-import { toilOverflow, overtimeOverflow, overtimeToToil, contractFor, undoToilOverflow } from '../../src/timesheetRules.js'
+import { toilOverflow, overtimeOverflow, overtimeToToil, contractFor, toilSplit } from '../../src/timesheetRules.js'
 import {
   onCallHoursFor, totalHours as onCallTotal, paidOnCall, paysCallIns, claimedWeekends, onCallAdHoc
 } from '../../src/clinicalPlan/onCall.js'
@@ -95,6 +95,8 @@ export default async function handler(req, res) {
     if (action === 'balances') return await handleBalances(req, res, subject)
     if (action === 'toilretry') return await handleToilRetry(req, res)
     if (action === 'toilaccrued') return await handleToilAccrued(req, res)
+    if (action === 'toil-settle') return await handleToilSettle(req, res)
+    if (action === 'toil-audit') return await handleToilAudit(req, res)
     if (action === 'payslipextras-post') return await handlePayslipExtras(req, res, 'portal')
     if (action === 'payslipextras-done') return await handlePayslipExtras(req, res, 'hand')
     if (action === 'toilaccrual-post') return await handleToilAccrualPost(req, res)
@@ -1193,6 +1195,7 @@ async function handleList(req, res) {
 
   await applyTimesheetFixes()
   const all = await getAllTimesheets(100)
+  await recheckOldBalanceChecks(all)
   const byStatus = { submitted: [], approved: [], rejected: [], cleared: [] }
   for (const r of all) (byStatus[r.status] ||= []).push(r)
 
@@ -1262,25 +1265,31 @@ async function handleDecide(req, res) {
   // from the leave as it now stands, so the banked TOIL is right — no
   // returning the timesheet, nothing left over. Not when Erin has edited the
   // hours or overtime was claimed: those are decided as they stand.
+  // And always (Brent, 14 Dec 2026, item 3): for a 76h contract the Ordinary
+  // Hours sent to Xero are never more than 76 less the leave and TOIL taken
+  // as they stand at approval — the rest is TOIL Accrued. Hours Erin typed
+  // are kept, only their excess moves.
   let recalc = null
   let toilTakenNow = record.toilTaken || {}
   let leaveNow = null
-  if (!entries && !record.overtimeClaim && contractFor(email)?.overflowToToil) {
-    try {
-      const live = await leaveFor(staff || { email, name: record.staffName }, periodFor(record.periodStart))
-      const was = Math.round(Number(record.leave?.total || 0) * 100) / 100
-      const now = Math.round(Number(live.total || 0) * 100) / 100
-      if (Math.abs(now - was) >= 0.01) {
-        const advance = live.toil?.byDay || {}
-        toilTakenNow = Object.fromEntries(Object.entries(toilTakenNow).filter(([d]) => !advance[d]))
-        const base = undoToilOverflow(record.entries, record.toilOverflow?.moved || [], categories)
-        const over = toilOverflow({ entries: base, categories, days: record.days, contract: contractFor(email), leaveHours: now + totalOf(toilTakenNow) })
-        finalEntries = over.entries
-        leaveNow = live
-        recalc = { leaveWas: was, leaveNow: now, bankedWas: record.toilOverflow?.excess || 0, bankedNow: over.moved.length ? over.excess : 0,
-          toilOverflow: over.moved.length ? { excess: over.excess, limit: over.limit, moved: over.moved } : null }
-      }
-    } catch { /* leave could not be read: approved as submitted */ }
+  if (!record.overtimeClaim && contractFor(email)?.overflowToToil) {
+    let live = null
+    try { live = await leaveFor(staff || { email, name: record.staffName }, periodFor(record.periodStart)) } catch { /* as submitted */ }
+    const was = Math.round(Number(record.leave?.total || 0) * 100) / 100
+    const now = live ? Math.round(Number(live.total || 0) * 100) / 100 : was
+    if (live) {
+      const advance = live.toil?.byDay || {}
+      toilTakenNow = Object.fromEntries(Object.entries(toilTakenNow).filter(([d]) => !advance[d]))
+    }
+    const split = toilSplit({ entries: entries ? finalEntries : record.entries, moved: entries ? [] : (record.toilOverflow?.moved || []),
+      categories, days: record.days, contract: contractFor(email), leaveHours: now + totalOf(toilTakenNow) })
+    if (split && JSON.stringify(split.entries) !== JSON.stringify(finalEntries)) {
+      finalEntries = split.entries
+      if (live) leaveNow = live
+      recalc = { leaveWas: was, leaveNow: now, bankedWas: record.toilOverflow?.excess || 0, bankedNow: split.banked,
+        was: split.was, now: split.now,
+        toilOverflow: split.moved.length ? { excess: split.banked, limit: split.limit, moved: split.moved } : null }
+    }
   }
 
   // Overtime claimed at double time must be decided (Brent, 14 Nov 2026):
@@ -1312,10 +1321,10 @@ async function handleDecide(req, res) {
     ...(recalc ? {
       toilOverflow: recalc.toilOverflow,
       toilTaken: toilTakenNow,
-      leave: { rows: leaveNow.rows, toil: leaveNow.toil || null, byDay: leaveNow.byDay, pending: leaveNow.pending, total: leaveNow.total, notes: leaveNow.notes, source: leaveNow.source },
-      recalculated: { at: new Date().toISOString(), leaveWas: recalc.leaveWas, leaveNow: recalc.leaveNow, bankedWas: recalc.bankedWas, bankedNow: recalc.bankedNow },
+      ...(leaveNow ? { leave: { rows: leaveNow.rows, toil: leaveNow.toil || null, byDay: leaveNow.byDay, pending: leaveNow.pending, total: leaveNow.total, notes: leaveNow.notes, source: leaveNow.source } } : {}),
+      recalculated: { at: new Date().toISOString(), leaveWas: recalc.leaveWas, leaveNow: recalc.leaveNow, bankedWas: recalc.bankedWas, bankedNow: recalc.bankedNow, was: recalc.was, now: recalc.now },
       warnings: [...(record.warnings || []).filter(w => !/banked as TOIL$/.test(w)),
-        `Leave changed after submitting (${recalc.leaveWas}h → ${recalc.leaveNow}h), so the TOIL banked was worked out again at approval: ${recalc.bankedWas}h → ${recalc.bankedNow}h`]
+        `Worked out again at approval${Math.abs(recalc.leaveNow - recalc.leaveWas) >= 0.01 ? ` (leave changed after submitting: ${recalc.leaveWas}h → ${recalc.leaveNow}h)` : ''}: Ordinary ${recalc.was.ordinary}h → ${recalc.now.ordinary}h, TOIL Accrued ${recalc.was.toil}h → ${recalc.now.toil}h`]
     } : {}),
     status: 'approved',
     editedByAdmin: edited,
@@ -1455,6 +1464,73 @@ async function handleToilAccrualPost(req, res) {
   return res.status(200).json({ record: next })
 }
 
+// ─── Leave changed after approval (Brent, 14 Dec 2026) ───────────────────────
+
+/**
+ * A balance check made the old way (a snapshot plus what was banked) is made
+ * again the new way — the TOIL accrual on the posted payslip — once. Mat's
+ * "Xero 0.96h, expected 6.96h" was the old way. Never throws.
+ */
+async function recheckOldBalanceChecks(all) {
+  const old = (all || []).filter(r => r.status === 'approved' && r.toilAccrual?.balanceCheck?.status === 'mismatch'
+    && !r.toilAccrual.balanceCheck.how && r.toilAccrual.posted?.payRunID && !r.toilAccrual.doneBy)
+  for (const r of old.slice(0, 4)) {
+    try {
+      const posted = r.toilAccrual.posted
+      const check = await checkToilBalance({ employeeID: r.xero.employeeID, payRunID: posted.payRunID, payslipID: posted.payslipID, lines: posted.lines || [], takenByType: takenByType(r) })
+      if (check.status === 'not-posted') continue
+      const next = { ...r, toilAccrual: { ...r.toilAccrual, balanceCheck: { ...check, was: r.toilAccrual.balanceCheck } } }
+      await saveTimesheet('submitted', next); await saveTimesheet('approved', next)
+      Object.assign(r, next)
+    } catch (err) { console.error('toil recheck', err.message) }
+  }
+}
+
+/** Leave changed after approval: settled by a person, with what was done. */
+async function handleToilSettle(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+  const admin = await requireAdmin(req, res)
+  if (!admin) return
+  const { email, periodStart, note } = req.body || {}
+  const record = await getTimesheet('approved', email, periodStart)
+  if (!record) return res.status(404).json({ error: 'Timesheet not found' })
+  const next = { ...record, leaveChangeSettled: { by: admin.name || admin.email, at: new Date().toISOString(), note: String(note || 'Left as paid').slice(0, 300) } }
+  await saveTimesheet('submitted', next); await saveTimesheet('approved', next)
+  return res.status(200).json({ record: next })
+}
+
+/**
+ * Every approved timesheet since 1 Nov 2026 whose leave changed after it was
+ * submitted, with the split it should have had. Reads only — Xero is not
+ * changed (Brent: "List any you find; don't change Xero").
+ */
+async function handleToilAudit(req, res) {
+  const admin = await requireAdmin(req, res)
+  if (!admin) return
+  const from = String(req.query?.from || '2026-11-01')
+  const all = await getAllTimesheets(200)
+  const found = []
+  const rates = await fetchEarningsRates()
+  for (const r of all.filter(x => x.status === 'approved' && x.periodStart >= from && contractFor(x.email)?.overflowToToil)) {
+    try {
+      const staff = getStaffByEmail(r.email) || { email: r.email, name: r.staffName }
+      const live = await leaveFor(staff, periodFor(r.periodStart))
+      const was = Math.round(Number(r.leave?.total || 0) * 100) / 100
+      const now = Math.round(Number(live.total || 0) * 100) / 100
+      if (Math.abs(now - was) < 0.01) continue
+      const advance = live.toil?.byDay || {}
+      const typed = totalOf(Object.fromEntries(Object.entries(r.toilTaken || {}).filter(([d]) => !advance[d])))
+      const categories = categoriesForStaff(rates, r.email)
+      const split = r.overtimeClaim ? null : toilSplit({ entries: r.entries, moved: r.toilOverflow?.moved || [], categories, days: r.days, contract: contractFor(r.email), leaveHours: now + typed })
+      found.push({ name: r.staffName, email: r.email, periodStart: r.periodStart, leaveWas: was, leaveNow: now,
+        was: split?.was || null, should: split?.now || null, settled: r.leaveChangeSettled || null, overtimeClaim: Boolean(r.overtimeClaim) })
+    } catch (err) {
+      found.push({ name: r.staffName, email: r.email, periodStart: r.periodStart, error: err.message })
+    }
+  }
+  return res.status(200).json({ from, found })
+}
+
 /** After the pay run is posted: is each TOIL balance what it should be? */
 async function handleToilAccrualCheck(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
@@ -1466,7 +1542,7 @@ async function handleToilAccrualCheck(req, res) {
   if (!posted?.payRunID) return res.status(404).json({ error: 'The TOIL was not put on a payslip by the portal' })
   let check
   try {
-    check = await checkToilBalance({ employeeID: record.xero.employeeID, payRunID: posted.payRunID, lines: posted.lines || [], takenByType: takenByType(record) })
+    check = await checkToilBalance({ employeeID: record.xero.employeeID, payRunID: posted.payRunID, payslipID: posted.payslipID, lines: posted.lines || [], takenByType: takenByType(record) })
   } catch (err) {
     return res.status(502).json({ error: err.message })
   }
