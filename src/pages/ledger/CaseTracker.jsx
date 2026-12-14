@@ -17,6 +17,7 @@ import {
   normaliseHospital, dayMonth, OVERDUE_DAYS
 } from '../../ledger/model.js'
 import CaseSheet from './CaseSheet.jsx'
+import SalesReports from './SalesReports.jsx'
 import { Chip } from '../../ledger/Chip.jsx'
 import { accentForCase, accentTextForCase, washFor } from '../../clinicalPlan/theme.js'
 
@@ -41,7 +42,7 @@ const fmtDate = d => d ? `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][ne
 
 function Tabs({ tab, setTab, isAdmin, counts }) {
   const tabs = [['cases', 'Cases'], ['backorders', `Back orders${counts.backorders ? ` · ${counts.backorders}` : ''}`],
-    ...(isAdmin ? [['owing', 'Commissions owing']] : [])]
+    ...(isAdmin ? [['owing', 'Commissions owing'], ['reports', 'Sales reports']] : [])]
   return (
     <div role="tablist" style={{ display: 'flex', gap: space.xs, flexWrap: 'wrap' }}>
       {tabs.map(([id, label]) => (
@@ -89,7 +90,7 @@ export default function CaseTracker({ user, onBack }) {
       setSummary(s => ({ ...s, [which]: json }))
     } catch (err) { setSummary(s => ({ ...s, [which]: { error: err.message } })) }
   }, [call])
-  useEffect(() => { if (tab !== 'cases' && !summary[tab]) loadSummary(tab) }, [tab, summary, loadSummary])
+  useEffect(() => { if (tab !== 'cases' && tab !== 'reports' && !summary[tab]) loadSummary(tab) }, [tab, summary, loadSummary])
 
   const isAdmin = Boolean(data?.isAdmin)
   const today = data?.today || todayStr()
@@ -157,7 +158,7 @@ export default function CaseTracker({ user, onBack }) {
 
         {tab === 'cases' && (
           <>
-            <div data-ledger-controls style={{ display: 'flex', flexWrap: 'wrap', gap: space.sm, alignItems: 'center', marginBottom: space.md }}>
+            <div data-ledger-controls style={{ display: 'flex', flexWrap: 'wrap', gap: space.sm, alignItems: 'center', marginBottom: space.sm }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: space.xs }}>
                 <button aria-label="Previous month" data-month-prev onClick={() => setMonth(m => stepMonth(m, -1))} style={arrow}>‹</button>
                 <div data-month style={{ ...text('heading'), color: colour.ink, minWidth: 92, textAlign: 'center' }}>{monthLabel(month)}</div>
@@ -168,17 +169,8 @@ export default function CaseTracker({ user, onBack }) {
                 <input data-ledger-search value={q} onChange={e => setQ(e.target.value)} placeholder="Search surname, surgeon, system, PO…"
                   aria-label="Search cases" style={{ ...inputStyle, width: '100%', paddingLeft: 34 }} />
               </label>
-              <select data-filter-hospital value={hospital} onChange={e => setHospital(e.target.value)} aria-label="Hospital" style={{ ...inputStyle, flex: '0 1 auto' }}>
-                <option value="">All hospitals</option><option value="CLV">Calvary</option><option value="RHH">RHH</option>
-              </select>
-              <select data-filter-dist value={dist} onChange={e => setDist(e.target.value)} aria-label="Distributor" style={{ ...inputStyle, flex: '0 1 auto' }}>
-                <option value="">All distributors</option>
-                {DISTS.map(d => <option key={d.key} value={d.key}>{d.name}</option>)}
-              </select>
-              <label style={{ ...text('body'), color: colour.inkMuted, display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-                <input type="checkbox" style={{ ...text('field'), width: 18, height: 18 }} data-filter-needs checked={needs} onChange={e => setNeeds(e.target.checked)} /> Needs something
-              </label>
             </div>
+            <FilterChips data={data} hospital={hospital} setHospital={setHospital} dist={dist} setDist={setDist} needs={needs} setNeeds={setNeeds} />
 
             {!data && !error && <Card style={{ padding: space.lg }}><Skeleton width="60%" /><div style={{ height: 10 }} /><Skeleton /></Card>}
 
@@ -218,6 +210,7 @@ export default function CaseTracker({ user, onBack }) {
 
         {tab === 'backorders' && <BackOrders data={summary.backorders} today={today} onOpen={openCase} />}
         {tab === 'owing' && isAdmin && <Owing data={summary.owing} onOpen={openCase} />}
+        {tab === 'reports' && isAdmin && <SalesReports call={call} onMarked={() => { setSummary({ backorders: null, owing: null }); load() }} />}
       </Body>
 
       {open && (
@@ -283,6 +276,35 @@ function SurgeonName({ row }) {
   const name = shown(row, 'surgeon')
   if (!name) return <span style={{ ...text('body'), color: colour.inkFainter }}>—</span>
   return <span data-surgeon-ink style={{ ...text('bodyStrong'), color: caseColours(row).ink }}>{name}</span>
+}
+
+// Hospital, distributor and "needs something" as tap buttons, like the
+// surgeon key (Brent, 14 Dec 2026: no drop-down boxes). Tap again to clear.
+const filterChip = { ...text('caption'), fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 10px', borderRadius: radius.pill, cursor: 'pointer', border: '1.5px solid transparent' }
+function FilterButton({ on, onClick, children, ...rest }) {
+  return (
+    <button type="button" aria-pressed={on} onClick={onClick} {...rest}
+      style={{ ...filterChip, background: on ? colour.navy : colour.surface, color: on ? colour.surface : colour.ink, borderColor: on ? colour.navy : colour.inkFainter }}>
+      {children}
+    </button>
+  )
+}
+function FilterChips({ data, hospital, setHospital, dist, setDist, needs, setNeeds }) {
+  const present = new Set((data?.rows || []).flatMap(r => distributorsOn(r)))
+  const dists = DISTS.filter(d => present.has(d.key) || d.key === dist)
+  return (
+    <div data-ledger-filters style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: space.sm, alignItems: 'center' }}>
+      {[['CLV', 'Calvary'], ['RHH', 'RHH']].map(([code, name]) => (
+        <FilterButton key={code} data-filter-hospital={code} on={hospital === code} onClick={() => setHospital(hospital === code ? '' : code)}>{name}</FilterButton>
+      ))}
+      <span style={{ width: 1, alignSelf: 'stretch', background: colour.inkFainter, margin: '0 2px' }} />
+      {dists.map(d => (
+        <FilterButton key={d.key} data-filter-dist={d.key} on={dist === d.key} onClick={() => setDist(dist === d.key ? '' : d.key)}>{d.name}</FilterButton>
+      ))}
+      <span style={{ width: 1, alignSelf: 'stretch', background: colour.inkFainter, margin: '0 2px' }} />
+      <FilterButton data-filter-needs on={needs} onClick={() => setNeeds(!needs)}>Needs something</FilterButton>
+    </div>
+  )
 }
 
 function SurgeonKey({ rows, chosen, onChoose }) {

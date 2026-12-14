@@ -472,6 +472,21 @@ export async function annotate(workbook, ws, report, result) {
   return workbook
 }
 
+/** A report's lines from the uploaded workbook (the Case tracker's check). */
+export async function readSalesWorkbook(buffer) {
+  const workbook = new ExcelJS.Workbook()
+  try {
+    await workbook.xlsx.load(buffer)
+  } catch {
+    throw Object.assign(new Error('That file could not be opened as an Excel workbook (.xlsx).'), { status: 400 })
+  }
+  const ws = workbook.worksheets.find(s => s.state !== 'hidden') || workbook.worksheets[0]
+  if (!ws) throw Object.assign(new Error('The workbook has no sheets.'), { status: 400 })
+  const report = readReport(ws)
+  if (!report.lines.length) throw Object.assign(new Error('No invoice lines were found under the header row.'), { status: 400 })
+  return report
+}
+
 /** The whole check, from the uploaded file to the marked-up one. */
 export async function checkSalesReport(buffer, { loadCases = usageCasesBetween, loadBookings = bookingsBetween } = {}) {
   const workbook = new ExcelJS.Workbook()

@@ -1,5 +1,5 @@
 // ─── Case tracker route (Brent, 10 Dec 2026) ─────────────────────────────────
-// api/guides.js?ledger= — access | list | backorders | owing | export | save | brainlab | import.
+// api/guides.js?ledger= — access | list | backorders | owing | export | save | brainlab | import | sales-report | mark-invoiced.
 // Only people `mayUseDraft` lets in (src/draftAccess.js); everyone else gets
 // the same plain 404 as a missing route. Admin fields (POs, commission months,
 // ALL PO's, Case billed, the RHH proforma / recs / quote) are left out of every
@@ -47,6 +47,18 @@ export async function handleLedger(req, res, session, store = ledgerStore()) {
     if (what === 'brainlab') {
       if (!isAdmin) return res.status(403).json({ error: 'Admins only' })
       return res.status(200).json(await store.brainlabAnswer({ date: String(body.date || ''), eventId: String(body.eventId || ''), change: body.change || {}, by }))
+    }
+    // A distributor's sales report against every case owed a bill (admins; never stored).
+    if (what === 'sales-report') {
+      if (!isAdmin) return res.status(403).json({ error: 'Admins only' })
+      const file = String(body.file || '')
+      if (!file) return res.status(400).json({ error: 'Choose the sales report (.xlsx)' })
+      if (file.length > 8 * 1024 * 1024) return res.status(413).json({ error: 'That file is too big — over 6 MB' })
+      return res.status(200).json(await store.salesReport({ buffer: Buffer.from(file, 'base64') }))
+    }
+    if (what === 'mark-invoiced') {
+      if (!isAdmin) return res.status(403).json({ error: 'Admins only' })
+      return res.status(200).json(await store.markInvoiced({ picks: Array.isArray(body.picks) ? body.picks : [], value: body.value, by }))
     }
     if (what === 'import') {
       if (!isAdmin) return res.status(403).json({ error: 'Only an admin can import the spreadsheet' })

@@ -13,6 +13,7 @@
 import { trayPlace } from '../kit/trayPlaces.js'
 import { systemOf } from '../kit/systems.js'
 import { partOf } from '../usageParts.js'
+import { inventoryFor } from '../clinicalPlan/inventory.js'
 
 /** A product code as compared everywhere here: capitals and digits only. */
 export function codeKey(code) {
@@ -58,8 +59,15 @@ export function parseSize(...texts) {
   return { diameter: null, length: null }
 }
 
-/** Is this kit's stock ours to count? A distributor's loan set is not. */
-export const counted = kit => (kit?.kind || 'consignment') !== 'loan'
+/** Is this kit's stock ours to count? A distributor's loan set is not — nor
+ *  any set of a system that only ever comes as a mainland loan (Nuvasive,
+ *  Globus, X-Core, REline, Northstar …; Brent, 14 Dec 2026: "nuvasive is a
+ *  loan kit so it should not exist there"), whatever kind the kit room gave it. */
+export function counted(kit) {
+  if ((kit?.kind || 'consignment') === 'loan') return false
+  const item = inventoryFor(systemOf(kit) || kit?.system || kit?.name)
+  return !item?.mainlandOnly
+}
 
 /**
  * Every counted implant tray and what it should hold.

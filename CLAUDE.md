@@ -4160,6 +4160,32 @@ a case opens in `CaseSheet.jsx`). **Draft**: only `mayUseDraft` (src/draftAccess
   moves the case to its month under both locks. History per case (last 60).
   `src/ledger/model.test.js`, `api/ledger.test.js`.
 
+**Filters are buttons** (Brent, 14 Dec 2026: "we talked about a button like the
+surgeon button"): the hospital and distributor drop-downs and the Needs
+something tick are tap buttons (`FilterChips` in `CaseTracker.jsx`,
+`data-filter-hospital` / `data-filter-dist` / `data-filter-needs`), tap again to
+clear; only distributors on the month's cases are offered.
+`ledger/filterButtons.test.jsx`.
+
+**Sales reports against every case owed** (Brent, 14 Dec 2026: Toni's
+cross-check of Device's November report found a repeat Boost bill, a doubled
+part, a line with no patient and four cases owed since Aug–Oct that a
+November-only check missed). Case tracker → **Sales reports** (admins;
+`pages/ledger/SalesReports.jsx`): upload a distributor's report (.xlsx) →
+`ledger=sales-report` (`readSalesWorkbook` in `_salesCheck.js`, then
+`reconcile` in `api/_salesReconcile.js`, pure): each invoice matched to its case
+(surname within the dates, same hospital), flagged **repeat** (that
+distributor's "Comms INVOICED in month" already filled for an earlier month),
+**double** (one part family billed on two invoices, more than the usage), no
+case or not used; lines with no patient listed with the owed cases they could
+be; and **every case still owed** that distributor (blank comms cell, from the
+column's start, `commissionsOwing`) that this report did not pay — earlier
+months included. A Device report covers Boost (`FAMILY_DISTS`). **Mark N as
+invoiced in Nov 26** (`ledger=mark-invoiced`, `markInvoiced` in `_ledger.js`)
+fills only blank comms cells of the clean matches, a virtual calendar case
+stored from its booking first; that is what carries a case off the owed list.
+The report is never stored. `api/salesReconcile.test.js`, `api/ledger.test.js`.
+
 **Brainlab on every case** (Brent, 13 Dec 2026: "The case tracker should show if
 Brainlab was used/booked/appropriately allocated … a one stop shop for all things
 related to all cases"). `bookingsFromEvents` carries what the Brainlab invoice
@@ -4296,6 +4322,7 @@ store `api/_stock.js`; pure rules `src/stock/model.js` (`model.test.js`,
   place, or leave it); **Start a stocktake** (`StockTake.jsx`: choose → count,
   pre-filled with what is expected → each difference a reason chip + note →
   Save: one `stock:take`, the counts applied, the tray marked counted).
+- **Never a mainland loan system** (Brent, 14 Dec 2026: "nuvasive is a loan kit so it should not exist there"): `counted` also leaves out any set whose system `inventory.js` marks `mainlandOnly` (Nuvasive, Globus, X-Core, Fortify, Citadel, REline, Northstar), whatever kind the kit room gave it.
 - The preview (`admin/stock`) stays until this is settled.
 
 ### Commissions (Brent only, 15 Nov 2026)

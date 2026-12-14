@@ -34,6 +34,12 @@ describe('starting numbers: the tray lists, full', () => {
     expect(p.par[fieldOf(CLV, K)]).toBe(4)
     expect(Object.keys(p.par).some(f => f.includes('ZTINS') || f.includes('zeta-loan'))).toBe(false)
   })
+  it('never a mainland loan system, whatever kind the kit room gave it (14 Dec 2026)', () => {
+    const nuva = { id: 'nuvasive-1', name: 'Nuvasive', system: 'Nuvasive', home: 'CLV', at: 'CLV', kind: 'consignment', trays: ['Implants'], trayAt: {} }
+    const q = parFromLists([nuva], { 'nuvasive-1': { trays: [{ name: 'Implants', lines: [{ code: 'NV-123', description: 'screw', qty: 4, kind: 'implant' }] }] } })
+    expect(q.trays).toEqual([])
+    expect(Object.keys(q.items)).toEqual([])
+  })
   it('a tray moved on its own counts where it is now', () => {
     expect(p.trays.find(t => t.loc === RHHSET).at).toBe('CLV')
   })

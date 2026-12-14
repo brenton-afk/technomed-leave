@@ -158,3 +158,33 @@ describe('Brainlab in the case tracker', () => {
     expect([403, 404]).toContain(res.code)
   })
 })
+
+describe('sales report check (14 Dec 2026)', () => {
+  const LINES = [
+    { invoice: '9401', invoiceDate: '2026-12-05', procedureDate: '2026-12-01', hospital: 'RHH', surgeon: 'DR FOWLER', patient: 'SAMPLEFORD', code: 'SEA-12-1065', product: 'SHORELINE CAGE', qty: 1, sales: 900, type: '', customer: '' }
+  ]
+  it('checks a report against the cases and marks what it paid, blank cells only', async () => {
+    const { r, s } = store()
+    await s.importRows(HEADER, ROWS, { by: 'Brent' })
+    const out = await s.salesReport({ lines: LINES })
+    expect(out.family).toBe('device')
+    expect(out.markable.map(m => m.patient)).toEqual(['Sampleford'])
+    const done = await s.markInvoiced({ picks: out.markable, value: out.invoicedAs, by: 'Brent' })
+    expect(done).toEqual({ marked: 1, skipped: 0 })
+    const dec = JSON.parse(r.kv.get('ledger:month:2026-12'))
+    expect(dec.cases[0].f.deviceComms).toBe('Dec 26')
+    expect(dec.cases[0].history[0]).toMatchObject({ field: 'deviceComms', by: 'Brent' })
+    // A second tap changes nothing: the cell is no longer blank.
+    expect(await s.markInvoiced({ picks: out.markable, value: 'Jan 27', by: 'Brent' })).toEqual({ marked: 0, skipped: 1 })
+  })
+
+  it('is for admins only, and only fills commission cells', async () => {
+    const { s } = store()
+    const res = { code: 0, body: null, status(c) { this.code = c; return this }, json(b) { this.body = b; return this } }
+    await handleLedger({ query: { ledger: 'sales-report' }, method: 'POST', body: { file: 'x' } }, res, { email: 'toni@technomed.com.au' }, s)
+    expect([403, 404]).toContain(res.code)
+    await s.importRows(HEADER, ROWS, { by: 'Brent' })
+    const out = await s.markInvoiced({ picks: [{ month: '2026-12', id: 'x', field: 'notes' }], value: 'Dec 26', by: 'Brent' })
+    expect(out).toEqual({ marked: 0, skipped: 0 })
+  })
+})

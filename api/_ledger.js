@@ -18,9 +18,12 @@ import { isDistributorEmail } from '../src/clinicalPlan/bookingSources.js'
 import { readBookingsWorkbook, trackerWorkbook } from './_ledgerSheet.js'
 import {
   parseBookingRows, mergeImport, mergeCalendar, bookingsFromEvents, withScans, forViewer, applyEdit,
-  caseFromBooking, monthOf, stepMonth, backOrders, commissionsOwing, sortCases, isAdminField, withBrainlab
+  caseFromBooking, monthOf, stepMonth, backOrders, commissionsOwing, sortCases, isAdminField, withBrainlab, COLUMNS
 } from '../src/ledger/model.js'
+const COMMS_FIELDS = new Set(COLUMNS.filter(c => c.role === 'comms' || c.role === 'comms2').map(c => c.key))
 import { decide as brainlabDecide } from './_brainlabMonth.js'
+import { readSalesWorkbook } from './_salesCheck.js'
+import { reconcile } from './_salesReconcile.js'
 
 export const LEDGER_SOURCE = '/Admin/Bookings/Spine_Booking_Doc_Reconciliation.xlsx'
 const MONTH = m => `ledger:month:${m}`
@@ -196,6 +199,71 @@ export function ledgerStore(deps = {}) {
     async owing() {
       const { rows, today: t } = await this.everything()
       return { today: t, items: commissionsOwing(rows, { today: t }) }
+    },
+
+    /**
+     * A distributor's sales report against every case still owed a bill
+     * (admins). Read-only: the report is not stored.
+     */
+    async salesReport({ buffer, lines: given }) {
+      const lines = given || (await (deps.readSales || readSalesWorkbook)(buffer)).lines
+      const [{ rows, today: t }, scans] = await Promise.all([
+        this.everything({ calendarMonths: 5 }),
+        readScans().catch(() => ({ usage: [] }))
+      ])
+      return reconcile({ lines, rows, usage: scans.usage || [], today: t })
+    },
+
+    /**
+     * Fill a distributor's "Comms INVOICED in month" cell on the cases a
+     * report paid — only cells still blank, one lock per month.
+     */
+    async markInvoiced({ picks = [], value, by }) {
+      const words = String(value || '').trim().slice(0, 40)
+      if (!words) throw Object.assign(new Error('Which month?'), { status: 400 })
+      const at = new Date().toISOString()
+      const byMonth = new Map()
+      for (const p of picks.slice(0, 400)) {
+        if (!isMonth(p?.month) || !p?.id || !COMMS_FIELDS.has(p.field)) continue
+        if (!byMonth.has(p.month)) byMonth.set(p.month, [])
+        byMonth.get(p.month).push(p)
+      }
+      let marked = 0; let skipped = 0
+      const months = new Set()
+      for (const [m, list] of byMonth) {
+        await lock(m)
+        try {
+          const bucket = parse(await redis('get', MONTH(m))) || { version: 0, cases: [] }
+          let changed = false
+          for (const p of list) {
+            let idx = bucket.cases.findIndex(c => c.id === p.id)
+            if (idx < 0 && String(p.id).startsWith('cal-')) {
+              const eventId = String(p.id).slice(4)
+              idx = bucket.cases.findIndex(c => c.eventId === eventId)
+              if (idx < 0 && p.seed && String(p.seed.eventId || '') === eventId) {
+                bucket.cases.push(caseFromBooking(p.seed, { id: newId(), at, by }))
+                idx = bucket.cases.length - 1
+              }
+            }
+            if (idx < 0) { skipped++; continue }
+            const out = applyEdit(bucket.cases[idx], { field: p.field, value: words, expect: '', by, at })
+            if (out.conflict || out.error || out.unchanged) { skipped++; continue }
+            bucket.cases[idx] = out.row
+            marked++; changed = true
+          }
+          if (changed) {
+            bucket.version = (bucket.version || 0) + 1
+            await writeMonth(m, bucket)
+            months.add(m)
+          }
+        } finally { await unlock(m) }
+      }
+      if (months.size) {
+        const meta = await readMeta()
+        const missing = [...months].filter(m => !(meta.months || []).includes(m))
+        if (missing.length) await setBody(META, JSON.stringify({ ...meta, months: [...(meta.months || []), ...missing].sort() }))
+      }
+      return { marked, skipped }
     },
 
     async exportFile({ isAdmin }) {
