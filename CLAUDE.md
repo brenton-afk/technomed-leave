@@ -5468,6 +5468,12 @@ just ended (`carryNow` in `api/timesheet/agent.js`). The checklist shows only
 what needs a person — an error, unreadable, not on the draft, a carry to check,
 a TOIL balance mismatch, a draft made before an approval — nothing that will
 resolve itself. `api/payRunCarry.test.js`.
+**One-off timesheet corrections** live in `api/_timesheetFixes.js`
+(`TIMESHEET_FIXES`, each once under `timesheet:fixes:{id}`, run from the admin
+list and before a carry-forward). First: Mat's and Aimee's 18 Nov call-in
+(16–29 Nov) removed (Brent, 14 Dec 2026: "There should be no call in for that
+fortnight") — off `entries`, the totals and `payslipExtras`, kept as
+`removedCallIns`. `api/timesheetFixes.test.js`.
 
 **Pay items Xero will not take on a timesheet** (Ben, 14 Nov 2026: "Earnings
 Rate … does not exist or is not valid for timesheets (400)"). `rateFacts` in

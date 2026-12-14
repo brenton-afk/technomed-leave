@@ -13,6 +13,7 @@ import {
 import { payItemsFor, isReviewed, PAY_ITEMS } from '../../src/payOptions.js'
 import { shownWarnings } from '../../src/timesheetFlags.js'
 import { advancePayRun, carryForward, payPeriodNow } from '../_payRun.js'
+import { applyTimesheetFixes } from '../_timesheetFixes.js'
 import { sendPayRunEmail } from '../_email.js'
 import { submitTimesheetToXero, approveTimesheetInXero, buildTimesheetLines, notOnTimesheet, draftPayRunFor, toilToAccrue, addToilToPayslip, checkToilBalance, payslipItems, addEarningsToPayslip } from '../_timesheetXero.js'
 import {
@@ -1190,6 +1191,7 @@ async function handleList(req, res) {
   const admin = await requireAdmin(req, res)
   if (!admin) return
 
+  await applyTimesheetFixes()
   const all = await getAllTimesheets(100)
   const byStatus = { submitted: [], approved: [], rejected: [], cleared: [] }
   for (const r of all) (byStatus[r.status] ||= []).push(r)

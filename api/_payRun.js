@@ -17,6 +17,7 @@
 import { redis } from './_redis.js'
 import { getTimesheet, saveTimesheet, getAllTimesheets } from './_redis.js'
 import { STAFF } from '../src/staffConfig.js'
+import { applyTimesheetFixes } from './_timesheetFixes.js'
 import { periodFor, periodDeadline, isPeriodClosed, addDays, FORTNIGHT_DAYS } from './_fortnight.js'
 import { xeroCall, addToilToPayslip, addEarningsToPayslip, checkToilBalance, noDraftReason } from './_timesheetXero.js'
 
@@ -116,6 +117,7 @@ async function fillPayslips(start, people) {
  * at 'sending' is for a person to check, not to retry.
  */
 export async function carryForward(start, people, { records } = {}) {
+  if (!records) await applyTimesheetFixes()
   const emails = new Set(people.map(p => String(p.email).toLowerCase()))
   const oldest = addDays(start, -FORTNIGHT_DAYS * 3)
   const list = (records || await getAllTimesheets(200)).filter(r => r?.status === 'approved' && r.xero?.employeeID
