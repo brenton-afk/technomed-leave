@@ -73,6 +73,84 @@ describe('a sales report against every case still owed', () => {
   })
 })
 
+// Better than one month by eye (Brent, 14 Dec 2026: "It needs to be better"):
+// prices against our list, the hospital, cancelled bookings, invoices seen on
+// earlier reports, and what was used but never billed.
+describe('the checks a person cannot do from one report', () => {
+  const book = { lists: { device: [
+    { code: 'SEA-MF1-255050', price: 500, setting: 'All', notes: '', supply: '', range: 'Mariner', description: 'Mariner screw 5.5 x 50' },
+    { code: 'SEA-99-1015-12', price: 705, setting: 'All', notes: '', supply: '', range: 'Mariner', description: 'Connector' },
+    { code: 'SEA-MR2-102010', price: 0, setting: 'All', notes: '', supply: '', range: 'Fathom', description: 'Fathom clip' }
+  ] } }
+  const r2 = [
+    row('h', '2026-11-12', { patient: 'Hotel', hospital: 'RHH', system: 'Mariner' }),
+    row('i', '2026-10-02', { patient: 'India', hospital: 'Calvary', surgeon: 'Thani', system: 'Boost' }),
+    row('j', '2026-11-16', { patient: 'Juliet', hospital: 'RHH', system: 'Mariner' }),
+    { ...row('k', '2026-11-18', { patient: 'Kilo', hospital: 'RHH', system: 'Mariner' }), calendar: { cancelled: true } },
+    row('l', '2026-10-20', { patient: 'Lima', hospital: 'RHH', system: 'Mariner' })
+  ]
+  const u2 = [
+    { id: 'u3', patientSurname: 'Hotel', date: '2026-11-12', hospital: 'RHH', items: [
+      { referenceCode: 'SEA-MF1-255050', quantity: 4, distributorKey: 'device' },
+      { referenceCode: 'SEA-99-1015-12', quantity: 2, distributorKey: 'device' },
+      { referenceCode: 'SEA-MR2-102010', quantity: 1, distributorKey: 'device' }
+    ], emailsSent: [{ key: 'device', ok: true }] },
+    { id: 'u4', patientSurname: 'India', date: '2026-10-02', hospital: 'Calvary', items: [{ referenceCode: 'ABT-AB-DT401', productName: 'Boost', quantity: 1, distributorKey: 'device_boost' }], emailsSent: [{ key: 'device_boost', ok: true }] }
+  ]
+  const L = [
+    line('950001', 'HOTEL', 'SEA-MF1-255050', 'MARINER SCREW', { qty: 4, sales: 2400, procedureDate: '2026-11-12' }),
+    line('950002', 'INDIA', 'ABT-AB-DT401', 'BOOST', { hospital: 'CLV', surgeon: 'THANI', procedureDate: '2026-10-02' }),
+    line('950003', 'JULIET', 'SEA-MF1-255050', 'MARINER SCREW', { hospital: 'CLV', sales: 500, procedureDate: '2026-11-16' }),
+    line('950004', 'KILO', 'SEA-MF1-255050', 'MARINER SCREW', { sales: 500, procedureDate: '2026-11-18' }),
+    line('950005', 'HOTEL', 'SEA-MR2-102010', 'FATHOM CLIP', { sales: 40, procedureDate: '2026-11-12' })
+  ]
+  // October's report billed India's Boost and Lima's screws; the comms cells were never filled.
+  const register = { invoices: {
+    940158: { month: '2026-10', date: '2026-10-20', ref: { key: '2026-10|i', date: '2026-10-02', surname: 'india' }, lines: [{ code: 'ABT-AB-DT401', qty: 1, sales: 1000, dist: 'boost' }] },
+    940160: { month: '2026-10', date: '2026-10-28', ref: { key: 'gone', eventId: null, date: '2026-10-20', surname: 'lima' }, lines: [{ code: 'SEA-MF1-255050', qty: 2, sales: 1000, dist: 'device' }] }
+  } }
+  const out = reconcile({ lines: L, rows: r2, usage: u2, today: '2026-12-14', book, register })
+  const flags = no => out.invoices.find(i => i.invoice === no).flags
+
+  it('checks every price against our list, at the case\'s hospital', () => {
+    expect(flags('950001').find(f => f.kind === 'price').text).toMatch(/billed \$600\.00 each, our .* says \$500\.00 at the RHH \(over by \$400\.00\)/)
+    expect(flags('950003').some(f => f.kind === 'price')).toBe(false)
+    expect(flags('950005').find(f => f.kind === 'price').text).toMatch(/SEA-MR2-102010 billed \$40\.00 each — the list says No charge/)
+  })
+
+  it('catches the wrong hospital and a cancelled booking', () => {
+    expect(flags('950003').find(f => f.kind === 'hospital').text).toMatch(/Billed to Calvary but the case was at the RHH/)
+    expect(flags('950004').find(f => f.kind === 'cancelled')).toBeTruthy()
+  })
+
+  it('catches a repeat from an earlier report even when no cell was filled', () => {
+    expect(flags('950002').find(f => f.kind === 'repeat').text).toMatch(/already billed for this case on 940158 \(Oct 2026 report/)
+    expect(out.earlierReports).toEqual(['2026-10'])
+  })
+
+  it('lists what was used but not billed, leaving out no-charge items', () => {
+    const h = out.partly.find(p => p.patient === 'Hotel')
+    expect(h.short).toEqual([{ code: 'SEA-99-1015-12', qty: 2 }])
+    expect(flags('950001').find(f => f.kind === 'missing').text).toMatch(/Used but not billed yet: 2 × SEA-99-1015-12/)
+  })
+
+  it('does not count a case paid on an earlier report as owed', () => {
+    expect(out.owed.some(o => o.patient === 'Lima')).toBe(false)
+  })
+
+  it('raises price, hospital, cancelled and repeat; marks none of them', () => {
+    expect(out.raise.map(i => i.invoice).sort()).toEqual(['950001', '950002', '950003', '950004', '950005'])
+    expect(out.markable).toEqual([])
+  })
+
+  it('remembers this report, and checking it again flags nothing new', () => {
+    expect(Object.keys(out.registerUpdate).sort()).toEqual(['950001', '950002', '950003', '950004', '950005'])
+    const again = reconcile({ lines: L, rows: r2, usage: u2, today: '2026-12-14', book, register: { invoices: { ...register.invoices, ...out.registerUpdate } } })
+    const juliet = again.invoices.find(i => i.invoice === '950003')
+    expect(juliet.flags.some(f => f.kind === 'repeat')).toBe(false)
+  })
+})
+
 describe('helpers', () => {
   it('a part family drops the size', () => {
     expect(partFamily('SEA-99-1015-14')).toBe('SEA-99-1015')

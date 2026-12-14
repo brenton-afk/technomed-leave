@@ -10,7 +10,10 @@ import React, { useState } from 'react'
 import { Banner, Button, Card, EmptyState } from '../../design/Shell.jsx'
 import { colour, text, space, radius, border } from '../../design/tokens.js'
 import { IconFile } from '../../design/icons.jsx'
-import { dayMonth } from '../../ledger/model.js'
+import { dayMonth, monthLabel } from '../../ledger/model.js'
+
+// What goes back to the distributor (api/_salesReconcile.js RAISE).
+const RAISE = ['repeat', 'double', 'price', 'hospital', 'cancelled']
 
 const money = n => `$${Number(n || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 const when = d => (d ? dayMonth(d) : '')
@@ -64,7 +67,8 @@ export default function SalesReports({ call, onMarked }) {
         <div style={{ ...text('heading'), color: colour.ink }}>Check a distributor's sales report</div>
         <div style={{ ...text('body'), color: colour.inkMuted }}>
           Every line is matched to its case, and the report is checked against <b>every case still owed a bill</b> by that
-          distributor — earlier months too. A case is owed until its "Comms INVOICED in month" cell is filled.
+          distributor — earlier months too — every price against our price lists, the hospital, and what the usage
+          had that nobody has billed yet. A case is owed until a report bills it or its "Comms INVOICED in month" cell is filled.
         </div>
         <label style={{ display: 'inline-flex' }}>
           <input type="file" accept=".xlsx" data-sales-report-file onChange={choose} disabled={!!busy} style={{ ...text('field'), display: 'none' }} />
@@ -84,6 +88,14 @@ export default function SalesReports({ call, onMarked }) {
             <b>{out.dists.map(d => d[0].toUpperCase() + d.slice(1)).join(' + ')}</b> · {out.monthLabel} · {out.totals.invoices} invoices, {money(out.totals.sales)}.
             {' '}{out.totals.matched} matched to a case.
           </div>
+          <div data-sales-checked style={{ ...text('caption'), color: colour.inkFaint }}>
+            {out.priced
+              ? `Every line priced against our price lists${out.totals.unpriced ? ` (${out.totals.unpriced} not on a list — not checked)` : ''}. `
+              : 'The price lists could not be read — prices not checked. '}
+            {out.earlierReports?.length
+              ? `Checked against the ${out.earlierReports.map(m => monthLabel(m)).join(', ')} report${out.earlierReports.length > 1 ? 's' : ''} for repeats.`
+              : 'No earlier report checked here yet — check last few months\' reports once, oldest first, so repeats and cases already paid are caught.'}
+          </div>
 
           <section data-sales-raise>
             <div style={sectionHead}>Take off or query · {out.raise.length}{out.raise.length ? ` · ${money(out.totals.raiseValue)}` : ''}</div>
@@ -94,14 +106,28 @@ export default function SalesReports({ call, onMarked }) {
                     <div style={{ ...text('bodyStrong'), color: colour.ink }}>
                       {i.case?.patient || i.patient} · {when(i.case?.date)} · {i.case?.hospital || i.hospital} · doc {i.invoice} · {money(i.sales)}
                     </div>
-                    {i.flags.filter(f => f.kind === 'repeat' || f.kind === 'double').map((f, k) => (
+                    {i.flags.filter(f => RAISE.includes(f.kind)).map((f, k) => (
                       <div key={k} style={{ ...text('body'), color: colour.danger, overflowWrap: 'anywhere' }}>{f.text}</div>
                     ))}
                   </div>
                 ))}
               </div>
-            ) : <div style={{ ...text('body'), color: colour.inkMuted }}>No repeats or double billing found.</div>}
+            ) : <div style={{ ...text('body'), color: colour.inkMuted }}>No repeats, doubles, wrong prices or wrong hospitals found.</div>}
           </section>
+
+          {out.partly?.length > 0 && (
+            <section data-sales-partly>
+              <div style={sectionHead}>Used but not billed yet · {out.partly.length}</div>
+              <div style={listBox}>
+                {out.partly.map((p, n) => (
+                  <div key={p.key} data-sales-partly-row={p.patient} style={rowStyle(n)}>
+                    <div style={{ ...text('bodyStrong'), color: colour.ink }}>{p.patient} · {when(p.date)} · {p.hospital} · {p.surgeon} · doc {p.invoices.join(', ')}</div>
+                    <div style={{ ...text('body'), color: colour.warning, overflowWrap: 'anywhere' }}>{p.short.map(x => `${x.qty} × ${x.code}`).join(', ')}</div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
 
           {out.unidentified.length > 0 && (
             <section data-sales-unidentified>

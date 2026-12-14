@@ -31,7 +31,7 @@ const ROWS = [
 const EVENT = { id: 'ev9', summary: 'Mockley ACDF - Gupta', description: 'Patient: Mockley\nSurgeon: Gupta\nHospital: Calvary\nProcedure: ACDF\nKit: Dakota', start: { dateTime: '2026-12-04T08:00:00+11:00' }, end: { dateTime: '2026-12-04T10:00:00+11:00' } }
 
 function store(r = fakeRedis()) {
-  return { r, s: ledgerStore({ redis: r.redis, setBody: r.setBody, readCalendar: async m => m === '2026-12' ? [EVENT] : [], readScans: async () => ({ usage: [], resupplies: [] }), today: () => '2026-12-10' }) }
+  return { r, s: ledgerStore({ redis: r.redis, setBody: r.setBody, readCalendar: async m => m === '2026-12' ? [EVENT] : [], readScans: async () => ({ usage: [], resupplies: [] }), today: () => '2026-12-10', priceBook: async () => null }) }
 }
 
 describe('ledger store', () => {
@@ -176,6 +176,10 @@ describe('sales report check (14 Dec 2026)', () => {
     expect(dec.cases[0].history[0]).toMatchObject({ field: 'deviceComms', by: 'Brent' })
     // A second tap changes nothing: the cell is no longer blank.
     expect(await s.markInvoiced({ picks: out.markable, value: 'Jan 27', by: 'Brent' })).toEqual({ marked: 0, skipped: 1 })
+    // Its invoices are remembered for next month's check.
+    const billed = JSON.parse(r.kv.get('ledger:billed:device'))
+    expect(Object.keys(billed.invoices)).toEqual(['9401'])
+    expect(billed.invoices['9401'].lines[0]).toMatchObject({ code: 'SEA-12-1065', qty: 1, dist: 'device' })
   })
 
   it('is for admins only, and only fills commission cells', async () => {

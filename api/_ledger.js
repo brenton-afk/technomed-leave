@@ -5,6 +5,8 @@
 //                            written through the body (redisSetBody)
 //   ledger:lock:{YYYY-MM}    SET NX PX — every write to a month holds it
 //   ledger:meta              { months: [...], importedAt, importedBy, counts }
+//   ledger:billed:{company}  { invoices: {no: {month, date, ref, lines}} } —
+//                            every sales report invoice matched to a case
 // A month's read is one MGET (the month and the meta). The bookings calendar
 // and the usage / resupply records are read beside it and kept a minute in
 // the instance's memory — the Upstash allowance is small. Nothing here ever
@@ -23,12 +25,15 @@ import {
 const COMMS_FIELDS = new Set(COLUMNS.filter(c => c.role === 'comms' || c.role === 'comms2').map(c => c.key))
 import { decide as brainlabDecide } from './_brainlabMonth.js'
 import { readSalesWorkbook } from './_salesCheck.js'
-import { reconcile } from './_salesReconcile.js'
+import { reconcile, reportFamily } from './_salesReconcile.js'
+import { loadPriceBook } from './_priceStore.js'
 
 export const LEDGER_SOURCE = '/Admin/Bookings/Spine_Booking_Doc_Reconciliation.xlsx'
 const MONTH = m => `ledger:month:${m}`
 const LOCK = m => `ledger:lock:${m}`
 const META = 'ledger:meta'
+// Every sales report invoice the check has matched, per company (14 Dec 2026).
+const BILLED = fam => `ledger:billed:${fam}`
 const parse = raw => { try { return raw ? JSON.parse(raw) : null } catch { return null } }
 const isMonth = m => m === 'undated' || /^\d{4}-\d{2}$/.test(String(m || ''))
 const sleep = ms => new Promise(r => setTimeout(r, ms))
@@ -207,11 +212,25 @@ export function ledgerStore(deps = {}) {
      */
     async salesReport({ buffer, lines: given }) {
       const lines = given || (await (deps.readSales || readSalesWorkbook)(buffer)).lines
-      const [{ rows, today: t }, scans] = await Promise.all([
+      const fam = reportFamily(lines)
+      const [{ rows, today: t }, scans, book, register] = await Promise.all([
         this.everything({ calendarMonths: 5 }),
-        readScans().catch(() => ({ usage: [] }))
+        readScans().catch(() => ({ usage: [] })),
+        (deps.priceBook || (() => loadPriceBook()))().catch(() => null),
+        fam ? redis('get', BILLED(fam)).then(parse).catch(() => null) : null
       ])
-      return reconcile({ lines, rows, usage: scans.usage || [], today: t })
+      const out = reconcile({ lines, rows, usage: scans.usage || [], today: t, book, register })
+      // Every invoice this report matched is remembered, so next month's report
+      // is checked against it (a repeat, or a case already paid). Keyed by
+      // invoice number: checking the same report twice changes nothing.
+      if (fam && Object.keys(out.registerUpdate || {}).length) {
+        const invoices = { ...(register?.invoices || {}), ...out.registerUpdate }
+        const cutoff = new Date(Date.now() - 730 * 86400000).toISOString().slice(0, 10)
+        for (const [no, e] of Object.entries(invoices)) if (e?.date && e.date < cutoff) delete invoices[no]
+        await setBody(BILLED(fam), JSON.stringify({ invoices, at: new Date().toISOString() })).catch(() => {})
+      }
+      delete out.registerUpdate
+      return out
     },
 
     /**

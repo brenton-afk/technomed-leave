@@ -16,6 +16,8 @@
 
 import { detectDistributor } from './_distributors.js'
 import { samePatient, sameSurgeon } from './_salesCheck.js'
+import { priceLine } from '../src/billing/model.js'
+import { indexPriceBook } from '../src/usagePriceCheck.js'
 import {
   COLUMNS, DIST, fieldFor, ledgerDistFor, shown, distributorsOn, commissionsOwing, clean, isNA,
   surnameKey, daysBetween, normaliseHospital, monthOf, monthLabel
@@ -41,6 +43,18 @@ const money = n => `$${Number(n || 0).toLocaleString('en-AU', { minimumFractionD
 const civil = s => new Date(`${s}T00:00:00Z`)
 const addDays = (s, n) => new Date(civil(s).getTime() + n * 86400000).toISOString().slice(0, 10)
 const short = iso => (iso ? `${Number(iso.slice(8, 10))}.${Number(iso.slice(5, 7))}.${iso.slice(2, 4)}` : '')
+
+// What goes back to the distributor: a repeat, a double, a wrong price, the
+// wrong hospital, a cancelled booking. "Used but not billed" is owed, not raised.
+const RAISE = new Set(['repeat', 'double', 'price', 'hospital', 'cancelled'])
+
+/** Is a register entry's case this case? The id, else the booking, else the day and surname. */
+export function sameCase(ref, c) {
+  if (!ref || !c) return false
+  if (ref.key && ref.key === c.key) return true
+  if (ref.eventId && c.eventId && ref.eventId === c.eventId) return true
+  return Boolean(ref.date && ref.surname && ref.date === c.date && ref.surname === surnameKey(c.patient))
+}
 
 /** Which distributor a report line is: the usage key (signus, device, device_boost …). */
 export function lineKey(l) {
@@ -80,6 +94,7 @@ function caseOf(row, usage, today) {
   const records = usageFor(row, usage)
   const items = records.flatMap(r => (r.items || []).filter(it => it && !it.excluded).map(it => ({
     code: it.referenceCode || '', quantity: Number(it.quantity) || 1,
+    key: it.distributorKey || detectDistributor(it.productName, it.referenceCode) || '',
     dist: ledgerDistFor(it.distributorKey || detectDistributor(it.productName, it.referenceCode))
   })))
   const sent = new Set()
@@ -128,11 +143,14 @@ function findCase(inv, cases, codes) {
  * patient, and every case still owed a bill by this company up to the
  * report's last invoice.
  */
-export function reconcile({ lines, rows = [], usage = [], today = '' }) {
+export function reconcile({ lines, rows = [], usage = [], today = '', book = null, register = null }) {
   const fam = reportFamily(lines)
   const dists = FAMILY_DISTS[fam] || []
   const month = reportMonth(lines)
-  const cases = rows.filter(r => r.date && !r.calendar?.cancelled).map(r => caseOf(r, usage, today))
+  const cases = rows.filter(r => r.date).map(r => caseOf(r, usage, today))
+  const live = cases.filter(c => !c.cancelled)
+  const index = book ? indexPriceBook(book) : null
+  const earlier = Object.entries(register?.invoices || {})
   const byInvoice = new Map()
   for (const l of lines) { if (!byInvoice.has(l.invoice)) byInvoice.set(l.invoice, []); byInvoice.get(l.invoice).push(l) }
 
@@ -146,12 +164,13 @@ export function reconcile({ lines, rows = [], usage = [], today = '' }) {
       hospital: first.hospital || '', customer: first.customer || ''
     }
     const sales = Math.round(group.reduce((s, l) => s + (l.sales || 0), 0) * 100) / 100
-    const parts = group.map(l => ({ code: l.code, product: l.product, qty: l.qty || 0, sales: l.sales || 0, dist: ledgerDistFor(lineKey(l)) || dists[0] || null }))
+    const parts = group.map(l => ({ code: l.code, product: l.product, qty: l.qty || 0, sales: l.sales || 0, key: lineKey(l) || null, dist: ledgerDistFor(lineKey(l)) || dists[0] || null }))
     if (!inv.patient && !inv.surgeon && !inv.procedureDate) {
       unidentified.push({ ...inv, sales, parts })
       continue
     }
-    const c = findCase(inv, cases, parts.map(p => partFamily(p.code)))
+    const fams = parts.map(p => partFamily(p.code))
+    const c = findCase(inv, live, fams) || findCase(inv, cases, fams)
     invoices.push({ ...inv, sales, parts, caseKey: c?.key || null, case: c, flags: [] })
   }
 
@@ -169,6 +188,63 @@ export function reconcile({ lines, rows = [], usage = [], today = '' }) {
       i.flags.push({
         kind: 'repeat', dist: p.dist,
         text: `Already marked ${DIST[p.dist]?.name || p.dist} invoiced (${cell}) — billed again on ${i.invoice}. A repeat, or a late item?`
+      })
+    }
+  }
+
+
+  // Checks Toni does by eye, and some she cannot (Brent, 14 Dec 2026: "It
+  // needs to be better"): the price against our list, the hospital, a
+  // cancelled booking, and an invoice seen on an earlier report.
+  for (const i of invoices) {
+    if (!i.case) continue
+    const c = i.case
+    if (c.cancelled) i.flags.push({ kind: 'cancelled', text: `The booking for ${short(c.date)} was cancelled — why is it billed?` })
+    if (i.hospital && c.hospital && /^(RHH|CLV)$/.test(i.hospital) && /^(RHH|CLV)$/.test(c.hospital) && i.hospital !== c.hospital) {
+      i.flags.push({ kind: 'hospital', text: `Billed to ${i.hospital === 'RHH' ? 'the RHH' : 'Calvary'} but the case was at ${c.hospital === 'RHH' ? 'the RHH' : 'Calvary'} — the other hospital's prices apply` })
+    }
+    if (!index) continue
+    for (const p of i.parts) {
+      if (!(p.qty > 0) || !(p.sales > 0) || !p.code) continue
+      const priced = priceLine({ distributorKey: p.key || fam, referenceCode: p.code, productName: p.product, quantity: p.qty }, book, index, { hospital: c.hospital || i.hospital })
+      p.listed = priced.status === 'priced' ? priced.unit : null
+      if (priced.status !== 'priced') { p.unpriced = priced.why; continue }
+      const each = Math.round((p.sales / p.qty) * 100) / 100
+      if (priced.unit === 0) {
+        i.flags.push({ kind: 'price', text: `${p.code} billed ${money(each)} each — the list says ${priced.why ? priced.why.replace(/\.$/, '') : 'no charge'}` })
+        continue
+      }
+      const diff = each - priced.unit
+      if (Math.abs(diff) > Math.max(1, priced.unit * 0.005)) {
+        i.flags.push({
+          kind: 'price', over: diff > 0,
+          text: `${p.code}: billed ${money(each)} each, our ${priced.listLabel || 'price list'} says ${money(priced.unit)} at ${c.hospital === 'RHH' ? 'the RHH' : 'Calvary'} (${diff > 0 ? 'over' : 'under'} by ${money(Math.abs(diff) * p.qty)})`
+        })
+      }
+    }
+  }
+
+  // Seen before: this case already billed for these parts on an earlier report's
+  // invoice (Davy — Boost on October's 94015809, again on November's 94030142).
+  for (const i of invoices) {
+    if (!i.case) continue
+    const before = earlier.filter(([no, e]) => no !== i.invoice && sameCase(e.ref, i.case))
+    const again = earlier.find(([no, e]) => no === i.invoice && e.month && month && e.month !== month)
+    if (again) i.flags.push({ kind: 'repeat', text: `Invoice ${i.invoice} was already on the ${monthLabel(again[1].month)} report` })
+    if (!before.length) continue
+    const used = {}
+    for (const it of i.case.items) { const f = partFamily(it.code); if (f) used[f] = (used[f] || 0) + it.quantity }
+    for (const p of i.parts) {
+      const f = partFamily(p.code)
+      if (!f || !(p.qty > 0)) continue
+      const prior = before.flatMap(([no, e]) => (e.lines || []).filter(l => partFamily(l.code) === f && l.qty > 0).map(l => ({ no, month: e.month, ...l })))
+      if (!prior.length) continue
+      const priorQty = prior.reduce((n, l) => n + l.qty, 0)
+      if (used[f] && priorQty + p.qty <= used[f]) continue // the rest of what was used, billed late
+      if (i.flags.some(x => x.kind === 'repeat' && x.family === f)) continue
+      i.flags.push({
+        kind: 'repeat', family: f,
+        text: `${p.code} was already billed for this case on ${prior.map(l => `${l.no} (${monthLabel(l.month)} report, ${l.qty} × ${l.code})`).join(', ')}${used[f] ? ` — the usage has ${used[f]}` : ''}. A repeat?`
       })
     }
   }
@@ -209,6 +285,37 @@ export function reconcile({ lines, rows = [], usage = [], today = '' }) {
     }
   }
 
+
+  // Used but not billed: what the usage had that no invoice — this report's or
+  // an earlier one's — has billed yet. Items the list puts in another's price
+  // (a cage's screws, the Fathom clip) are not owed.
+  const partly = []
+  for (const group of byCase.values()) {
+    const c = group[0].case
+    if (!c.items.length || c.cancelled) continue
+    const billed = {}
+    const add = (code, qty) => { const f = partFamily(code); if (f && qty > 0) billed[f] = (billed[f] || 0) + qty }
+    for (const i of group) for (const p of i.parts) add(p.code, p.qty)
+    for (const [, e] of earlier) if (sameCase(e.ref, c)) for (const l of e.lines || []) add(l.code, l.qty)
+    const want = {}
+    for (const it of c.items) {
+      if (!it.dist || !dists.includes(it.dist)) continue
+      if (index) {
+        const pr = priceLine({ distributorKey: it.key, referenceCode: it.code, quantity: it.quantity }, book, index, { hospital: c.hospital })
+        if (pr.status === 'priced' && pr.unit === 0) continue
+      }
+      const f = partFamily(it.code)
+      if (!f) continue
+      const w = want[f] = want[f] || { qty: 0, code: it.code }
+      w.qty += it.quantity
+    }
+    const short = Object.entries(want).filter(([f, w]) => w.qty > (billed[f] || 0)).map(([f, w]) => ({ code: w.code, qty: w.qty - (billed[f] || 0) }))
+    if (!short.length) continue
+    const text = `Used but not billed yet: ${short.map(x => `${x.qty} × ${x.code}`).join(', ')}`
+    for (const i of group) i.flags.push({ kind: 'missing', text })
+    partly.push({ key: c.key, date: c.date, patient: c.patient, surgeon: c.surgeon, hospital: c.hospital, invoices: group.map(i => i.invoice), short })
+  }
+
   // Still owed: every case on this company's distributors with the month blank,
   // up to the report's last invoice, not matched by this report.
   const matched = new Set(invoices.filter(i => i.case).flatMap(i => i.parts.map(p => `${i.case.key}|${p.dist}`)))
@@ -217,7 +324,8 @@ export function reconcile({ lines, rows = [], usage = [], today = '' }) {
   const owed = commissionsOwing(rows, { today: lastInvoice || today })
     .filter(o => dists.includes(o.dist))
     .map(o => ({ o, c: caseByKey.get(`${monthOf(o.row.date)}|${o.row.id}`) }))
-    .filter(({ o, c }) => c && !matched.has(`${c.key}|${o.dist}`))
+    .filter(({ o, c }) => c && !matched.has(`${c.key}|${o.dist}`)
+      && !earlier.some(([, e]) => sameCase(e.ref, c) && (e.lines || []).some(l => l.dist === o.dist && l.qty > 0)))
     .map(({ o, c }) => ({
       key: c.key, month: c.month, id: c.id, date: c.date, patient: c.patient, surgeon: c.surgeon,
       hospital: c.hospital, system: c.system, dist: o.dist, distName: DIST[o.dist]?.name || o.dist,
@@ -234,7 +342,7 @@ export function reconcile({ lines, rows = [], usage = [], today = '' }) {
   // Cases this report pays that can be marked invoiced: matched, nothing to raise, cell blank.
   const markable = []
   for (const i of invoices) {
-    if (!i.case || i.flags.some(f => f.kind === 'repeat' || f.kind === 'double')) continue
+    if (!i.case || i.flags.some(f => RAISE.has(f.kind))) continue
     for (const d of new Set(i.parts.map(p => p.dist).filter(Boolean))) {
       const field = fieldFor(d, 'comms')
       if (!field || i.case.comms[d]) continue
@@ -244,14 +352,29 @@ export function reconcile({ lines, rows = [], usage = [], today = '' }) {
   }
 
   const strip = i => { const { case: c, ...rest } = i; return { ...rest, case: c ? { date: c.date, patient: c.patient, surgeon: c.surgeon, hospital: c.hospital, month: c.month, id: c.id } : null } }
-  const raise = invoices.filter(i => i.flags.some(f => f.kind === 'repeat' || f.kind === 'double'))
+  const raise = invoices.filter(i => i.flags.some(f => RAISE.has(f.kind)))
+  // What this report adds to the register of invoices seen, for next month.
+  const registerUpdate = {}
+  for (const i of invoices) {
+    if (!i.case) continue
+    registerUpdate[i.invoice] = {
+      month, date: i.invoiceDate || '',
+      ref: { key: i.case.key, eventId: i.case.eventId || null, date: i.case.date, surname: surnameKey(i.case.patient) },
+      lines: i.parts.map(p => ({ code: p.code, qty: p.qty, sales: p.sales, dist: p.dist }))
+    }
+  }
+  const seenMonths = [...new Set(earlier.map(([, e]) => e.month).filter(m => m && m !== month))].sort()
   return {
     family: fam, dists, month, monthLabel: month ? monthLabel(month) : '', invoicedAs: invoicedWords(month), lastInvoice,
-    invoices: invoices.map(strip), raise: raise.map(strip), unidentified, owed, markable,
+    invoices: invoices.map(strip), raise: raise.map(strip), unidentified, owed, markable, partly, registerUpdate,
+    earlierReports: seenMonths, priced: Boolean(index),
     totals: {
       invoices: byInvoice.size, matched: invoices.filter(i => i.case).length, raise: raise.length,
       unidentified: unidentified.length, owed: owed.length, earlier: owed.filter(o => o.earlier).length,
       sales: Math.round(lines.reduce((s, l) => s + (l.sales || 0), 0) * 100) / 100,
+      partly: partly.length,
+      priceFlags: invoices.reduce((n, i) => n + i.flags.filter(f => f.kind === 'price').length, 0),
+      unpriced: invoices.reduce((n, i) => n + i.parts.filter(p => p.unpriced).length, 0),
       raiseValue: Math.round(raise.reduce((s, i) => s + i.sales, 0) * 100) / 100
     }
   }

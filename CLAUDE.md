@@ -4184,7 +4184,22 @@ months included. A Device report covers Boost (`FAMILY_DISTS`). **Mark N as
 invoiced in Nov 26** (`ledger=mark-invoiced`, `markInvoiced` in `_ledger.js`)
 fills only blank comms cells of the clean matches, a virtual calendar case
 stored from its booking first; that is what carries a case off the owed list.
-The report is never stored. `api/salesReconcile.test.js`, `api/ledger.test.js`.
+The report itself is never stored. **Better than by eye** (Brent, same day: "It
+needs to be better" — the first version missed Toni's Mariner rate and leaned on
+her comms cells): every billed line is priced against our price lists at the
+case's hospital (`priceLine` from `src/billing/model.js`; over or under by more
+than $1 / 0.5%, and anything billed that the list puts in a cage's price or as
+no charge), the wrong hospital, a cancelled booking (cancelled cases are still
+matched), and **used but not billed** (`partly`: the usage's items less every
+invoice for that case, this report's and earlier ones', $0 items left out). Every
+matched invoice is remembered in `ledger:billed:{company}` (`registerUpdate`,
+two years, keyed by invoice number so re-checking a report changes nothing): a
+case billed again for parts an earlier report already billed past the usage's
+quantity is a **repeat** whether or not its cell was filled, an invoice number
+on an earlier month's report is flagged, and a case an earlier report billed is
+not owed. Accurate once the last few months' reports have been checked once,
+oldest first (the screen says so until then). Raised: repeat, double, price,
+hospital, cancelled. `api/salesReconcile.test.js`, `api/ledger.test.js`.
 
 **Brainlab on every case** (Brent, 13 Dec 2026: "The case tracker should show if
 Brainlab was used/booked/appropriately allocated … a one stop shop for all things
