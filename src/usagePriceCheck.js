@@ -156,6 +156,31 @@ export function listedCodeFor(code, dist, book, index = indexPriceBook(book), { 
       }
     }
   }
+  // A code printed short and finished by hand (Brent, 15 Dec 2026: KT's
+  // Forza XP sticker prints "REF: 28-31__"; the rep wrote the height, "065",
+  // for 28-3140, 6.5 x 10 x 24mm Lordotic). The list codes that share the
+  // printed start (four characters at least, half the code) and whose
+  // description gives exactly the line's sizes — the longest shared start,
+  // one code only.
+  if (found.size !== 1 && words) {
+    const want = sizesIn(words)
+    if (want.split(',').length >= 2) {
+      const common = (a, b) => { let n = 0; while (n < a.length && a[n] === b[n]) n++; return n }
+      let best = 0
+      const hits = new Map()
+      for (const l of lists) {
+        for (const r of book.lists[l]) {
+          const rk = codeKey(r.code)
+          if (!rk || rk === k) continue
+          const n = common(k, rk)
+          if (n < 4 || n < Math.ceil(rk.length / 2) || sizesIn(r.description) !== want) continue
+          if (n > best) { best = n; hits.clear() }
+          if (n === best) hits.set(rk, r.code)
+        }
+      }
+      if (hits.size === 1) return { code: [...hits.values()][0], how: 'corrected' }
+    }
+  }
   if (found.size !== 1) return null
   return { code: [...found.values()][0], how: 'corrected' }
 }
