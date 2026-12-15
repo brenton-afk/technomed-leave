@@ -94,6 +94,9 @@ function shortRead(code, rk, rowDescription, words) {
   return want.split(',').length >= 2 && want === sizesIn(rowDescription)
 }
 
+/** Letters that a sticker's digits are misread as, folded to the digit. */
+const lookAlike = k => k.replace(/O/g, '0').replace(/[IL]/g, '1').replace(/B/g, '8').replace(/S/g, '5').replace(/Z/g, '2')
+
 /** A hyphenated code with leading zeros off its last part, or '' ("55-ST-005120" → "55ST|5120"). */
 function unpadded(code) {
   const parts = String(code || '').toUpperCase().split(/[-\s]+/).filter(Boolean)
@@ -123,10 +126,18 @@ export function listedCodeFor(code, dist, book, index = indexPriceBook(book), { 
     if (hits.size === 1) return { code: [...hits.values()][0], how: 'corrected' }
   }
   const found = new Map()
+  // A sticker read with letters for look-alike digits, or a suffix the list
+  // leaves off (Brent, 16 Dec 2026: the Diplomat K-wire read "MACNITIB470 R/R"
+  // — I for 1, B for 8 — and went unpriced: "you cannot have these errors
+  // popping up"). Both sides are compared with O/I/L/B/S/Z as 0/1/1/8/5/2,
+  // and with a trailing "R/R" off the read code; still one list code only.
+  const bare = codeKey(String(code).replace(/[\s/-]*R\s*\/\s*R\s*$/i, ''))
+  const lk = lookAlike(bare)
   for (const l of lists) {
     for (const r of book.lists[l]) {
       const rk = codeKey(r.code)
       if (!rk) continue
+      if (bare.length >= 6 && (bare === rk || lookAlike(rk) === lk || lookAlike(rk) === lookAlike(k))) { found.set(rk, r.code); continue }
       if (oneApart(k, rk) || (k.length >= 6 && rk.startsWith(k) && rk.length - k.length <= 3)) found.set(rk, r.code)
       // The maker's prefix left off (Brent, 10 Dec 2026: "12-1065" for SEA-12-1065).
       else if (k.length >= 5 && rk.endsWith(k) && /^\d?[A-Z]{2,4}$/.test(rk.slice(0, rk.length - k.length))) found.set(rk, r.code)
