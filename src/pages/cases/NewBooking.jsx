@@ -1,6 +1,8 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react'
 import OutriggerOptOut from './OutriggerOptOut.jsx'
 import { notesWithOutriggerOptOut } from '../../clinicalPlan/outrigger.js'
+import CageOptOut from './CageOptOut.jsx'
+import { notesWithCageOptOut } from '../../clinicalPlan/autoCage.js'
 import { isRhh } from '../../clinicalPlan/etbs.js'
 import { assumedKit } from '../../clinicalPlan/deduceKit.js'
 import { suggestSystems, SYSTEM_GROUPS } from '../../clinicalPlan/systemSuggestions.js'
@@ -625,6 +627,8 @@ export default function NewBooking({ user, date: openOn, alreadyBooked = [], spo
                 setNotes(n => notesWithOutriggerOptOut(n, on))
                 if (on) setSystems(list => list.filter(x => !/outrigger/i.test(x.name)))
               }} />
+            <CageOptOut procedure={procedure} notes={notes}
+              onChange={on => setNotes(n => notesWithCageOptOut(n, on))} />
 
             <div style={{ marginBottom: space.md }}>
               <Label>Is anyone from TechnoMed needed in the room?</Label>

@@ -2214,6 +2214,15 @@ interbody, Tritanium, PEEK …) gets the surgeon's cage from `SURGEON_SYSTEMS`
 the supply is then set by the day. "No cage" / "cages not required" in the
 notes leaves it off; never on a cranial case. Bookings already on the calendar
 get it on their next edit.
+**Turned down for one case** (Brent, 15 Dec 2026: an Ibbett PLIF kept
+getting Global BMD PLIF back — taking it off the kit is a kit change, which
+ran the rule again). `cases/CageOptOut.jsx`
+(`data-no-cage`, Add booking and Edit booking, PLIF / TLIF only —
+`cageApplies`): "No cage for this case" writes "No cage — not needed for this
+case" into the notes (`notesWithCageOptOut`, read by `OPTED_OUT`) and takes the
+cage off the kit (`kitWithoutCage`). In Edit booking, removing the cage in the
+kit picker ticks it by itself. Ibbett has no PLIF row in `SURGEON_SYSTEMS`, so
+she gets the default. `clinicalPlan/cageOptOut.test.js`.
 
 ### Two-stage cases, and Forza at RHH (Brent, 27 Nov 2026)
 

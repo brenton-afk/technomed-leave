@@ -3,11 +3,13 @@ import LoanTrail from './LoanTrail.jsx'
 import KitAfterCase from './KitAfterCase.jsx'
 import KitPicker from './KitPicker.jsx'
 import OutriggerOptOut from './OutriggerOptOut.jsx'
+import CageOptOut from './CageOptOut.jsx'
 import InSituPicker from './InSituPicker.jsx'
 import BorrowChoice from './BorrowChoice.jsx'
 import { rhhKitQuestions, kitWithSupplyFor, notesWithRhhKitConfirmed } from '../../clinicalPlan/traumaKits.js'
 import SelfFundingQuote from './SelfFundingQuote.jsx'
 import { notesWithOutriggerOptOut, kitWithoutOutrigger } from '../../clinicalPlan/outrigger.js'
+import { notesWithCageOptOut, kitWithoutCage, kitHasCage, cageApplies } from '../../clinicalPlan/autoCage.js'
 import { Overlay } from '../../design/Shell.jsx'
 import { useIsDesktop } from '../../design/viewport.js'
 import { CaseThread } from '../Chat.jsx'
@@ -1188,7 +1190,22 @@ export default function EditBooking({
                         operation={fields.procedure || ''}
                         surgeon={normaliseSurgeon(fields.surgeon) || fields.surgeon || ''}
                         hospital={fields.hospital || ''}
-                        onChange={next => setFields(c => ({ ...c, kit: next }))} />
+                        onChange={next => {
+                          // Taking the cage off a PLIF / TLIF is a "no cage"
+                          // (Brent, 15 Dec 2026): without the line the save
+                          // puts the automatic cage straight back.
+                          if (cageApplies(fields.procedure) && kitHasCage(fields.kit) && !kitHasCage(next)) {
+                            setNotes(n => notesWithCageOptOut(n, true))
+                          }
+                          setFields(c => ({ ...c, kit: next }))
+                        }} />
+                    )}
+                    {f.key === 'kit' && (
+                      <CageOptOut procedure={fields.procedure || ''} notes={notes}
+                        onChange={on => {
+                          setNotes(n => notesWithCageOptOut(n, on))
+                          if (on) setFields(c => ({ ...c, kit: kitWithoutCage(c.kit) }))
+                        }} />
                     )}
                     {f.key === 'kit' && (
                       <KitSupply

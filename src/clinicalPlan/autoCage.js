@@ -48,3 +48,41 @@ export function kitWithAutoCage({ procedure, kit, notes, surgeon, hospital } = {
   const cage = cageFor(surgeon, hospital)
   return line ? `${line} / ${cage}` : cage
 }
+
+// ─── "No cage for this case" (Brent, 15 Dec 2026) ───────────────────────────
+// Ibbett's PLIF for pt Shipp kept getting Global BMD PLIF back: taking it off
+// the kit is a kit change, and a kit change runs this rule again. The tick
+// writes the line OPTED_OUT already reads, so a later save leaves it off.
+export const CAGE_OPT_OUT_LINE = 'No cage — not needed for this case'
+
+/** Whether the tick is offered: a PLIF / TLIF, notes aside. Pure. */
+export function cageApplies(procedure) {
+  const op = String(procedure || '')
+  return INTERBODY.test(op) && !isCranialCase(op)
+}
+
+/** Whether the notes (or operation) turn the automatic cage down. Pure. */
+export function cageOptedOut(notes) {
+  return OPTED_OUT.test(String(notes || ''))
+}
+
+/** The notes with the opt-out line put in or taken out. Pure. */
+export function notesWithCageOptOut(notes, on) {
+  const lines = String(notes || '').split('\n').filter(l => !OPTED_OUT.test(l))
+  if (on) lines.push(CAGE_OPT_OUT_LINE)
+  return lines.map(l => l.trimEnd()).join('\n').replace(/\n{3,}/g, '\n\n').trim()
+}
+
+/** Whether a kit line names a cage. Pure. */
+export function kitHasCage(kit) {
+  return HAS_CAGE.test(String(kit || ''))
+}
+
+/** The kit line with every cage entry taken off. Pure. */
+export function kitWithoutCage(kit) {
+  const line = String(kit || '')
+  if (!HAS_CAGE.test(line)) return line
+  const joiner = /\s\+\s/.test(line) ? ' + ' : ' / '
+  return line.split(/\s*(?:\s\/\s|\s\+\s|,|;)\s*/)
+    .filter(part => part && !HAS_CAGE.test(part)).join(joiner)
+}
