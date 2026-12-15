@@ -1,0 +1,29 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import React from 'react'
+import { render, screen, cleanup, fireEvent } from '@testing-library/react'
+import AdminHub from './AdminHub.jsx'
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+
+const HUB = {
+  today: '2026-12-15',
+  resupply: { owed: 7, overdue: 3, backorders: 2 },
+  commissions: { owing: 12, overdue: 4, expect: 6 },
+  brainlab: { toAnswer: 1 },
+  months: [{ month: '2026-12', cases: 10, complete: 4 }, { month: '2026-11', cases: 30, complete: 25 }, { month: '2026-10', cases: 28, complete: 28 }]
+}
+
+describe('Admin hub', () => {
+  it('shows the numbers and taps through to the tracker tab', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => HUB })))
+    const nav = vi.fn()
+    const { container } = render(<AdminHub user={{ token: 't', email: 'toni@technomed.com.au' }} onBack={() => {}} onNavigate={nav} />)
+    await screen.findByText('Resupply owed', { selector: 'span' })
+    expect(container.querySelector('[data-hub-stat="owed"]').textContent).toMatch(/7.*3 overdue/)
+    expect(container.querySelector('[data-hub-stat="complete"]').textContent).toMatch('4/10')
+    fireEvent.click(container.querySelector('[data-hub-stat="owed"]'))
+    expect(nav).toHaveBeenCalledWith({ tab: 'office', sub: 'casetracker', view: 'owed' })
+    expect(container.querySelectorAll('[data-hub-month]').length).toBe(3)
+  })
+})

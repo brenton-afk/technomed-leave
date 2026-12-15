@@ -20,11 +20,11 @@ const call = (email, query, d = deps()) => { const r = res(); return handleBilli
 describe('case billing route', () => {
   it('is a plain 404 for anyone but Brent and Erin', async () => {
     expect((await call('erin@technomed.com.au', { billing: 'access' })).code).toBe(200)
-    for (const email of ['toni@technomed.com.au', 'ben@technomed.com.au', '', 'someone@example.com']) {
+    for (const email of ['mat@technomed.com.au', 'ben@technomed.com.au', '', 'someone@example.com']) {
       const r = await call(email, { billing: 'access' })
       expect(r.code, email).toBe(404)
     }
-    const r = await call('toni@technomed.com.au', { billing: 'month', month: '2026-11' })
+    const r = await call('mat@technomed.com.au', { billing: 'month', month: '2026-11' })
     expect(r.code).toBe(404)
     expect(JSON.stringify(r.body)).not.toMatch(/ZZ1|\$/)
   })
@@ -33,7 +33,7 @@ describe('case billing route', () => {
     const before = process.env.DRAFT_OPEN
     process.env.DRAFT_OPEN = 'on'
     try {
-      expect((await call('toni@technomed.com.au', { billing: 'access' })).code).toBe(404)
+      expect((await call('mat@technomed.com.au', { billing: 'access' })).code).toBe(404)
     } finally { if (before === undefined) delete process.env.DRAFT_OPEN; else process.env.DRAFT_OPEN = before }
   })
 

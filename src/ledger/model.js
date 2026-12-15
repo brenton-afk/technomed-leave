@@ -407,7 +407,8 @@ export function withScans(row, usageRecords = [], resupplies = []) {
     && Math.abs(daysBetween(r.date, row.date)) <= 2
     && (!hosp || !r.hospital || normaliseHospital(r.hospital).code === hosp))
   if (!records.length) return row
-  const out = { ...row, auto: { ...(row.auto || {}) }, scans: {} }
+  // The usages behind the case, so Case billing can price it there (15 Dec 2026).
+  const out = { ...row, auto: { ...(row.auto || {}) }, scans: {}, usageIds: records.map(r => r.id).filter(Boolean) }
   for (const r of records) {
     for (const item of r.items || []) {
       const d = ledgerDistFor(item?.distributorKey)
@@ -551,6 +552,56 @@ export function backOrders(rows) {
   return out
 }
 
+/**
+ * Is the case complete? (Brent, 15 Dec 2026: "when all resupply has been
+ * received at the office, and there is nothing outstanding".) Resupply only —
+ * commission and billing are their own ticks. A past, live case marked ALL
+ * Implants Resupplied, or whose every distributor's resupply is in or not
+ * needed. A case with nothing to resupply is not called complete. Pure.
+ */
+export function isComplete(row, { today = '' } = {}) {
+  if (row.calendar?.cancelled) return false
+  if (row.date && today && row.date > today) return false
+  if (clean(shown(row, 'allResupplied')) && allResupplied(row)) return true
+  // Only distributors who resupply (a loan-only one, Globus, has no column).
+  const states = distributorsOn(row).filter(d => fieldFor(d, 'resupply')).map(d => distributorStatus(row, d, { today }).state)
+  if (!states.length) return false
+  return states.every(s => s === 'done' || s === 'na')
+}
+
+/** How far back the resupply owed list looks — older blanks are history, not chasing. */
+export const OWED_SINCE_DAYS = 180
+
+/** Days after the case a resupply is overdue to chase (as commissions). */
+export const RESUPPLY_OVERDUE_DAYS = 14
+
+/**
+ * Every resupply still owed, by distributor (Toni's "… Resup Outstanding"
+ * tabs, and more): a past, live case not marked all resupplied whose
+ * distributor is owed, has had the usage sent with nothing back, is partial,
+ * or is on back order. Fed by the resupply scanner (withScans) and the typed
+ * cells alike. Oldest first. Pure.
+ */
+export function resupplyOwed(rows, { today }) {
+  const out = []
+  for (const row of rows) {
+    if (row.calendar?.cancelled || allResupplied(row) || !row.date || (today && row.date > today)) continue
+    for (const d of distributorsOn(row)) {
+      const field = fieldFor(d, 'resupply')
+      if (!field) continue
+      const st = distributorStatus(row, d, { today })
+      if (!['owed', 'sent', 'partial', 'backorder'].includes(st.state)) continue
+      const days = daysBetween(row.date, today)
+      const value = shown(row, field)
+      const sent = row.scans?.[d]?.sent
+      const text = value || (sent ? `Usage sent${typeof sent === 'string' ? ` ${shortDate(sent)}` : ''} — nothing back yet` : 'Nothing recorded yet')
+      out.push({ row, dist: d, field, state: st.state === 'sent' ? 'owed' : st.state, text, days,
+        overdue: days > RESUPPLY_OVERDUE_DAYS, chased: row.f?.[CHASED(d)] || '', from: st.from || '' })
+    }
+  }
+  return out.sort((a, b) => b.days - a.days)
+}
+
 /** Overdue after this many days with no commission month (Brent, 10 Dec 2026). */
 export const OVERDUE_DAYS = 30
 
@@ -570,7 +621,11 @@ export function commissionsOwing(rows, { today }) {
       const second = fieldFor(d, 'comms2')
       if (second && clean(row.f?.[second])) continue
       const days = daysBetween(row.date, today)
-      out.push({ row, dist: d, field: col.key, days, overdue: days > OVERDUE_DAYS })
+      // Toni's three words (Commissions Owing): OVERDUE - chase past 30 days;
+      // a case from an earlier month is expected on the next report; this
+      // month's is not due yet.
+      const status = days > OVERDUE_DAYS ? 'overdue' : row.date.slice(0, 7) < String(today).slice(0, 7) ? 'expect' : 'notdue'
+      out.push({ row, dist: d, field: col.key, days, overdue: days > OVERDUE_DAYS, status })
     }
   }
   return out.sort((a, b) => b.days - a.days)

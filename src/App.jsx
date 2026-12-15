@@ -21,6 +21,8 @@ const LabelsPage = React.lazy(() => import('./labels/LabelsPage.jsx'))
 // Case tracker (Brent, 10 Dec 2026): draft, gated by the server.
 const CaseTracker = React.lazy(() => import('./pages/ledger/CaseTracker.jsx'))
 const CaseBilling = React.lazy(() => import('./pages/billing/CaseBilling.jsx'))
+const AdminHub = React.lazy(() => import('./pages/ledger/AdminHub.jsx'))
+const OfficeInvoices = React.lazy(() => import('./pages/admin/OfficeInvoices.jsx'))
 // The instrument projects sheet (Brent, 10 Dec 2026) — Brent and Ben only.
 const InstrumentSheet = React.lazy(() => import('./pages/projects/InstrumentSheet.jsx'))
 const GuestPage = React.lazy(() => import('./pages/events/GuestPage.jsx'))
@@ -90,7 +92,7 @@ const SELF_BACK = new Set([
   'notifications', 'payslips',
   // Migrated to design/Shell.jsx's Header, so they draw their own.
   'kitroom', 'projects', 'teamlead', 'timesheets', 'leave', 'treasury', 'events',
-  'myleave', 'oncall', 'policies', 'incidents', 'meetings', 'labels', 'casetracker', 'instruments', 'billing'
+  'myleave', 'oncall', 'policies', 'incidents', 'meetings', 'labels', 'casetracker', 'instruments', 'billing', 'adminhub', 'invoices'
 ])
 
 // Matches the server-side session TTL in api/_auth.js.
@@ -534,7 +536,10 @@ export default function App() {
         // Label Studio, for everyone (Brent, 10 Dec 2026).
         case 'labels': return <LabelsPage user={user} onBack={back} />
         // Case tracker, Toni's booking spreadsheet live (Brent, 10 Dec 2026).
-        case 'casetracker': return <CaseTracker user={user} onBack={back} />
+        case 'casetracker': return <CaseTracker key={nav.view || ''} user={user} onBack={back} startTab={nav.view || 'cases'} />
+        // The Admin hub and Invoices for admins and office admins (Brent, 15 Dec 2026).
+        case 'adminhub': return <AdminHub user={user} onBack={back} onNavigate={navigate} />
+        case 'invoices': return <OfficeInvoices user={user} onBack={back} />
         // Case billing, every usage line priced from the price lists (Brent, 10 Dec 2026).
         case 'billing': return <CaseBilling user={user} onBack={back} />
         // Policies and procedures from Dropbox (Brent, 1 Dec 2026).

@@ -1,6 +1,7 @@
 import { redis } from './_redis.js'
 import { STAFF } from '../src/staffConfig.js'
 import { trackSession } from './_pinSecurity.js'
+import { isOfficeAdmin } from '../src/officeAccess.js'
 
 // Sessions replace the shared admin password. A token is minted when a staff
 // member proves their PIN, and expires server-side via a Redis TTL so a leaked
@@ -129,6 +130,21 @@ export async function requireAdmin(req, res) {
   // immediately rather than when the session happens to expire.
   const staff = STAFF.find(s => s.email === session.email)
   if (!staff?.isAdmin) {
+    res.status(403).json({ error: 'Not authorised' })
+    return null
+  }
+  return session
+}
+
+// Admin, or office admin (src/officeAccess.js — Toni: the tracker, billing,
+// invoices and POs, nothing else). Same responses as requireAdmin.
+export async function requireOfficeAdmin(req, res) {
+  const session = await getSession(tokenFrom(req))
+  if (!session) {
+    res.status(401).json({ error: 'Not signed in, or your session has expired' })
+    return null
+  }
+  if (!isOfficeAdmin(session.email)) {
     res.status(403).json({ error: 'Not authorised' })
     return null
   }

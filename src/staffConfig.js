@@ -33,7 +33,7 @@ export const STAFF = [
   // Permanent part-time, 16.5 hours a week (contract, Erin 8 May 2026): Monday,
   // Wednesday and Thursday at 5.5 (her own email of 26 Oct 2026). See leaveHours.js.
   // TOIL she takes comes off "TOIL - Admin" in Xero (her two TOIL balances).
-  { name: 'Toni Hoppitt', earnsToil: true, toilLeaveType: 'TOIL - Admin', email: 'toni@technomed.com.au', firstName: 'Toni', division: 'Operations', role: 'Operations Coordinator', isAdmin: false, hasTimesheets: true, mobileNumber: '',
+  { name: 'Toni Hoppitt', earnsToil: true, toilLeaveType: 'TOIL - Admin', officeAdmin: true, email: 'toni@technomed.com.au', firstName: 'Toni', division: 'Operations', role: 'Operations Coordinator', isAdmin: false, hasTimesheets: true, mobileNumber: '',
     workPattern: { kind: 'fixed', days: [5.5, 0, 5.5, 5.5, 0, 0, 0] } },
   { name: 'Ben Cassidy', earnsToil: true, salaried: true, paidOnCall: true, paidCallIns: true, email: 'ben@technomed.com.au', firstName: 'Ben', division: 'Spine', role: 'Clinical Support Specialist', isAdmin: false, isClinicalTeam: true, hasTimesheets: true, contract: FULL_TIME_TOIL, phone: '0409 437 131', mobileNumber: '' },
   // "All references to Mat Usher in the portal should be Mat not Matt."

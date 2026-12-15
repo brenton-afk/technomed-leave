@@ -14,11 +14,11 @@ import { useLiveRefresh } from '../../liveRefresh.js'
 import { todayStr } from '../../clinicalPlan/week.js'
 import {
   DISTS, shown, distributorsOn, distributorStatus, matchesSearch, needsSomething, monthLabel, stepMonth,
-  normaliseHospital, dayMonth, OVERDUE_DAYS
+  normaliseHospital, dayMonth, OVERDUE_DAYS, isComplete, RESUPPLY_OVERDUE_DAYS
 } from '../../ledger/model.js'
 import CaseSheet from './CaseSheet.jsx'
 import SalesReports from './SalesReports.jsx'
-import { Chip } from '../../ledger/Chip.jsx'
+import { Chip, CompleteBadge, COMPLETE_GREEN } from '../../ledger/Chip.jsx'
 import { accentForCase, accentTextForCase, washFor } from '../../clinicalPlan/theme.js'
 
 export function api(user) {
@@ -41,7 +41,7 @@ const inputStyle = {
 const fmtDate = d => d ? `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(`${d}T00:00:00Z`).getUTCDay()]} ${dayMonth(d)}` : 'No date'
 
 function Tabs({ tab, setTab, isAdmin, counts }) {
-  const tabs = [['cases', 'Cases'], ['backorders', `Back orders${counts.backorders ? ` · ${counts.backorders}` : ''}`],
+  const tabs = [['cases', 'Cases'], ['owed', `Resupply owed${counts.owed ? ` · ${counts.owed}` : ''}`],
     ...(isAdmin ? [['owing', 'Commissions owing'], ['reports', 'Sales reports']] : [])]
   return (
     <div role="tablist" style={{ display: 'flex', gap: space.xs, flexWrap: 'wrap' }}>
@@ -57,10 +57,10 @@ function Tabs({ tab, setTab, isAdmin, counts }) {
   )
 }
 
-export default function CaseTracker({ user, onBack }) {
+export default function CaseTracker({ user, onBack, startTab = 'cases' }) {
   const call = useMemo(() => api(user), [user?.token])
   const desktop = useIsDesktop()
-  const [tab, setTab] = useState('cases')
+  const [tab, setTab] = useState(startTab)
   const [month, setMonth] = useState(() => todayStr().slice(0, 7))
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
@@ -72,7 +72,8 @@ export default function CaseTracker({ user, onBack }) {
   const [open, setOpen] = useState(null)
   const [busy, setBusy] = useState('')
   const [notice, setNotice] = useState('')
-  const [summary, setSummary] = useState({ backorders: null, owing: null })
+  const [summary, setSummary] = useState({ owed: null, owing: null })
+  const [hideComplete, setHideComplete] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -91,13 +92,16 @@ export default function CaseTracker({ user, onBack }) {
     } catch (err) { setSummary(s => ({ ...s, [which]: { error: err.message } })) }
   }, [call])
   useEffect(() => { if (tab !== 'cases' && tab !== 'reports' && !summary[tab]) loadSummary(tab) }, [tab, summary, loadSummary])
+  // The owed count on its tab from the start (Brent, 15 Dec 2026).
+  useEffect(() => { if (!summary.owed) loadSummary('owed') }, [summary.owed, loadSummary])
 
   const isAdmin = Boolean(data?.isAdmin)
   const today = data?.today || todayStr()
   const others = useMemo(() => (data?.rows || []).filter(r => matchesSearch(r, q)
     && (!hospital || normaliseHospital(shown(r, 'hospital')).code === hospital)
     && (!dist || distributorsOn(r).includes(dist))
-    && (!needs || needsSomething(r, { today, isAdmin }))), [data, q, hospital, dist, needs, today, isAdmin])
+    && (!needs || needsSomething(r, { today, isAdmin }))
+    && (!hideComplete || !isComplete(r, { today }))), [data, q, hospital, dist, needs, hideComplete, today, isAdmin])
   // Tapping a surgeon in the key shows only their cases (Brent, 13 Dec 2026).
   const rows = useMemo(() => surgeon ? others.filter(r => shown(r, 'surgeon') === surgeon) : others, [others, surgeon])
 
@@ -107,7 +111,7 @@ export default function CaseTracker({ user, onBack }) {
     try {
       const out = await call('import', { method: 'POST', body: {} })
       setNotice(`Imported ${out.cases} cases over ${out.months} months — ${out.added} new, ${out.updated} updated, ${out.unchanged} unchanged.`)
-      setSummary({ backorders: null, owing: null })
+      setSummary({ owed: null, owing: null })
       await load()
     } catch (err) { setNotice(err.message) } finally { setBusy('') }
   }
@@ -140,7 +144,7 @@ export default function CaseTracker({ user, onBack }) {
       return { ...d, rows: stays ? list : list.filter(r => r.id !== oldId) }
     })
     setOpen(o => o && o.id === oldId ? { ...o, ...row, auto: o.auto, scans: o.scans, calendar: o.calendar, virtual: false } : o)
-    setSummary({ backorders: null, owing: null })
+    setSummary({ owed: null, owing: null })
   }
 
   const openCase = r => setOpen(r)
@@ -149,7 +153,7 @@ export default function CaseTracker({ user, onBack }) {
     <Page className={desktop ? 'tm-wide' : ''}>
       <Header eyebrow="Office · draft" title="Case tracker" onBack={onBack} compact
         subtitle="Every case, its resupply and back orders — live from the calendar and the scans">
-        <Tabs tab={tab} setTab={setTab} isAdmin={isAdmin} counts={{ backorders: summary.backorders?.items?.length }} />
+        <Tabs tab={tab} setTab={setTab} isAdmin={isAdmin} counts={{ owed: summary.owed?.items?.length }} />
       </Header>
       <Body>
         {error && <Banner tone="danger">{error}</Banner>}
@@ -170,7 +174,8 @@ export default function CaseTracker({ user, onBack }) {
                   aria-label="Search cases" style={{ ...inputStyle, width: '100%', paddingLeft: 34 }} />
               </label>
             </div>
-            <FilterChips data={data} hospital={hospital} setHospital={setHospital} dist={dist} setDist={setDist} needs={needs} setNeeds={setNeeds} />
+            <FilterChips data={data} hospital={hospital} setHospital={setHospital} dist={dist} setDist={setDist} needs={needs} setNeeds={setNeeds} hideComplete={hideComplete} setHideComplete={setHideComplete} />
+            {data && <CompleteSummary rows={data.rows} today={today} />}
 
             {!data && !error && <Card style={{ padding: space.lg }}><Skeleton width="60%" /><div style={{ height: 10 }} /><Skeleton /></Card>}
 
@@ -208,13 +213,13 @@ export default function CaseTracker({ user, onBack }) {
           </>
         )}
 
-        {tab === 'backorders' && <BackOrders data={summary.backorders} today={today} onOpen={openCase} />}
+        {tab === 'owed' && <ResupplyOwed data={summary.owed} onOpen={openCase} />}
         {tab === 'owing' && isAdmin && <Owing data={summary.owing} onOpen={openCase} />}
-        {tab === 'reports' && isAdmin && <SalesReports call={call} onMarked={() => { setSummary({ backorders: null, owing: null }); load() }} />}
+        {tab === 'reports' && isAdmin && <SalesReports call={call} onMarked={() => { setSummary({ owed: null, owing: null }); load() }} />}
       </Body>
 
       {open && (
-        <CaseSheet row={open} isAdmin={isAdmin} today={today} call={call}
+        <CaseSheet row={open} isAdmin={isAdmin} today={today} call={call} token={user?.token || ''}
           onSaved={saved} onRefresh={load} onClose={() => setOpen(null)} />
       )}
     </Page>
@@ -260,6 +265,31 @@ const caseColours = row => {
   return { bar: accentForCase(c), ink: accentTextForCase(c), wash: washFor(c) }
 }
 
+// A complete case fades right back (Brent, 15 Dec 2026, "Fade + green tick"):
+// pale grey ground and a grey bar, so the eye goes to what still needs work;
+// the solid green ✓ COMPLETE badge says why.
+const COMPLETE_BAR = colour.inkFainter
+function rowLook(r, today) {
+  if (r.calendar?.cancelled) return { opacity: 0.55, background: caseColours(r).wash }
+  if (isComplete(r, { today })) return { opacity: 0.62, background: colour.canvas }
+  return { background: caseColours(r).wash }
+}
+
+function CompleteSummary({ rows, today }) {
+  const past = rows.filter(r => r.date && r.date <= today && !r.calendar?.cancelled)
+  if (!past.length) return null
+  const done = past.filter(r => isComplete(r, { today })).length
+  const pct = Math.round((done / past.length) * 100)
+  return (
+    <div data-complete-summary style={{ display: 'flex', alignItems: 'center', gap: space.sm, marginBottom: space.sm, ...text('caption'), color: colour.inkMuted }}>
+      <div style={{ flex: '0 1 220px', height: 8, borderRadius: radius.pill, background: colour.canvas, border: border.hairlineSoft, overflow: 'hidden' }}>
+        <div style={{ width: `${pct}%`, height: '100%', background: COMPLETE_GREEN }} />
+      </div>
+      <span><strong>{done} of {past.length}</strong> cases done so far this month are complete — every resupply in.</span>
+    </div>
+  )
+}
+
 function HospitalBadge({ row }) {
   const h = normaliseHospital(shown(row, 'hospital'))
   if (!h.code && !h.name) return <span style={{ ...text('caption'), color: colour.inkFainter }}>—</span>
@@ -289,7 +319,7 @@ function FilterButton({ on, onClick, children, ...rest }) {
     </button>
   )
 }
-function FilterChips({ data, hospital, setHospital, dist, setDist, needs, setNeeds }) {
+function FilterChips({ data, hospital, setHospital, dist, setDist, needs, setNeeds, hideComplete, setHideComplete }) {
   const present = new Set((data?.rows || []).flatMap(r => distributorsOn(r)))
   const dists = DISTS.filter(d => present.has(d.key) || d.key === dist)
   return (
@@ -303,6 +333,7 @@ function FilterChips({ data, hospital, setHospital, dist, setDist, needs, setNee
       ))}
       <span style={{ width: 1, alignSelf: 'stretch', background: colour.inkFainter, margin: '0 2px' }} />
       <FilterButton data-filter-needs on={needs} onClick={() => setNeeds(!needs)}>Needs something</FilterButton>
+      <FilterButton data-filter-hide-complete on={hideComplete} onClick={() => setHideComplete(!hideComplete)}>Hide complete</FilterButton>
     </div>
   )
 }
@@ -354,15 +385,15 @@ function CaseTable({ rows, today, isAdmin, onOpen }) {
         </tr></thead>
         <tbody>
           {rows.map(r => (
-            <tr key={r.id} data-case-row={r.id} onClick={() => onOpen(r)} style={{ cursor: 'pointer', opacity: r.calendar?.cancelled ? 0.55 : 1, background: caseColours(r).wash }}>
-              <td style={{ ...td, whiteSpace: 'nowrap', ...text('body'), borderLeft: `5px solid ${caseColours(r).bar}` }}>{r.date ? fmtDate(r.date) : (r.f.dateText || 'No date')}</td>
+            <tr key={r.id} data-case-row={r.id} data-complete={isComplete(r, { today }) ? 'yes' : 'no'} onClick={() => onOpen(r)} style={{ cursor: 'pointer', ...rowLook(r, today) }}>
+              <td style={{ ...td, whiteSpace: 'nowrap', ...text('body'), borderLeft: `5px solid ${isComplete(r, { today }) ? COMPLETE_BAR : caseColours(r).bar}` }}>{r.date ? fmtDate(r.date) : (r.f.dateText || 'No date')}</td>
               <td style={td}><Value row={r} field="patient" strong /><Cancelled row={r} /></td>
               <td style={{ ...td, maxWidth: 260 }}><Value row={r} field="procedure" /></td>
               <td style={{ ...td, maxWidth: 180 }}><Value row={r} field="system" /></td>
               <td style={{ ...td, maxWidth: 160 }}><Value row={r} field="supply" /></td>
               <td style={td}><HospitalBadge row={r} /></td>
               <td style={td}><SurgeonName row={r} /></td>
-              <td style={{ ...td, minWidth: 180 }}><Chips row={r} today={today} /></td>
+              <td style={{ ...td, minWidth: 180 }}>{isComplete(r, { today }) ? <CompleteBadge small /> : <Chips row={r} today={today} />}</td>
               <td style={{ ...td, minWidth: 150 }}><BrainlabChip row={r} isAdmin={isAdmin} /></td>
               {isAdmin && <td style={td}><Value row={r} field="billed" /></td>}
             </tr>
@@ -377,7 +408,7 @@ function CaseCards({ rows, today, isAdmin, onOpen }) {
   return (
     <div data-ledger-cards style={{ display: 'grid', gap: space.sm }}>
       {rows.map(r => (
-        <Card key={r.id} data-case-row={r.id} onClick={() => onOpen(r)} style={{ padding: space.md, cursor: 'pointer', opacity: r.calendar?.cancelled ? 0.6 : 1, background: caseColours(r).wash, borderLeft: `5px solid ${caseColours(r).bar}` }}>
+        <Card key={r.id} data-case-row={r.id} data-complete={isComplete(r, { today }) ? 'yes' : 'no'} onClick={() => onOpen(r)} style={{ padding: space.md, cursor: 'pointer', ...rowLook(r, today), borderLeft: `5px solid ${isComplete(r, { today }) ? COMPLETE_BAR : caseColours(r).bar}` }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: space.sm, alignItems: 'baseline' }}>
             <div style={{ minWidth: 0 }}><Value row={r} field="patient" strong /><Cancelled row={r} /></div>
             <div style={{ ...text('caption'), color: colour.inkFaint, whiteSpace: 'nowrap' }}>{r.date ? fmtDate(r.date) : 'No date'}</div>
@@ -391,32 +422,55 @@ function CaseCards({ rows, today, isAdmin, onOpen }) {
               {[shown(r, 'system'), shown(r, 'supply')].filter(Boolean).join(' · ')}
             </div>
           )}
-          <div style={{ marginTop: space.sm, display: 'flex', flexWrap: 'wrap', gap: 4 }}><Chips row={r} today={today} /><BrainlabChip row={r} isAdmin={isAdmin} /></div>
+          <div style={{ marginTop: space.sm, display: 'flex', flexWrap: 'wrap', gap: 4 }}>{isComplete(r, { today }) ? <CompleteBadge small /> : <Chips row={r} today={today} />}<BrainlabChip row={r} isAdmin={isAdmin} /></div>
         </Card>
       ))}
     </div>
   )
 }
 
-function BackOrders({ data, onOpen }) {
+// Resupply owed (Brent, 15 Dec 2026; Toni's "… Resup Outstanding" tabs):
+// every past case with a resupply still to come — nothing back yet, partial,
+// or on back order — by distributor, oldest first, fed by the resupply
+// scanner. Open a case to record what came or when it was chased.
+const OWED_WORDS = { owed: 'Waiting', partial: 'Partial', backorder: 'Back order' }
+function ResupplyOwed({ data, onOpen }) {
+  const [dist, setDist] = useState('')
   if (!data) return <Card style={{ padding: space.lg }}><Skeleton /></Card>
   if (data.error) return <Banner tone="danger">{data.error}</Banner>
-  if (!data.items.length) return <EmptyState icon={IconFile} title="No back orders" detail="Every partial resupply has been finished, or the case is marked all resupplied." />
+  if (!data.items.length) return <EmptyState icon={IconFile} title="Nothing owed" detail="Every case in the last six months has had its resupply, or is marked all resupplied." />
   const groups = DISTS.map(d => [d, data.items.filter(i => i.dist === d.key)]).filter(([, l]) => l.length)
+  const shownGroups = dist ? groups.filter(([d]) => d.key === dist) : groups
   return (
-    <div data-backorders style={{ display: 'grid', gap: space.lg }}>
-      {groups.map(([d, list]) => (
-        <section key={d.key} data-backorder-group={d.key}>
+    <div data-resupply-owed style={{ display: 'grid', gap: space.lg }}>
+      <div style={{ ...text('caption'), color: colour.inkFaint }}>
+        Cases from the last six months still waiting on a resupply. Overdue {RESUPPLY_OVERDUE_DAYS} days after the case. Scanning the resupply paperwork takes a case off this list.
+      </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        {groups.map(([d, l]) => (
+          <FilterButton key={d.key} data-owed-dist={d.key} on={dist === d.key} onClick={() => setDist(dist === d.key ? '' : d.key)}>
+            {d.name} · {l.length}{l.some(i => i.overdue) ? ` (${l.filter(i => i.overdue).length} overdue)` : ''}
+          </FilterButton>
+        ))}
+      </div>
+      {shownGroups.map(([d, list]) => (
+        <section key={d.key} data-owed-group={d.key}>
           <div style={{ ...text('micro'), color: colour.inkFaint, textTransform: 'uppercase', marginBottom: space.sm }}>{d.name} · {list.length}</div>
           <div style={{ display: 'grid', gap: space.sm }}>
             {list.map(i => (
-              <Card key={`${i.row.id}-${i.dist}`} onClick={() => onOpen(i.row)} style={{ padding: space.md, cursor: 'pointer' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: space.sm, flexWrap: 'wrap' }}>
-                  <span style={{ ...text('bodyStrong'), color: colour.ink }}>{shown(i.row, 'patient')} · {shown(i.row, 'surgeon')}</span>
-                  <span style={{ ...text('caption'), color: colour.inkFaint }}>{i.row.date ? fmtDate(i.row.date) : ''} · {shown(i.row, 'hospital')}</span>
+              <Card key={`${i.row.id}-${i.dist}`} data-owed-item={i.state} onClick={() => onOpen(i.row)} style={{ padding: space.md, cursor: 'pointer', borderLeft: `5px solid ${caseColours(i.row).bar}` }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: space.sm, flexWrap: 'wrap', alignItems: 'baseline' }}>
+                  <span style={{ ...text('bodyStrong'), color: colour.ink }}>{shown(i.row, 'patient')} · <span style={{ color: caseColours(i.row).ink }}>{shown(i.row, 'surgeon')}</span></span>
+                  <span style={{ ...text('caption'), color: colour.inkFaint }}>{i.row.date ? fmtDate(i.row.date) : ''} · {normaliseHospital(shown(i.row, 'hospital')).code || shown(i.row, 'hospital')}</span>
                 </div>
-                <div style={{ ...text('body'), color: colour.warning, marginTop: 4, overflowWrap: 'anywhere' }}>{i.text}</div>
-                <div style={{ ...text('caption'), color: colour.inkFaint, marginTop: 2 }}>{i.chased ? `Chased ${i.chased}` : 'Not chased yet — open to record it'}</div>
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginTop: 4 }}>
+                  <Chip status={{ dist: i.dist, state: i.state, label: OWED_WORDS[i.state] || i.state, from: i.from }} small />
+                  <span data-owed-days={i.overdue ? 'overdue' : 'ok'} style={{ ...text('caption'), fontWeight: 700, color: i.overdue ? colour.danger : colour.inkFaint }}>
+                    {i.overdue ? `OVERDUE · ${i.days} days` : `${i.days} days`}
+                  </span>
+                </div>
+                <div style={{ ...text('body'), color: colour.inkMuted, marginTop: 4, overflowWrap: 'anywhere' }}>{i.text}</div>
+                <div style={{ ...text('caption'), color: i.chased ? colour.inkFaint : colour.inkFainter, marginTop: 2 }}>{i.chased ? `Chased ${i.chased}` : 'Not chased yet — open to record it'}</div>
               </Card>
             ))}
           </div>
@@ -425,6 +479,9 @@ function BackOrders({ data, onOpen }) {
     </div>
   )
 }
+
+// Toni's three words (Commissions Owing).
+const OWING_WORDS = { overdue: 'OVERDUE — chase', expect: 'Expect next report', notdue: 'Not due yet' }
 
 function Owing({ data, onOpen }) {
   if (!data) return <Card style={{ padding: space.lg }}><Skeleton /></Card>
@@ -447,8 +504,8 @@ function Owing({ data, onOpen }) {
                 <span style={{ minWidth: 0, ...text('body'), color: colour.ink, overflowWrap: 'anywhere' }}>
                   {shown(i.row, 'patient')} · {shown(i.row, 'surgeon')} · {i.row.date ? fmtDate(i.row.date) : ''}
                 </span>
-                <span data-overdue={i.overdue ? 'yes' : 'no'} style={{ ...text('caption'), fontWeight: 700, whiteSpace: 'nowrap', color: i.overdue ? colour.danger : colour.inkFaint }}>
-                  {i.overdue ? `OVERDUE · ${i.days} days` : `${i.days} days`}
+                <span data-overdue={i.overdue ? 'yes' : 'no'} data-owing-status={i.status || ''} style={{ ...text('caption'), fontWeight: 700, whiteSpace: 'nowrap', color: i.overdue ? colour.danger : i.status === 'expect' ? colour.warning : colour.inkFaint }}>
+                  {OWING_WORDS[i.status] || (i.overdue ? 'OVERDUE' : '')} · {i.days} days
                 </span>
               </button>
             ))}

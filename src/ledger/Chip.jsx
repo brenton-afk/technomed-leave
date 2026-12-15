@@ -26,3 +26,16 @@ export function Chip({ status, small }) {
   )
 }
 
+
+// A complete case (Brent, 15 Dec 2026: "make the case green … but the Thani
+// and Gupta colours are also green"): the row fades and carries this solid
+// green tick, a stronger green than any surgeon's wash.
+export const COMPLETE_GREEN = '#15803d'
+export function CompleteBadge({ small }) {
+  return (
+    <span data-complete-badge style={{ ...text('caption'), display: 'inline-flex', alignItems: 'center', gap: 4, padding: small ? '1px 8px' : '2px 10px',
+      borderRadius: radius.pill, background: COMPLETE_GREEN, color: '#ffffff', fontWeight: 800, whiteSpace: 'nowrap', letterSpacing: 0.3 }}>
+      ✓ COMPLETE
+    </span>
+  )
+}

@@ -1,7 +1,7 @@
 import { noteGoesTo } from '../../src/usageNote.js'
 import { streamClaude } from '../_anthropic.js'
 import { looksLikeBlankJpeg } from '../_blankPage.js'
-import { requireSession, requireAdmin } from '../_auth.js'
+import { requireSession, requireAdmin, requireOfficeAdmin } from '../_auth.js'
 import { checkSalesReport } from '../_salesCheck.js'
 import { markAttendance, findBookingFacts } from '../_googleCalendar.js'
 import { STAFF, firstNameFor } from '../../src/staffConfig.js'
@@ -1453,7 +1453,7 @@ async function handlePartsLearned(req, res) {
 // ─── list: history ─────────────────────────────────────────
 
 async function handleSalesCheck(req, res) {
-  const session = await requireAdmin(req, res)
+  const session = await requireOfficeAdmin(req, res)
   if (!session) return
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST the report' })
   const file = String(req.body?.file || '')

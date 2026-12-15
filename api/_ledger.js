@@ -20,8 +20,10 @@ import { isDistributorEmail } from '../src/clinicalPlan/bookingSources.js'
 import { readBookingsWorkbook, trackerWorkbook } from './_ledgerSheet.js'
 import {
   parseBookingRows, mergeImport, mergeCalendar, bookingsFromEvents, withScans, forViewer, applyEdit,
-  caseFromBooking, monthOf, stepMonth, backOrders, commissionsOwing, sortCases, isAdminField, withBrainlab, COLUMNS
+  caseFromBooking, monthOf, stepMonth, backOrders, commissionsOwing, resupplyOwed, isComplete, OWED_SINCE_DAYS, sortCases, isAdminField, withBrainlab, COLUMNS
 } from '../src/ledger/model.js'
+const recentRows = (rows, t) => { const from = shiftDay(t, -OWED_SINCE_DAYS); return rows.filter(r => r.date && r.date >= from) }
+function shiftDay(iso, n) { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
 const COMMS_FIELDS = new Set(COLUMNS.filter(c => c.role === 'comms' || c.role === 'comms2').map(c => c.key))
 import { decide as brainlabDecide } from './_brainlabMonth.js'
 import { readSalesWorkbook } from './_salesCheck.js'
@@ -199,6 +201,36 @@ export function ledgerStore(deps = {}) {
     async backorders({ isAdmin }) {
       const { rows, today: t } = await this.everything()
       return { today: t, items: backOrders(rows).map(b => ({ ...b, row: forViewer(b.row, isAdmin) })) }
+    },
+
+    /** Every resupply still owed (Brent, 15 Dec 2026): Toni's Resup Outstanding tabs. */
+    async owed({ isAdmin }) {
+      const { rows, today: t } = await this.everything()
+      return { today: t, items: resupplyOwed(recentRows(rows, t), { today: t }).map(b => ({ ...b, row: forViewer(b.row, isAdmin) })) }
+    },
+
+    /**
+     * The Admin hub's numbers in one read (Brent, 15 Dec 2026): resupply owed
+     * and overdue, back orders, commission owing and overdue, Brainlab to
+     * answer, and how many of this month's and last month's cases are
+     * complete. Counts only.
+     */
+    async hub({ isAdmin }) {
+      const { rows, today: t, calendarError } = await this.everything()
+      const owed = resupplyOwed(recentRows(rows, t), { today: t })
+      const owing = isAdmin ? commissionsOwing(rows, { today: t }) : []
+      const monthOfCases = m => {
+        const list = rows.filter(r => r.date && r.date.slice(0, 7) === m && r.date <= t && !r.calendar?.cancelled)
+        return { month: m, cases: list.length, complete: list.filter(r => isComplete(r, { today: t })).length }
+      }
+      const now = t.slice(0, 7)
+      return {
+        today: t, calendarError,
+        resupply: { owed: owed.length, overdue: owed.filter(o => o.overdue).length, backorders: owed.filter(o => o.state === 'backorder' || o.state === 'partial').length },
+        commissions: isAdmin ? { owing: owing.length, overdue: owing.filter(o => o.status === 'overdue').length, expect: owing.filter(o => o.status === 'expect').length } : null,
+        brainlab: isAdmin ? { toAnswer: rows.filter(r => r.brainlab?.state === 'ask' && r.date && r.date <= t).length } : null,
+        months: [monthOfCases(now), monthOfCases(stepMonth(now, -1)), monthOfCases(stepMonth(now, -2))]
+      }
     },
 
     async owing() {

@@ -91,6 +91,55 @@ function Section({ title, right, children }) {
   )
 }
 
+// ── Case billing on the case (Brent, 15 Dec 2026: "The case billing also
+// feeds into the case tracker so we know for sure that the ecosystem is all
+// connected"): what each distributor should bill for this case, priced from
+// the price lists exactly as Office → Case billing prices it. Admins and
+// office admins only — the server answers 404 to anyone else.
+const money = n => `$${Number(n || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+function BillingSection({ ids, token }) {
+  const [cases, setCases] = useState(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    let live = true
+    Promise.all(ids.map(id => fetch(`/api/guides?billing=case&id=${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${token}` } })
+      .then(async r => (r.ok ? (await r.json()).case : null)).catch(() => null)))
+      .then(list => { if (live) setCases(list.filter(Boolean)) })
+      .catch(err => { if (live) setError(err.message) })
+    return () => { live = false }
+  }, [ids.join(','), token]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (error || (cases && !cases.length)) return null
+  const byDist = {}
+  for (const c of cases || []) for (const d of c.byDistributor || []) {
+    const t = byDist[d.key] = byDist[d.key] || { name: d.name, amount: 0, lines: 0, priced: 0, commission: null }
+    t.amount += d.amount; t.lines += d.lines; t.priced += d.priced
+    if (d.commission != null) t.commission = (t.commission || 0) + d.commission
+  }
+  const list = Object.entries(byDist)
+  const total = list.reduce((n, [, d]) => n + d.amount, 0)
+  return (
+    <section data-case-billing style={{ marginTop: space.lg }}>
+      <div style={{ ...text('micro'), color: colour.inkFaint, textTransform: 'uppercase', marginBottom: space.sm }}>Case billing — from the usage and the price lists</div>
+      <div style={{ background: colour.surface, border: border.hairline, borderRadius: radius.card, padding: space.md, display: 'grid', gap: 6 }}>
+        {!cases && <div style={{ ...text('caption'), color: colour.inkFaint }}>Pricing the usage…</div>}
+        {list.map(([key, d]) => (
+          <div key={key} data-case-billing-dist={key} style={{ display: 'flex', justifyContent: 'space-between', gap: space.sm, flexWrap: 'wrap' }}>
+            <span style={{ ...text('body'), color: colour.ink }}>{d.name}
+              <span style={{ ...text('caption'), color: d.priced < d.lines ? colour.warning : colour.inkFaint }}> · {d.priced} of {d.lines} lines priced</span>
+            </span>
+            <span style={{ ...text('bodyStrong'), color: colour.ink }}>{money(d.amount)}{d.commission != null && <span style={{ ...text('caption'), color: colour.inkFaint, fontWeight: 400 }}> · our commission ≈ {money(d.commission)}</span>}</span>
+          </div>
+        ))}
+        {list.length > 1 && (
+          <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: border.hairlineSoft, paddingTop: 6, ...text('bodyStrong'), color: colour.ink }}>
+            <span>Total ex GST</span><span>{money(total)}</span>
+          </div>
+        )}
+      </div>
+    </section>
+  )
+}
+
 // ── Brainlab (Brent, 13 Dec 2026) ───────────────────────────────────────────
 // What was booked, whether it was used, who attended — for everyone; where it
 // stands for the Brainlab invoice, and the invoice's own questions, for admins
@@ -149,7 +198,7 @@ function BrainlabSection({ row, isAdmin, call, onAnswered }) {
   )
 }
 
-export default function CaseSheet({ row, isAdmin, today, call, onSaved, onRefresh, onClose }) {
+export default function CaseSheet({ row, isAdmin, today, call, onSaved, onRefresh, onClose, token = '' }) {
   useBackLayer(true, onClose)
   const desktop = useIsDesktop()
   const [extra, setExtra] = useState([])
@@ -198,6 +247,7 @@ export default function CaseSheet({ row, isAdmin, today, call, onSaved, onRefres
             {on.map(d => <Chip key={d} status={distributorStatus(row, d, { today })} />)}
           </div>
 
+          {isAdmin && row.usageIds?.length > 0 && <BillingSection ids={row.usageIds} token={token} />}
           {row.brainlab && <BrainlabSection row={row} isAdmin={isAdmin} call={call} onAnswered={onRefresh} />}
 
           <Section title="The case">

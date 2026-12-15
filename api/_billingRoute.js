@@ -11,6 +11,7 @@
 
 import { STAFF } from '../src/staffConfig.js'
 import { mayUseDraft } from '../src/draftAccess.js'
+import { isOfficeAdmin } from '../src/officeAccess.js'
 import { DEFAULT_RULES } from '../src/commissions/rules.js'
 import { monthBilling, priceCase } from '../src/billing/model.js'
 import { redis, getUsageRecordsBulk, getUsageRecord } from './_redis.js'
@@ -39,7 +40,8 @@ export const defaultDeps = {
 /** May this person see case billing? An admin in the draft group. */
 export function mayUseBilling(email) {
   const staff = STAFF.find(s => s.email === String(email || '').trim().toLowerCase())
-  return Boolean(staff?.isAdmin && mayUseDraft(staff.email))
+  // Office admins too (Toni, 15 Dec 2026: "case billing").
+  return Boolean((staff?.isAdmin && mayUseDraft(staff.email)) || (staff && isOfficeAdmin(staff.email)))
 }
 
 export async function handleBilling(req, res, session, deps = defaultDeps) {

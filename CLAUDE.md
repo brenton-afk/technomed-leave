@@ -4236,6 +4236,47 @@ a case opens in `CaseSheet.jsx`). **Draft**: only `mayUseDraft` (src/draftAccess
   moves the case to its month under both locks. History per case (last 60).
   `src/ledger/model.test.js`, `api/ledger.test.js`.
 
+**The Admin hub, complete cases and Toni's access** (Brent, 15 Dec 2026: "the
+case tracker needs to be the heartbeat of the administration/purchase order side
+… resupply tracking as part of the case tracking document, as well as the case
+billing and invoicing hub directly linked to Xero"; shown to Toni 15 Dec).
+- **Office admin**: `officeAdmin: true` on Toni's roster row; `isOfficeAdmin` in
+  `src/officeAccess.js` (admins too), `requireOfficeAdmin` in `api/_auth.js`.
+  It opens the Case tracker with its admin columns (`_ledgerRoute.js` — isAdmin
+  is admin or office admin), Case billing (`mayUseBilling`), every Invoices &
+  POs action (`INVOICE_ACTIONS` in `xero/info.js`) and the sales check — nothing
+  else (no leave, timesheets, payroll, commissions, Treasury). Office →
+  **Invoices, POs and quotes** (`sub: 'invoices'`, `admin/OfficeInvoices.jsx`)
+  for an office admin who has no Admin section.
+- **Office → Admin hub** (`sub: 'adminhub'`, `pages/ledger/AdminHub.jsx`,
+  `ledger=hub` → `store.hub`, one read): the flow (booking → usage → resupply →
+  billing → sales report → commission), tiles for Resupply owed (overdue,
+  partial / back order), Commission owed (overdue, on the next report), Brainlab
+  to answer and Complete this month, three months' complete bars, then the
+  tools: Case tracker, Resupply owed, Scan a resupply (opens Scan on Resupply),
+  Case billing, Check a sales report, Commission owed, Invoices. A tracker tab is
+  opened by `{tab:'office', sub:'casetracker', view}` (`startTab`).
+- **Complete** (`isComplete` in `model.js`): a past, live case marked ALL
+  Implants Resupplied, or every distributor that resupplies in or n/a — resupply
+  only; commission and billing are their own lists. Brent chose "fade + green
+  tick": a complete row goes pale grey with a grey bar and a solid green
+  **✓ COMPLETE** (`CompleteBadge`, `COMPLETE_GREEN` in `ledger/Chip.jsx` — a
+  stronger green than Thani's or Gupta's wash), `data-complete`; **Hide
+  complete** filter; "N of M cases done so far this month are complete" bar.
+- **Resupply owed** replaces the Back orders tab (`resupplyOwed`, `ledger=owed`,
+  Toni's "… Resup Outstanding" tabs): every case of the last 180 days
+  (`OWED_SINCE_DAYS`) not all resupplied whose distributor is waiting (usage
+  sent, nothing back), partial or on back order, by distributor, oldest first,
+  OVERDUE after `RESUPPLY_OVERDUE_DAYS` (14), with Chased. A resupply scan takes
+  it off (`withScans`).
+- **Commission owed in Toni's words**: `status` overdue ("OVERDUE — chase",
+  past 30 days) / expect ("Expect next report", an earlier month) / notdue.
+- **Case billing on the case**: `withScans` keeps `usageIds`; CaseSheet's
+  **Case billing** section (`data-case-billing`, admins and office admins)
+  prices each usage through `billing=case` — per distributor amount, lines
+  priced, our commission estimate, total ex GST.
+`src/ledger/adminHub.test.js`.
+
 **Filters are buttons** (Brent, 14 Dec 2026: "we talked about a button like the
 surgeon button"): the hospital and distributor drop-downs and the Needs
 something tick are tap buttons (`FilterChips` in `CaseTracker.jsx`,

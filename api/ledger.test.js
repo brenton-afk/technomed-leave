@@ -154,7 +154,7 @@ describe('Brainlab in the case tracker', () => {
 
   it('only an admin may answer', async () => {
     const res = { code: 0, body: null, status(c) { this.code = c; return this }, json(b) { this.body = b; return this } }
-    await handleLedger({ query: { ledger: 'brainlab' }, method: 'POST', body: {} }, res, { email: 'toni@technomed.com.au' }, make())
+    await handleLedger({ query: { ledger: 'brainlab' }, method: 'POST', body: {} }, res, { email: 'mat@technomed.com.au' }, make())
     expect([403, 404]).toContain(res.code)
   })
 })
@@ -185,7 +185,7 @@ describe('sales report check (14 Dec 2026)', () => {
   it('is for admins only, and only fills commission cells', async () => {
     const { s } = store()
     const res = { code: 0, body: null, status(c) { this.code = c; return this }, json(b) { this.body = b; return this } }
-    await handleLedger({ query: { ledger: 'sales-report' }, method: 'POST', body: { file: 'x' } }, res, { email: 'toni@technomed.com.au' }, s)
+    await handleLedger({ query: { ledger: 'sales-report' }, method: 'POST', body: { file: 'x' } }, res, { email: 'mat@technomed.com.au' }, s)
     expect([403, 404]).toContain(res.code)
     await s.importRows(HEADER, ROWS, { by: 'Brent' })
     const out = await s.markInvoiced({ picks: [{ month: '2026-12', id: 'x', field: 'notes' }], value: 'Dec 26', by: 'Brent' })

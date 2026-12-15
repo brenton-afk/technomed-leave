@@ -8,17 +8,22 @@
 
 import { STAFF } from '../src/staffConfig.js'
 import { mayUseDraft } from '../src/draftAccess.js'
+import { isOfficeAdmin } from '../src/officeAccess.js'
 import { ledgerStore } from './_ledger.js'
 
 export async function handleLedger(req, res, session, store = ledgerStore()) {
   const staff = STAFF.find(s => s.email === session?.email)
-  if (!staff || !mayUseDraft(session.email)) return res.status(404).json({ error: 'Not found' })
-  const isAdmin = Boolean(staff.isAdmin)
+  // Office admins (Toni, 15 Dec 2026) see it whole, admin columns included.
+  const office = isOfficeAdmin(session.email)
+  if (!staff || !(mayUseDraft(session.email) || office)) return res.status(404).json({ error: 'Not found' })
+  const isAdmin = Boolean(staff.isAdmin || office)
   const by = staff.firstName || staff.name
   const what = String(req.query.ledger)
   try {
     if (what === 'access') return res.status(200).json({ ok: true, isAdmin })
     if (what === 'list') return res.status(200).json({ ...(await store.listMonth(String(req.query.month || ''), { isAdmin })), isAdmin })
+    if (what === 'owed') return res.status(200).json(await store.owed({ isAdmin }))
+    if (what === 'hub') return res.status(200).json(await store.hub({ isAdmin }))
     if (what === 'backorders') return res.status(200).json(await store.backorders({ isAdmin }))
     if (what === 'owing') {
       if (!isAdmin) return res.status(403).json({ error: 'Admins only' })

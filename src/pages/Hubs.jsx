@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { Page, Header, Body, NavCard, NavGroup, IconTile, SectionLabel, Banner } from '../design/Shell.jsx'
 import { STAFF } from '../staffConfig.js'
+import { isOfficeAdmin } from '../officeAccess.js'
 import { useStockAccess } from '../stock/access.js'
 import { colour, text, space, radius, border } from '../design/tokens.js'
 import {
@@ -151,6 +152,8 @@ export function MeHub({ user, onNavigate, onLogout }) {
 export function OfficeHub({ user, onNavigate, treasury = false, events = false }) {
   const go = target => () => onNavigate(target)
   const admin = user?.isAdmin === true
+  // Office admin (Toni, 15 Dec 2026): the admin hub, tracker, billing and invoices only.
+  const office = isOfficeAdmin(user?.email)
   const [pendingLeave, setPendingLeave] = useState(0)
   const [extras, setExtras] = useState({ commissions: false, stock: false })
   useEffect(() => {
@@ -175,10 +178,10 @@ export function OfficeHub({ user, onNavigate, treasury = false, events = false }
   }, [user?.token])
   // Case billing (Brent, 10 Dec 2026): only when the server answers 200.
   useEffect(() => {
-    if (!admin || !user?.token) return
+    if (!office || !user?.token) return
     fetch('/api/guides?billing=access', { headers: { Authorization: `Bearer ${user.token}` } })
       .then(r => setBilling(Boolean(r?.ok))).catch(() => {})
-  }, [admin, user?.token])
+  }, [office, user?.token])
   const section = id => go({ tab: 'admin', sub: id })
 
   return (
@@ -206,8 +209,13 @@ export function OfficeHub({ user, onNavigate, treasury = false, events = false }
           )}
         </NavGroup>
 
-        {(caseTracker || billing || admin) && (
+        {(caseTracker || billing || admin || office) && (
           <NavGroup label="Cases">
+            {/* The Admin hub (Brent, 15 Dec 2026): cases, resupply, billing and Xero in one place. */}
+            {office && (
+              <NavCard icon={IconChart} label="Admin hub" tint="navy"
+                detail="Resupply owed, commission owed, cases complete — and every admin tool" onClick={go({ tab: 'office', sub: 'adminhub' })} />
+            )}
             {/* Case tracker (Brent, 10 Dec 2026): only when the server lets this person in. */}
             {caseTracker && (
               <NavCard icon={IconFile} label="Case tracker" tint="teal"
@@ -215,7 +223,11 @@ export function OfficeHub({ user, onNavigate, treasury = false, events = false }
             )}
             {/* Case billing (Brent, 10 Dec 2026): only when the server answers 200. */}
             {billing && (
-              <NavCard icon={IconWallet} tint="amber" label="Case billing" detail="Every usage priced from the price lists — only you see this" onClick={go({ tab: 'office', sub: 'billing' })} />
+              <NavCard icon={IconWallet} tint="amber" label="Case billing" detail="Every usage priced from the price lists — admins only" onClick={go({ tab: 'office', sub: 'billing' })} />
+            )}
+            {/* Invoices & POs for an office admin, who has no Admin section (Toni, 15 Dec 2026). */}
+            {office && !admin && (
+              <NavCard icon={IconWallet} tint="teal" label="Invoices, POs and quotes" detail="Xero drafts, Calvary POs, supplier quotes, accounts@" onClick={go({ tab: 'office', sub: 'invoices' })} />
             )}
             {admin && (
               <NavCard icon={IconChart} tint="slate" label="Usage checks" detail="What the portal has learned to expect on a usage" onClick={section('learning')} />

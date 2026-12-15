@@ -1,5 +1,5 @@
 import { listInstrumentQuoteEmails, readInstrumentQuote, draftInstrumentQuote, contactsFor } from '../_instrumentQuotes.js'
-import { requireAdmin, requireSession } from '../_auth.js'
+import { requireAdmin, requireOfficeAdmin, requireSession } from '../_auth.js'
 import { mayPreviewStock } from '../_stockPreview.js'
 import { brainlabMonth, decide, draftBrainlabInvoice } from '../_brainlabMonth.js'
 import { mayUseCommissions, getRules, saveRules, getRun, listRuns, runCommissions, approveRun } from '../_commissions.js'
@@ -55,7 +55,8 @@ export default async function handler(req, res) {
     // ── Invoices and quotes (Admin → Invoices) ──
     // Admin only, every one. Reading accounts@ and writing drafts into Xero.
     if (INVOICE_ACTIONS.has(action)) {
-      const session = await requireAdmin(req, res)
+      // Admins and office admins (Toni, 15 Dec 2026: invoices and POs).
+      const session = await requireOfficeAdmin(req, res)
       if (!session) return
       return await handleInvoices(action, req, res, session)
     }
