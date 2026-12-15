@@ -5,7 +5,7 @@ import RegistrarText from './scan/RegistrarText.jsx'
 import AmendUsage from './scan/AmendUsage.jsx'
 import CaseFiles from './scan/CaseFiles.jsx'
 import WrongKind from './scan/WrongKind.jsx'
-import { priceCheckLine } from '../usagePriceCheck.js'
+import { priceCheckLine, codesToConfirm } from '../usagePriceCheck.js'
 import CameraSheet from './scan/CameraSheet.jsx'
 import ScanPages, { NewScanButton } from './scan/ScanPages.jsx'
 import { releaseCamera } from '../scanner/cameraStream.js'
@@ -445,6 +445,17 @@ export function AlreadyFiled({ duplicate, busy, onDiscard, onAmend, onSeparate, 
   )
 }
 
+// The distributors a filed usage really went to — the ones it can be resent
+// to. Tracking forms and notices are not usages.
+export function resendable(h) {
+  const seen = new Map()
+  for (const e of h?.emailsSent || []) {
+    if (!e?.ok || e.test || e.notice || !e.key || e.key === 'boost_tracking' || e.key === 'signus_stocktake') continue
+    if (!seen.has(e.key)) seen.set(e.key, { key: e.key, name: e.name || e.key })
+  }
+  return [...seen.values()]
+}
+
 export default function UsageScan({ user, switcher, extra, initialPages, onReadAsResupply }) {
   // Usage forms are scanned on a phone, held over the paper on a theatre bench.
   // Nobody has ever scanned one with a laptop and nobody is going to — there is
@@ -684,6 +695,19 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
   // A quantity blank on the form, entered here (Aimee, 7 Dec 2026: "no
   // written usage should trigger us to need to rescan"). Marked, so the filed
   // form's corrections page says it was entered in the portal.
+  // The rep's answer on a code the price list put right, or one of ours not on
+  // the list (Brent, 15 Dec 2026). 'keep' goes back to the code on the form.
+  function answerCode(id, answer) {
+    setCaseRecord(c => ({
+      ...c,
+      items: c.items.map(it => {
+        if (it.id !== id) return it
+        if (answer === 'keep') return { ...it, referenceCode: it.codeAsRead, codeChecked: true, codeKept: true }
+        return { ...it, codeChecked: true }
+      })
+    }))
+  }
+
   function enterQuantity(id, value) {
     const n = parseInt(value, 10)
     if (!Number.isFinite(n) || n < 1 || n > 99) return
@@ -782,10 +806,11 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
   }
 
   // Takes a case scanned twice off the record (kept, marked removed — see
-  // handleRemoveDuplicate). Never touches Dropbox or what was emailed.
+  // handleRemoveDuplicate) and deletes the files the portal filed for it
+  // (Brent, 15 Dec 2026). Never touches what was emailed.
   async function removeDuplicate(h) {
     const sure = window.confirm(`Remove ${h.folderName} as a duplicate?\n\n`
-      + 'It comes off the usage history and resupply matching. Its Dropbox folder and any emails already sent are not changed.')
+      + 'It comes off the usage history and resupply matching, and the files the portal filed for it are deleted from Dropbox. Emails already sent are not changed.')
     if (!sure) return
     try {
       const res = await fetch('/api/usage/agent?action=remove-duplicate', {
@@ -795,7 +820,7 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
       })
       const data = await readJson(res)
       if (data.error) throw new Error(data.error)
-      setNotice(`${h.folderName} removed as a duplicate.`)
+      setNotice(`${h.folderName} removed as a duplicate.${data.filesDeleted?.length ? ` ${data.filesDeleted.length} file${data.filesDeleted.length === 1 ? '' : 's'} deleted from Dropbox.` : ''}${data.filesError ? ` ${data.filesError}` : ''}`)
       loadHistory()
     } catch (err) {
       setError('Could not remove it: ' + err.message)
@@ -843,6 +868,32 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
       if (went.length) setNotice(`Sent to ${went.join(', ')}${data.scanAttached ? ', with the filed scan' : ` — without the scan (${data.scanError || 'not found'})`}.`)
       if (missed.length) setError(`Not sent — ${missed.join('; ')}`)
       if (!went.length && !missed.length) setNotice('Nothing left to send — every distributor already had it.')
+      loadHistory()
+    } catch (err) {
+      setError(err.message)
+    }
+    setBusy(false); setSendingId(null)
+  }
+
+  // Resend one distributor's usage, and nothing else (Brent, 15 Dec 2026:
+  // the team emailed a test to themselves and forwarded it, so the DTBV form
+  // did not go twice). The filed scan goes with it; never marked TEST.
+  const [resendFor, setResendFor] = useState(null)
+  async function resendTo(h, key, name) {
+    if (!window.confirm(`Send the usage to ${name} again? Only ${name} gets it.`)) return
+    setBusy(true); setSendingId(h.id); setError(''); setNotice('')
+    try {
+      const res = await fetch('/api/usage/agent?action=email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({ usageId: h.id, only: [key], confirmRepeat: true })
+      })
+      const data = await readJson(res)
+      if (!data.results) throw new Error(data.error || 'The usage email could not be sent — try again.')
+      const r = data.results.find(x => x.key === key)
+      if (r?.ok) setNotice(`Sent to ${name}${data.scanAttached ? ', with the filed scan' : ` — without the scan (${data.scanError || 'not found'})`}.`)
+      else setError(`Not sent to ${name} — ${r?.error || 'try again'}`)
+      setResendFor(null)
       loadHistory()
     } catch (err) {
       setError(err.message)
@@ -1004,11 +1055,28 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
                       Remove duplicate
                     </button>
                   )}
+                  {resendable(h).length > 0 && (
+                    <button type="button" data-resend-open={h.id} onClick={() => setResendFor(v => (v === h.id ? null : h.id))} disabled={busy}
+                      style={{ fontSize: 12, fontWeight: 700, padding: '4px 12px', minHeight: 32, borderRadius: 20, cursor: busy ? 'default' : 'pointer', border: `1px solid ${BORDER}`, background: 'white', color: NAVY }}>
+                      Resend to…
+                    </button>
+                  )}
                   <button type="button" onClick={() => setAmending(h.id)}
                     style={{ marginLeft: 'auto', fontSize: 12, fontWeight: 700, padding: '4px 12px', minHeight: 32, borderRadius: 20, cursor: 'pointer', border: `1px solid ${BORDER}`, background: 'white', color: NAVY }}>
                     Amend
                   </button>
                 </div>
+                {resendFor === h.id && (
+                  <div data-resend-choices={h.id} style={{ marginTop: 8, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <span style={{ fontSize: 12, color: MUTED }}>Send again to one distributor only:</span>
+                    {resendable(h).map(d => (
+                      <button key={d.key} type="button" data-resend-to={d.key} onClick={() => resendTo(h, d.key, d.name)} disabled={busy}
+                        style={{ fontSize: 12, fontWeight: 700, padding: '4px 12px', minHeight: 32, borderRadius: 20, cursor: busy ? 'default' : 'pointer', border: 'none', background: TEAL, color: 'white' }}>
+                        {busy && sendingId === h.id ? 'Sending…' : d.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             )
           })}
@@ -1107,7 +1175,11 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
     // "28-31065" for 28-3140 — "flag it with Aimee … that's why you have the
     // price list to cross check"). Said up front so the rep sees what they
     // wrote and what it is, never only in small print on the line.
+    // The rep answers each before anything goes (Brent, same day: "Verify with
+    // rep before they continue"); ours but not on the list is asked too.
+    const toConfirm = codesToConfirm(caseRecord.items)
     const corrected = (caseRecord.items || []).filter(it => !it.excluded && it.codeAsRead && it.referenceCode && it.codeAsRead !== it.referenceCode)
+    const itemById = new Map((caseRecord.items || []).map(it => [it.id, it]))
     // An unsigned Boost / DTBV allograft form (Brent, 7 Dec 2026): only a
     // signed form, scanned again, gets past it.
     const unsignedForms = mustSign(caseRecord.unsignedForms)
@@ -1121,7 +1193,7 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
     const partsNote = parts.filter(f => !f.stop)
     const loanBlocked = (loanFlags.length > 0 && !caseRecord.loanConfirmed) || (conflicts.length > 0 && !caseRecord.stockConfirmed)
       || noQuantity.length > 0 || unsignedForms.length > 0 || noBoostForm || noDtbvForm
-      || (partsStop.length > 0 && !caseRecord.partsChecked)
+      || (partsStop.length > 0 && !caseRecord.partsChecked) || toConfirm.length > 0
 
     return (
       <div style={{ minHeight: '100%', background: colour.canvas, fontFamily: '-apple-system,sans-serif' }}>
@@ -1199,19 +1271,46 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
               </button>
             </div>
           )}
-          {corrected.length > 0 && (
-            <div data-codes-corrected role="status" style={{ background: colour.warningSoft, border: `1px solid ${colour.warning}`, borderRadius: 12, padding: 14, marginBottom: 14 }}>
+          {(toConfirm.length > 0 || corrected.length > 0) && (
+            <div data-codes-corrected role={toConfirm.length ? 'alert' : 'status'} style={{ background: colour.warningSoft, border: `1px solid ${colour.warning}`, borderRadius: 12, padding: 14, marginBottom: 14 }}>
               <div style={{ fontSize: 15, fontWeight: 700, color: colour.warning, marginBottom: 6 }}>
-                {corrected.length === 1 ? 'A code was wrong — put right from the price list' : `${corrected.length} codes were wrong — put right from the price list`}
+                {toConfirm.length ? 'Check these codes before it goes' : 'Codes checked'}
               </div>
-              {corrected.map(it => (
-                <div key={it.id} data-code-corrected style={{ fontSize: 13, color: NAVY, lineHeight: 1.5 }}>
-                  {it.productName || it.description || 'Item'}{it.size ? ` ${it.size}` : ''}: the form says <b>{it.codeAsRead}</b>, the price list says <b>{it.referenceCode}</b>
+              {corrected.filter(it => !toConfirm.some(c => c.id === it.id)).map(it => (
+                <div key={it.id} data-code-corrected style={{ fontSize: 13, color: MUTED, lineHeight: 1.5 }}>
+                  ✓ {it.productName || it.description || 'Item'}: {it.referenceCode}
                 </div>
               ))}
-              <div style={{ fontSize: 12, color: MUTED, lineHeight: 1.5, marginTop: 8 }}>
-                The usage goes with the price list's code. Check the sticker, and write the full code next time.
-              </div>
+              {toConfirm.map(c => {
+                const it = itemById.get(c.id) || {}
+                const name = `${it.productName || it.description || 'Item'}${it.size ? ` ${it.size}` : ''}`
+                return (
+                  <div key={c.id} data-code-confirm={c.kind} style={{ padding: '8px 0', borderTop: `1px solid ${colour.line}` }}>
+                    <div data-code-corrected style={{ fontSize: 13, color: NAVY, lineHeight: 1.5, marginBottom: 6 }}>
+                      {c.kind === 'corrected'
+                        ? <>{name}: the form says <b>{c.from}</b>, which is not on the price list. The portal has put it right to <b>{c.to}</b>.</>
+                        : <>{name}: <b>{c.code}</b> is not on {c.distributor || 'the distributor'}'s price list. Is the code right?</>}
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <button type="button" data-code-ok onClick={() => answerCode(c.id, 'ok')}
+                        style={{ fontSize: 14, fontWeight: 700, padding: '8px 14px', minHeight: 40, borderRadius: 10, border: 'none', background: colour.accent, color: 'white', cursor: 'pointer' }}>
+                        {c.kind === 'corrected' ? `Yes — ${c.to} is right` : 'The code is right'}
+                      </button>
+                      {c.kind === 'corrected' && (
+                        <button type="button" data-code-keep onClick={() => answerCode(c.id, 'keep')}
+                          style={{ fontSize: 14, fontWeight: 600, padding: '8px 14px', minHeight: 40, borderRadius: 10, border: `1px solid ${colour.line}`, background: 'white', color: NAVY, cursor: 'pointer' }}>
+                          No — keep {c.from}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
+              {toConfirm.length > 0 && (
+                <div style={{ fontSize: 12, color: MUTED, lineHeight: 1.5, marginTop: 8 }}>
+                  Check each sticker{corrected.length ? ', and write the full code next time' : ''}. Or change the code on the line below.
+                </div>
+              )}
             </div>
           )}
           {/* A count that goes down. Previously this said how many items needed

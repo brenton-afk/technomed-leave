@@ -9,14 +9,16 @@ import {
   saveUsageRecord, getUsageRecord, getUsageHistory,
   setUsageReviewed, getUsageReviews,
   claimResupply, saveResupply, getResupply, getCaseResupplies, removeUsageRecord,
-  claimUsageSend, releaseUsageSend, releaseResupply
+  claimUsageSend, releaseUsageSend, releaseResupply, getUsageRecordsBulk
 } from '../_redis.js'
+import { mergeReread } from '../_usageReread.js'
+import { filesToDelete } from '../_usageRemoveFiles.js'
 import {
   RESUPPLY_PROMPT, normaliseResupply, documentKindOf, documentKindOfPages, candidateCases, compareResupply, findCases,
   resupplyNaming, itemsFor
 } from '../_resupply.js'
 import { loadPriceBook } from '../_priceStore.js'
-import { priceCheckCase, priceCheckResupply, withListedCodes } from '../../src/usagePriceCheck.js'
+import { priceCheckCase, priceCheckResupply, withListedCodes, splitNotOurs, codesToConfirm } from '../../src/usagePriceCheck.js'
 import { normaliseCase, recomputeCase, normaliseItem, nameForDistributor, usageSubject, attendeesFor, looksSwapped, knownSurgeon, fillFromBooking } from '../_usageCase.js'
 import { DISTRIBUTORS, BOOST_TRACKING, groupByDistributor, ccFor, distributorName } from '../_distributors.js'
 import { buildUsageWorkbook } from '../_usageExcel.js'
@@ -31,7 +33,7 @@ import { usagePatterns, cachedPatterns, partsFeedback, recordDismissed, recordCo
 import { snapshotAsRead, portalCorrections, unsignedForms, unsignedMessage, mustSign, boostFormMissing, BOOST_FORM_MISSING, dtbvFormMissing, DTBV_FORM_MISSING } from '../../src/usageCorrections.js'
 import {
   caseFolderPath, saveUsageFiles, dropboxConfigured,
-  listFolder, temporaryLink, resourcesRoot, usageRoot, patientHistory, uploadFile, caseFoldersOnDay, downloadFile
+  listFolder, temporaryLink, resourcesRoot, usageRoot, patientHistory, uploadFile, caseFoldersOnDay, downloadFile, deletePath
 } from '../_dropbox.js'
 import { amendItems, changesByDistributor, amendGaps } from '../_usageAmend.js'
 import { earlierSends } from '../_usageRepeat.js'
@@ -125,6 +127,7 @@ export default async function handler(req, res) {
     if (action === 'reviewed') return await handleReviewed(req, res, session)
     if (action === 'record') return await handleRecord(req, res)
     if (action === 'amend') return await handleAmend(req, res, session)
+    if (action === 'amend-read') return await handleAmendRead(req, res, session)
     if (action === 'boost-form') return await handleBoostForm(req, res, session)
     if (action === 'remove-duplicate') return await handleRemoveDuplicate(req, res, session)
     if (action === 'mark-sent') return await handleMarkSent(req, res, session)
@@ -354,7 +357,13 @@ async function handleScan(req, res, session) {
   // (to review), or not on it (said). Never a price. Never fatal.
   try {
     const book = await loadPriceBook()
-    if (book) caseRecord.items = priceCheckCase(caseRecord.items, book, { hospital: caseRecord.hospital })
+    if (book) {
+      // Not ours (Brent, 15 Dec 2026): a line whose code is on none of our
+      // price lists and whose words name nothing of ours is left off.
+      const { items, notOurs } = splitNotOurs(caseRecord.items, book, { hospital: caseRecord.hospital })
+      caseRecord.items = priceCheckCase(items, book, { hospital: caseRecord.hospital })
+      if (notOurs.length) caseRecord.notOurs = notOurs
+    }
   } catch (err) {
     console.error('price list check failed:', err.message)
   }
@@ -465,6 +474,12 @@ async function handleSave(req, res, session) {
   const partsMissing = partsStopping(caseRecord.items, partPatterns, { surgeon: caseRecord.surgeonSurname, procedure: caseRecord.procedure, feedback: partFeedback })
   if (partsMissing.length && !req.body?.partsChecked) {
     return res.status(400).json({ error: `Check the form before it goes: ${partsMissing.map(f => f.message).join(' ')}`, partsMissing })
+  }
+  // Codes the price list put right, or ours but not on the list (Brent,
+  // 15 Dec 2026): the rep says each is right before anything is filed or sent.
+  const unchecked = codesToConfirm(caseRecord.items)
+  if (unchecked.length) {
+    return res.status(400).json({ error: `Check the codes before it goes: ${unchecked.map(c => (c.kind === 'corrected' ? `${c.from} was put right to ${c.to}` : `${c.code} is not on ${c.distributor || 'the'} price list`)).join('; ')}.`, codesUnchecked: unchecked })
   }
   if (blocking.length) {
     return res.status(400).json({ error: `Complete these before saving: ${blocking.join(', ')}` })
@@ -773,6 +788,20 @@ async function handleEmail(req, res, session) {
     }
   }
 
+  // Sent again to DTBV from Past scans (Brent, 15 Dec 2026: "Resend to…"):
+  // the allograft form the portal filed beside the usage goes with it.
+  let dtbvFiledForm = null
+  if (!(Array.isArray(pages) && pages.length) && !dtbvScanPdf && targets.includes('dtbv') && record.dropboxPath && dropboxConfigured()) {
+    const name = DTBV_FORM_FILE(record.folderName)
+    if ((record.filesSaved || []).includes(name)) {
+      try {
+        dtbvFiledForm = { filename: name, content: (await downloadFile(`${record.dropboxPath.replace(/\/+$/, '')}/${name}`, { portalFiled: true })).toString('base64') }
+      } catch (err) {
+        console.error('filed DTBV form not attached:', err.message)
+      }
+    }
+  }
+
   const results = []
   let trackingFiled = ''
 
@@ -889,7 +918,7 @@ async function handleEmail(req, res, session) {
         scanPdf: theirScan,
         scanPdfFilename: `${theirName}_Scan.pdf`,
         // Not to the tissue bank — the quote is the implants' prices.
-        extraAttachments: quotePdf && key !== 'dtbv' ? [quotePdf] : [],
+        extraAttachments: key === 'dtbv' ? (dtbvFiledForm ? [dtbvFiledForm] : []) : (quotePdf ? [quotePdf] : []),
         selfFunding: key !== 'dtbv' ? quoteNumber : '',
         selfFundingAttached: Boolean(quotePdf),
         test: test ? { wouldSendTo: distributor.to } : undefined,
@@ -1054,6 +1083,35 @@ async function handleRecord(req, res) {
   })
 }
 
+// The corrected form read like a scan (Brent, 15 Dec 2026), its lines laid
+// over the usage as it went (api/_usageReread.js). Nothing is saved or sent:
+// Amend shows the changes and the rep sends the correction. The Boost and
+// DTBV form pages are named so the screen leaves them out of the correction.
+async function handleAmendRead(req, res, session) {
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+  if (!process.env.ANTHROPIC_API_KEY) throw badRequest('Scanning is not switched on for this deployment.')
+  const record = await getUsageRecord(String(req.body?.usageId || ''))
+  if (!record) return res.status(404).json({ error: 'Usage record not found' })
+  const pages = validatePages(req.body?.pages)
+  const { extracted, boostPages = [], dtbvPages = [] } = await readForm(pages)
+  const read = normaliseCase(extracted, { scanDate: req.body?.scanDate, repName: session.name, repEmail: session.email })
+  let readItems = read.items || []
+  let notOurs = []
+  try {
+    const book = await loadPriceBook()
+    if (book) {
+      const split = splitNotOurs(readItems, book, { hospital: record.hospital })
+      readItems = priceCheckCase(split.items, book, { hospital: record.hospital })
+      notOurs = split.notOurs
+    }
+  } catch (err) {
+    console.error('price list check failed:', err.message)
+  }
+  const { items, changed } = mergeReread(record.items || [], readItems)
+  const formPages = [...new Set([...boostPages, ...dtbvPages])].sort((a, b) => a - b)
+  return res.status(200).json({ items, changed, formPages, notOurs: notOurs.length })
+}
+
 async function handleAmend(req, res, session) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   const { usageId, items, preview, testOnly, confirmGaps } = req.body || {}
@@ -1082,7 +1140,11 @@ async function handleAmend(req, res, session) {
     // else everyone who had the usage.
     const lastFix = [...(record.amendments || [])].reverse().find(a => (a.results || []).some(r => r.ok && !r.test))
     const lastKeys = new Set((lastFix?.results || []).filter(r => r.ok && !r.test).map(r => r.key))
-    changes = [...groupByDistributor(amended.items).keys()].filter(k => had.has(k) && DISTRIBUTORS[k] && (!lastKeys.size || lastKeys.has(k)))
+    // DTBV is not sent the new chargeable form when nothing of theirs changed
+    // (Brent, 15 Dec 2026: "doesn't resend … a form that isn't being
+    // amended"), unless the last correction was theirs.
+    const graft = k => k === 'dtbv' && !lastKeys.has(k)
+    changes = [...groupByDistributor(amended.items).keys()].filter(k => had.has(k) && DISTRIBUTORS[k] && !graft(k) && (!lastKeys.size || lastKeys.has(k)))
       .map(k => ({ key: k, name: DISTRIBUTORS[k].name, lines: ['No change to the items — a new scan of the form'], formOnly: true }))
   }
   // A line added or changed here that a distributor could not resupply from —
@@ -1665,7 +1727,23 @@ async function handleRemoveDuplicate(req, res, session) {
     by: session.name, byEmail: session.email, at: new Date().toISOString(),
     reason: String(reason || 'duplicate').slice(0, 200)
   })
-  return res.status(200).json({ removed: Boolean(removed) })
+  // Its files go too (Brent, 15 Dec 2026): only those the portal filed for it,
+  // never one another case lists. Dropbox keeps them in its deleted files.
+  let filesDeleted = []
+  let filesError = ''
+  if (removed && dropboxConfigured()) {
+    try {
+      const others = await getUsageRecordsBulk(600)
+      for (const path of filesToDelete(record, others)) {
+        await deletePath(path)
+        filesDeleted.push(path.split('/').pop())
+      }
+    } catch (err) {
+      console.error('Removed duplicate files not deleted:', err.message)
+      filesError = 'The case was removed, but its files could not all be deleted from Dropbox.'
+    }
+  }
+  return res.status(200).json({ removed: Boolean(removed), filesDeleted, ...(filesError ? { filesError } : {}) })
 }
 
 // ─── Incident reports (api/_incidents.js) ──────────────────

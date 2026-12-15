@@ -48,6 +48,11 @@ describe('usage review: codes put right from the price list', () => {
   it('lists each one up front, the form\'s code beside the list\'s', () => {
     expect(src).toMatch(/it\.codeAsRead && it\.referenceCode && it\.codeAsRead !== it\.referenceCode/)
     expect(src).toMatch(/data-codes-corrected/)
-    expect(src).toMatch(/the form says <b>\{it\.codeAsRead\}<\/b>, the price list says <b>\{it\.referenceCode\}<\/b>/)
+    expect(src).toMatch(/the form says <b>\{c\.from\}<\/b>, which is not on the price list\. The portal has put it right to <b>\{c\.to\}<\/b>/)
+    // …and the rep answers each before Confirm (same day: "Verify with rep before they continue").
+    expect(src).toMatch(/codesToConfirm\(caseRecord\.items\)/)
+    expect(src).toMatch(/\|\| toConfirm\.length > 0/)
+    expect(src).toMatch(/data-code-ok/)
+    expect(src).toMatch(/data-code-keep/)
   })
 })

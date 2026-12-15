@@ -94,3 +94,18 @@ describe('a rescan after a correction goes where the correction went (Brent, 2 D
     expect(preview.data.changes.map(c => c.key)).toEqual(['device_boost'])
   })
 })
+
+describe('a rescan leaves DTBV alone (Brent, 15 Dec 2026)', () => {
+  it('sends the new chargeable form to Signus, not DTBV, when nothing of DTBV\'s changed', async () => {
+    records.set(CASE.id, {
+      ...CASE,
+      emailsSent: [{ key: 'signus', ok: true }, { key: 'dtbv', ok: true }],
+      items: [
+        { id: 'i1', referenceCode: 'AB-1', productName: 'Diplomat screw', distributorKey: 'signus', quantity: 4 },
+        { id: 'i2', referenceCode: 'DTBVCBM1', productName: 'CBM', distributorKey: 'dtbv', quantity: 1 }
+      ]
+    })
+    const preview = await call('amend', { usageId: CASE.id, items: records.get(CASE.id).items, preview: true, rescan: true })
+    expect(preview.data.changes.map(c => c.key)).toEqual(['signus'])
+  })
+})

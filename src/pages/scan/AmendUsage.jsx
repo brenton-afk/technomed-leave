@@ -35,6 +35,32 @@ export default function AmendUsage({ usageId, user, onClose, onDone }) {
       setPages(p => [...p, ...added]); setChanges(null)
     } catch (err) { setError(err.message) }
   }
+  // The new form read like a scan (Brent, 15 Dec 2026): its lines laid over
+  // the usage, the Boost / DTBV form pages named so they are not sent again.
+  const [readNote, setReadNote] = useState('')
+  const [formPageIds, setFormPageIds] = useState([])
+  async function readNewForm() {
+    setBusy(true); setError(''); setReadNote('')
+    try {
+      const sendPages = await fitPages(pages)
+      const res = await fetch('/api/usage/agent?action=amend-read', {
+        method: 'POST', headers, body: JSON.stringify({ usageId, pages: sendPages })
+      })
+      const d = await res.json()
+      if (!res.ok || !d.items) throw new Error(d.error || 'The new form could not be read — try again.')
+      setItems(d.items); setChanges(null); setSendAnyway(false)
+      const ids = (d.formPages || []).map(i => pages[i]?.id).filter(Boolean)
+      setFormPageIds(ids)
+      setReadNote([
+        d.changed ? `${d.changed} line${d.changed === 1 ? '' : 's'} changed — check them below, then Check changes.` : 'Nothing on the items changed.',
+        ids.length ? `The allograft / tracking form (page ${(d.formPages || []).map(i => i + 1).join(', ')}) is left as it was and not sent again.` : '',
+        d.notOurs ? `${d.notOurs} line${d.notOurs === 1 ? '' : 's'} not ours left off.` : ''
+      ].filter(Boolean).join(' '))
+    } catch (err) {
+      setError(err.message)
+    }
+    setBusy(false)
+  }
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${user?.token || ''}` }
 
   useEffect(() => {
@@ -85,11 +111,13 @@ export default function AmendUsage({ usageId, user, onClose, onDone }) {
     }
   }
 
-  const check = async () => { const d = await post({ preview: true, ...(pages.length ? { rescan: true } : {}) }); if (d) setChanges(d.changes || []) }
+  const check = async () => { const d = await post({ preview: true, ...(pages.some(p => !formPageIds.includes(p.id)) ? { rescan: true } : {}) }); if (d) setChanges(d.changes || []) }
   const send = async testOnly => {
     let scan = {}
     if (pages.length) {
-      try { scan = { pages: await fitPages(pages) } } catch { setError('The scan could not be prepared — take the pages again.'); return }
+      // The Boost / DTBV form pages stay as they were filed and are never resent.
+      const usagePages = pages.filter(p => !formPageIds.includes(p.id))
+      if (usagePages.length) try { scan = { pages: await fitPages(usagePages) } } catch { setError('The scan could not be prepared — take the pages again.'); return }
     }
     const d = await post({ testOnly, ...scan })
     if (!d) return
@@ -203,9 +231,16 @@ export default function AmendUsage({ usageId, user, onClose, onDone }) {
             ) : (
               <ScanPages pages={pages} busy={busy} readyNote="goes with the correction"
                 onScan={() => setCamera(true)} onUpload={() => uploadRef.current?.click()}
-                onRemove={id => { setChanges(null); setPages(p => p.filter(x => x.id !== id)) }}
+                onRemove={id => { setChanges(null); setFormPageIds(f => f.filter(x => x !== id)); setPages(p => p.filter(x => x.id !== id)) }}
                 onMove={(id, by) => setPages(p => reorder(p, id, by))} />
             )}
+            {pages.length > 0 && (
+              <button type="button" data-amend-read disabled={busy} onClick={readNewForm}
+                style={{ ...button(true), width: '100%', marginTop: space.xs }}>
+                {busy ? 'Reading…' : 'Read the new form'}
+              </button>
+            )}
+            {readNote && <div data-amend-read-note style={{ ...text('caption'), color: colour.inkMuted, marginTop: space.xs }}>{readNote}</div>}
           </div>
 
           {gaps.length > 0 && (

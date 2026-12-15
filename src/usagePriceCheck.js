@@ -319,3 +319,67 @@ export function priceCheckResupply(resupply, book, { hospital = '', infer = fals
     listSuggests: elsewhere && checked.length ? { distributorKey: elsewhere, distributor: nameOf(elsewhere) } : null
   }
 }
+
+// ─── Not ours, and the codes the rep confirms (Brent, 15 Dec 2026) ──────────
+// "I gave you the price list as a single source of truth, if the codes do not
+// exist in the price list they are not ours and should be excluded" — Tulip's
+// usage had several hospital products the team had to exclude one by one.
+// A line the reader gave no distributor (its words name none of ours):
+//   - its code on one of our lists → that distributor's line;
+//   - one small slip from one distributor's list code → that code, put right;
+//   - otherwise, with a code, it is not ours: left off the usage silently
+//     (kept on the record as `notOurs`). A line with no code stays to review —
+//     nothing to judge it by.
+// A line naming one of our systems is never dropped, listed or not.
+export function splitNotOurs(items = [], book, { hospital = '' } = {}) {
+  if (!book) return { items, notOurs: [] }
+  const index = indexPriceBook(book)
+  const keep = []
+  const notOurs = []
+  for (const it of items) {
+    const dist = it?.distributorKey && it.distributorKey !== 'null' ? it.distributorKey : ''
+    const k = codeKey(it?.referenceCode)
+    if (it?.excluded || dist || !k) { keep.push(it); continue }
+    const owners = [...new Set((index.get(k) || []).map(h => distributorOfList(h.list)).filter(Boolean))]
+    let owner = owners.length === 1 ? owners[0] : ''
+    let line = it
+    if (!owner && !owners.length) {
+      const words = [it.description, it.size].filter(Boolean).join(' ')
+      const fits = Object.keys(DISTRIBUTOR_LISTS).filter(d => d !== 'dtbv')
+        .map(d => [d, listedCodeFor(it.referenceCode, d, book, index, { hospital, words, named: '' })])
+        .filter(([, fix]) => fix)
+      if (fits.length === 1) {
+        owner = fits[0][0]
+        line = { ...it, referenceCode: fits[0][1].code, codeAsRead: it.codeAsRead || it.referenceCode }
+      }
+    }
+    if (owners.length > 1) { keep.push(it); continue }
+    if (!owner) { notOurs.push(it); continue }
+    const reasons = (line.reviewReasons || []).filter(r => r !== 'distributor not identified')
+    keep.push({ ...line, distributorKey: owner, distributor: LABELS[owner] || owner, reviewReasons: reasons, manualReview: reasons.length > 0 })
+  }
+  return { items: keep, notOurs }
+}
+
+/**
+ * The lines the rep must confirm before the usage goes (Brent, 15 Dec 2026:
+ * "Auto correct and tell the rep they have the code wrong and the portal has
+ * corrected it. Verify with rep before they continue"; an unlisted code that
+ * names one of ours: "Keep it ask the rep"). `kind` is 'corrected' or
+ * 'unlisted'. A line the rep has answered carries `codeChecked`.
+ */
+export function codesToConfirm(items = []) {
+  const out = []
+  for (const it of items) {
+    if (!it || it.excluded || it.codeChecked) continue
+    if (it.codeAsRead && it.referenceCode && codeKey(it.codeAsRead) !== codeKey(it.referenceCode)) {
+      out.push({ id: it.id, kind: 'corrected', from: it.codeAsRead, to: it.referenceCode })
+      continue
+    }
+    const c = it.priceCheck
+    if (c?.status === 'not-listed' && codeKey(c.code) === codeKey(it.referenceCode)) {
+      out.push({ id: it.id, kind: 'unlisted', code: it.referenceCode, distributor: c.distributor || '' })
+    }
+  }
+  return out
+}

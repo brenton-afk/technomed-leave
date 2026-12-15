@@ -1613,6 +1613,34 @@ form" (`formOnly`) — Brent, same day: a Mariner quantity is Device's, so E4 is
 not told; with no earlier correction, everyone who had the usage and still has
 items on it. Changing the pages clears the preview.
 `api/amendRescan.test.js`.
+**Read the new form** (Brent, 15 Dec 2026, Tulip: the team removed the
+duplicate, deleted the Dropbox files by hand, rescanned, sent a test to
+themselves and forwarded it so DTBV did not get its form twice). In Amend,
+once pages are taken, **Read the new form** (`data-amend-read`) →
+`action=amend-read` (`handleAmendRead`): read like a scan (`readForm`,
+`normaliseCase`, `splitNotOurs`, the price check), then `mergeReread` in
+`api/_usageReread.js` (pure, `usageReread.test.js`) lays it over the usage as
+it went — matched by code, then lot, then name and size; matched lines keep
+their id and take the new quantity / size / code, lines gone from the form are
+taken off, new ones added. Nothing saved or sent; Check changes then shows
+each distributor's lines. The Boost / DTBV form pages it finds (`formPages`)
+are left out of the pages sent with the correction, so they never replace the
+usage scan or go again. A rescan with no item change no longer goes to DTBV
+unless their last correction did. **Resend to…** in Past scans
+(`data-resend-open`, `resendable` in `UsageScan.jsx`): one distributor the
+usage really went to, `action=email` with `only` and `confirmRepeat`, no
+pages — the filed scan, and for DTBV the filed allograft form
+(`dtbvFiledForm`), never marked TEST. **Remove duplicate deletes its Dropbox
+files** (`filesToDelete` in `api/_usageRemoveFiles.js`: the record's
+`filesSaved` in its folder, never a path another live record lists; to
+Dropbox's deleted files). **Not ours is left off** (same day: "if the codes do
+not exist in the price list they are not ours and should be excluded"):
+`splitNotOurs` in `src/usagePriceCheck.js` — a line no distributor was found
+for whose code is on no list (exactly, or one near code) is dropped from the
+scan (`caseRecord.notOurs`); a code on a list gives the line that distributor.
+**Every code put right or not on its list is asked** (`codesToConfirm`): the
+amber box asks "Yes — X is right" / "No — keep Y" or "The code is right", and
+Confirm and `action=save` (400 `codesUnchecked`) wait for every answer.
 
 ### Neurophys, a draggable Edit booking, and kit moves for a case (Toni, 4 Nov 2026)
 
@@ -3784,8 +3812,9 @@ in the note, never the repo. First use: Boost UltraFibres 2.5g (NCC90), 5.0g
 where blank; "✓ On the price list · Diplomat · QQ741"), `other-distributor`
 (the code is on another company's list → to review, "Send to E4 Surgical"
 button), `not-listed` ("check the code", with **Use {code}** when one is a
-single character away) — advisory, since lists are incomplete (Boost, some KT
-ranges). KT uses the RHH list at the RHH. Device Boost → Device's list; DTBV →
+single character away). The lists are the single source of truth (Brent,
+15 Dec 2026 — checked: every system we carry has its range; the gaps are a few
+unpriced rows, not missing products). KT uses the RHH list at the RHH. Device Boost → Device's list; DTBV →
 KT private. **Never a price** on the review or in any email. The line shows
 only while the code is the one checked (`priceCheckLine`).
 **A misread code is put right from the list, not offered** (Brent, 27 Nov
