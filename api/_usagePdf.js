@@ -7,19 +7,19 @@ import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
 // "Please get portal to date stamp the resupply sheet with date received and
 // uploaded by initials." A small boxed line in the top right of the first
 // page — "RECEIVED 20 Nov 2026 · TH" — the way the team stamps paper by hand.
-async function addStamp(pdf, lines) {
+async function addStamp(pdf, lines, { colour = rgb(0.094, 0.604, 0.522), down = 0, size: fontSize = 9 } = {}) {
   const page = pdf.getPages()[0]
   if (!page || !lines?.length) return
   const font = await pdf.embedFont(StandardFonts.HelveticaBold)
-  const size = 9
-  const pad = 5
+  const size = fontSize
+  const pad = Math.round(fontSize * 0.6)
   const width = Math.max(...lines.map(l => font.widthOfTextAtSize(l, size))) + pad * 2
   const height = lines.length * (size + 3) + pad * 2 - 3
   const { width: pw, height: ph } = page.getSize()
   const x = pw - width - 14
-  const y = ph - height - 10
-  const teal = rgb(0.094, 0.604, 0.522)
-  page.drawRectangle({ x, y, width, height, color: rgb(1, 1, 1), opacity: 0.92, borderColor: teal, borderWidth: 1.2 })
+  const y = ph - height - 10 - down * (height + 6)
+  const teal = colour
+  page.drawRectangle({ x, y, width, height, color: rgb(1, 1, 1), opacity: 0.92, borderColor: teal, borderWidth: size > 10 ? 2 : 1.2 })
   lines.forEach((l, i) => page.drawText(l, { x: x + pad, y: y + height - pad - size - i * (size + 3) + 2, size, font, color: teal }))
 }
 
@@ -113,7 +113,7 @@ function wrap(text, font, size, width) {
 const ansi = t => String(t).replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"')
   .replace(/[\u2013\u2014]/g, '-').replace(/\u00d7/g, 'x').replace(/[^\x20-\x7e\u00a0-\u00ff]/g, '?')
 
-async function addCorrectionsPage(pdf, { lines, by = '', at = new Date() }) {
+async function addCorrectionsPage(pdf, { lines, by = '', at = new Date(), title = 'Corrections made in the portal', intro = '' }) {
   const font = await pdf.embedFont(StandardFonts.Helvetica)
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold)
   const teal = rgb(0.094, 0.604, 0.522)
@@ -122,9 +122,9 @@ async function addCorrectionsPage(pdf, { lines, by = '', at = new Date() }) {
   const day = new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Hobart', day: 'numeric', month: 'short', year: 'numeric' }).format(at)
   let page = pdf.addPage([W, H])
   let y = H - M
-  page.drawText('Corrections made in the portal', { x: M, y: y - 16, size: 16, font: bold, color: teal })
+  page.drawText(ansi(title), { x: M, y: y - 16, size: 16, font: bold, color: teal })
   y -= 34
-  for (const l of wrap(ansi(`Read off the form above, then corrected on the review screen${by ? ` by ${by}` : ''} on ${day}. The usage was filed and sent as corrected.`), font, 10, W - M * 2)) {
+  for (const l of wrap(ansi(intro || `Read off the form above, then corrected on the review screen${by ? ` by ${by}` : ''} on ${day}. The usage was filed and sent as corrected.`), font, 10, W - M * 2)) {
     page.drawText(l, { x: M, y, size: 10, font, color: ink }); y -= 14
   }
   y -= 10
@@ -135,4 +135,29 @@ async function addCorrectionsPage(pdf, { lines, by = '', at = new Date() }) {
     for (const r of rows) { page.drawText(r, { x: M + 14, y, size: 10.5, font, color: ink }); y -= 15 }
     y -= 4
   }
+}
+
+// ─── The amended mark (Brent, 15 Dec 2026) ──────────────────────────────────
+// "It needs an amended mark on the scanned form in Dropbox." A usage
+// corrected after it went: a red AMENDED stamp on the first page (a second
+// amendment's sits under the first) and a last page saying what changed, who
+// and when. The form itself is left readable underneath.
+export function amendedStampLines({ at = new Date(), name = '', n = 1 } = {}) {
+  const day = new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Hobart', day: 'numeric', month: 'short', year: 'numeric' }).format(at)
+  const initials = String(name).trim().split(/\s+/).filter(Boolean).map(w => w[0].toUpperCase()).join('')
+  return [`AMENDED${n > 1 ? ` (${n})` : ''} ${day}`, `${initials ? `BY ${initials} - ` : ''}SEE END OF FORM`]
+}
+
+export async function markAmended(pdfBytes, { lines = [], by = '', at = new Date(), n = 1 } = {}) {
+  const pdf = await PDFDocument.load(new Uint8Array(pdfBytes), { ignoreEncryption: true })
+  const red = rgb(0.75, 0.16, 0.13)
+  await addStamp(pdf, amendedStampLines({ at, name: by, n }), { colour: red, down: Math.max(0, n - 1), size: 14 })
+  const day = new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Hobart', day: 'numeric', month: 'short', year: 'numeric' }).format(at)
+  await addCorrectionsPage(pdf, {
+    lines: lines.length ? lines : ['A new scan of the form; no change to the items'],
+    by, at,
+    title: `Amendment ${n} - ${day}`,
+    intro: `This usage was amended in the portal after it was sent${by ? `, by ${by}` : ''}, on ${day}. A correction went to the distributors below; the corrected sheet is filed beside this form.`
+  })
+  return Buffer.from(await pdf.save())
 }

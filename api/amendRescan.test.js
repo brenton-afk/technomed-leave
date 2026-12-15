@@ -22,13 +22,13 @@ vi.mock('./_email.js', () => ({
   sendBoostTrackingEmail: vi.fn(async () => ({ from: 'rep@example.test' }))
 }))
 vi.mock('./_usageExcel.js', () => ({ buildUsageWorkbook: vi.fn(async () => Buffer.from('x')) }))
-vi.mock('./_usagePdf.js', () => ({ buildScanPdf: vi.fn(async () => Buffer.from('p')) }))
+vi.mock('./_usagePdf.js', () => ({ buildScanPdf: vi.fn(async () => Buffer.from('p')), markAmended: vi.fn(async () => Buffer.from('marked')) }))
 vi.mock('./_googleCalendar.js', () => ({ markAttendance: vi.fn(async () => ({ updated: false })) }))
 vi.mock('./_anthropic.js', () => ({ streamClaude: vi.fn() }))
 vi.mock('./_dropbox.js', () => ({
   caseFolderPath: vi.fn(() => '/x'), saveUsageFiles: vi.fn(async () => ({ saved: [] })), dropboxConfigured: () => true,
   listFolder: vi.fn(), temporaryLink: vi.fn(), resourcesRoot: vi.fn(), usageRoot: vi.fn(), patientHistory: vi.fn(),
-  uploadFile: vi.fn(async () => ({})), caseFoldersOnDay: vi.fn(async () => [])
+  uploadFile: vi.fn(async () => ({})), caseFoldersOnDay: vi.fn(async () => []), downloadFile: vi.fn(async () => Buffer.from('pdf'))
 }))
 
 const { default: handler } = await import('./usage/agent.js')
@@ -107,5 +107,27 @@ describe('a rescan leaves DTBV alone (Brent, 15 Dec 2026)', () => {
     })
     const preview = await call('amend', { usageId: CASE.id, items: records.get(CASE.id).items, preview: true, rescan: true })
     expect(preview.data.changes.map(c => c.key)).toEqual(['signus'])
+  })
+})
+
+describe('an amendment without a rescan marks the filed scan (Brent, 15 Dec 2026)', () => {
+  it('reads the filed scan, marks it AMENDED and writes it back over itself', async () => {
+    const dbx = await import('./_dropbox.js')
+    records.set(CASE.id, CASE)
+    dbx.downloadFile.mockClear()
+    const r = await call('amend', { usageId: CASE.id, items: [{ ...CASE.items[0], quantity: 2 }] })
+    expect(r.status).toBe(200)
+    expect(dbx.downloadFile).toHaveBeenCalledWith(`${FOLDER}/Testcase_06112026_Thani_PLIF_CLV_Usage_Scan.pdf`, { portalFiled: true })
+    expect(r.data.results[0].ok).toBe(true)
+    expect(r.data.scanMarked).toBe(true)
+    const write = uploadFile.mock.calls.filter(([p]) => p.endsWith('_Usage_Scan.pdf')).at(-1)
+    expect(String(write[1])).toBe('marked')
+  })
+  it('a test send marks nothing', async () => {
+    const dbx = await import('./_dropbox.js')
+    records.set(CASE.id, CASE)
+    dbx.downloadFile.mockClear()
+    await call('amend', { usageId: CASE.id, items: [{ ...CASE.items[0], quantity: 2 }], testOnly: true })
+    expect(dbx.downloadFile).not.toHaveBeenCalled()
   })
 })

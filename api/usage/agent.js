@@ -23,7 +23,7 @@ import { normaliseCase, recomputeCase, normaliseItem, nameForDistributor, usageS
 import { DISTRIBUTORS, BOOST_TRACKING, groupByDistributor, ccFor, distributorName } from '../_distributors.js'
 import { buildUsageWorkbook } from '../_usageExcel.js'
 import { stockAfterUsage, stockAfterResupply } from '../_stockHooks.js'
-import { buildScanPdf, stampLines } from '../_usagePdf.js'
+import { buildScanPdf, stampLines, markAmended } from '../_usagePdf.js'
 import { loanStampFlags, stockConflicts, withStock } from '../../src/usageLoanCheck.js'
 import { quantityGaps, quantityGapMessage } from '../../src/usageItemCheck.js'
 import { splitBoostReadings, boostPagesFromWhole, cleanBoostPages, splitPages } from '../_boostPages.js'
@@ -1184,12 +1184,16 @@ async function handleAmend(req, res, session) {
   // version in its history. Attached to every correction.
   let scanPdf = null
   let scanFiled = ''
+  const amendLines = changes.flatMap(c => (c.lines || []).map(l => `${c.name}: ${l}`))
   if (newPages) {
     scanPdf = await buildScanPdf(newPages)
     if (!test && dropboxConfigured() && record.dropboxPath) {
       try {
         const name = `${record.folderName || amended.folderName}_Usage_Scan.pdf`
-        await uploadFile(`${record.dropboxPath.replace(/\/+$/, '')}/${name}`, scanPdf)
+        // Marked AMENDED on the filed copy (Brent, 15 Dec 2026).
+        let filedPdf = scanPdf
+        try { filedPdf = await markAmended(scanPdf, { lines: amendLines, by: session.name, n }) } catch (err) { console.error('Amended mark failed:', err.message) }
+        await uploadFile(`${record.dropboxPath.replace(/\/+$/, '')}/${name}`, filedPdf)
         scanFiled = name
       } catch (err) {
         console.error('Amended scan not filed:', err.message)
@@ -1237,6 +1241,27 @@ async function handleAmend(req, res, session) {
     }
   }
 
+  // No rescan: the form already filed is marked AMENDED, with a last page
+  // saying what the correction changed (Brent, 15 Dec 2026: "it needs an
+  // amended mark on the scanned form in Dropbox"). Only once a correction
+  // has really gone; never fatal. Dropbox keeps the unmarked version.
+  let scanMarked = Boolean(scanFiled)
+  if (!test && !newPages && dropboxConfigured() && record.dropboxPath && results.some(r => r.ok)) {
+    const name = `${record.folderName || amended.folderName}_Usage_Scan.pdf`
+    if ((record.filesSaved || []).includes(name)) {
+      try {
+        const path = `${record.dropboxPath.replace(/\/+$/, '')}/${name}`
+        const went = new Set(results.filter(r => r.ok).map(r => r.key))
+        const lines = changes.filter(c => went.has(c.key)).flatMap(c => (c.lines || []).map(l => `${c.name}: ${l}`))
+        const marked = await markAmended(await downloadFile(path, { portalFiled: true }), { lines, by: session.name, n })
+        await uploadFile(path, marked)
+        scanMarked = true
+      } catch (err) {
+        console.error('Filed scan not marked amended:', err.message)
+      }
+    }
+  }
+
   let saved = record
   if (!test) {
     // Onto the record as it is now: a send that finished while this amend
@@ -1256,7 +1281,7 @@ async function handleAmend(req, res, session) {
   }
   const failed = results.filter(r => !r.ok)
   return res.status(failed.length && failed.length === results.length ? 502 : 200)
-    .json({ changes, results, test, filed, scanFiled, scanAttached: Boolean(scanPdf), record: saved })
+    .json({ changes, results, test, filed, scanFiled, scanMarked, scanAttached: Boolean(scanPdf), record: saved })
 }
 
 // ─── files / open: browsing what was filed ─────────────────

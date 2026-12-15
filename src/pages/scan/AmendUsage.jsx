@@ -305,6 +305,7 @@ export default function AmendUsage({ usageId, user, onClose, onDone }) {
             )
           ))}
           {done.filed && <div style={{ ...text('caption'), color: colour.inkMuted }}>Corrected sheet filed in Dropbox beside the original.</div>}
+          {done.scanMarked && <div data-amend-marked style={{ ...text('caption'), color: colour.inkMuted }}>The scan in Dropbox is marked AMENDED, with a last page listing the changes.</div>}
           {done.scanAttached && <div data-amend-scan-sent style={{ ...text('caption'), color: colour.inkMuted }}>
             The new scan went with the correction{done.scanFiled ? ' and replaced the old scan in Dropbox' : ''}.
           </div>}

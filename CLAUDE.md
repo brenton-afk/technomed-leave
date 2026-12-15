@@ -1641,6 +1641,17 @@ scan (`caseRecord.notOurs`); a code on a list gives the line that distributor.
 **Every code put right or not on its list is asked** (`codesToConfirm`): the
 amber box asks "Yes — X is right" / "No — keep Y" or "The code is right", and
 Confirm and `action=save` (400 `codesUnchecked`) wait for every answer.
+**The filed scan is marked AMENDED** (Brent, 15 Dec 2026: "it needs an
+amended mark on the scanned form in Dropbox"). Once a real correction has gone
+(not a test), `markAmended` in `api/_usagePdf.js` draws a red boxed "AMENDED
+15 Dec 2026 / BY AV - SEE END OF FORM" on page 1 (a second amendment's under
+the first, "AMENDED (2)") and adds a last page "Amendment n - day" listing each
+distributor's changed lines, who and when; the form stays readable. Without a
+rescan the filed `{folder}_Usage_Scan.pdf` is read (`downloadFile`,
+`portalFiled`), marked and written back over itself (Dropbox keeps the
+unmarked version); with a rescan the new scan is marked before it is filed (the
+copy emailed to distributors is not). Never fatal; `scanMarked` on the answer,
+said on Amend's done screen (`data-amend-marked`). `api/usageAmendedMark.test.js`.
 
 ### Neurophys, a draggable Edit booking, and kit moves for a case (Toni, 4 Nov 2026)
 
