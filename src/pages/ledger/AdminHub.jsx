@@ -88,7 +88,7 @@ export default function AdminHub({ user, onBack, onNavigate }) {
         {data && (
           <>
             <div data-hub-stats style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: space.sm, marginBottom: space.md }}>
-              <Stat data-hub-stat="owed" label="Resupply owed" value={r.owed} tone={r.overdue ? 'danger' : r.owed ? 'warning' : 'good'}
+              <Stat data-hub-stat="owed" label="Resupply outstanding" value={r.owed} tone={r.overdue ? 'danger' : r.owed ? 'warning' : 'good'}
                 detail={r.overdue ? `${r.overdue} overdue · ${r.backorders} partial or back order` : r.backorders ? `${r.backorders} partial or back order` : 'Nothing overdue'}
                 onClick={tracker('owed')} />
               {c && (
@@ -113,7 +113,7 @@ export default function AdminHub({ user, onBack, onNavigate }) {
 
         <NavGroup label="Cases and resupply" first>
           <NavCard icon={IconCases} tint="teal" label="Case tracker" detail="Every case, live from the calendar and the scans — Toni's booking sheet" onClick={tracker('cases')} />
-          <NavCard icon={IconFile} tint="amber" label="Resupply owed" detail="By distributor, oldest first, overdue and chased" badge={r?.owed || undefined} onClick={tracker('owed')} />
+          <NavCard icon={IconFile} tint="amber" label="Resupply outstanding" detail="By distributor, oldest first, overdue and chased" badge={r?.owed || undefined} onClick={tracker('owed')} />
           <NavCard icon={IconScan} tint="sky" label="Scan a resupply" detail="Docket, packing slip or E4's reprint — it fills the tracker" onClick={scanResupply} />
         </NavGroup>
         <NavGroup label="Billing and commission">

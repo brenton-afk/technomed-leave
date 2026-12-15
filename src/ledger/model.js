@@ -525,7 +525,7 @@ export function distributorStatus(row, dist, { today = '' } = {}) {
   if (future) return { dist, name, state: 'booked', label: `${name} booked` }
   if (!field) return { dist, name, state: sent ? 'sent' : 'none', label: sent ? `${name} usage sent` : name }
   if (sent) return { dist, name, state: 'sent', label: `${name} usage sent`, from: 'usage' }
-  return { dist, name, state: 'owed', label: `${name} owed` }
+  return { dist, name, state: 'owed', label: `Waiting on ${name}` }
 }
 
 const isDoneWord = v => YES.test(clean(v)) || isNA(v)

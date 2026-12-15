@@ -214,7 +214,7 @@ export function OfficeHub({ user, onNavigate, treasury = false, events = false }
             {/* The Admin hub (Brent, 15 Dec 2026): cases, resupply, billing and Xero in one place. */}
             {office && (
               <NavCard icon={IconChart} label="Admin hub" tint="navy"
-                detail="Resupply owed, commission owed, cases complete — and every admin tool" onClick={go({ tab: 'office', sub: 'adminhub' })} />
+                detail="Resupply outstanding, commission owed, cases complete — and every admin tool" onClick={go({ tab: 'office', sub: 'adminhub' })} />
             )}
             {/* Case tracker (Brent, 10 Dec 2026): only when the server lets this person in. */}
             {caseTracker && (

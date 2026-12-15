@@ -4263,7 +4263,7 @@ billing and invoicing hub directly linked to Xero"; shown to Toni 15 Dec).
   **✓ COMPLETE** (`CompleteBadge`, `COMPLETE_GREEN` in `ledger/Chip.jsx` — a
   stronger green than Thani's or Gupta's wash), `data-complete`; **Hide
   complete** filter; "N of M cases done so far this month are complete" bar.
-- **Resupply owed** replaces the Back orders tab (`resupplyOwed`, `ledger=owed`,
+- **Resupply outstanding** (named so — "owed" read as us owing them; chips say "Waiting on Signus") replaces the Back orders tab (`resupplyOwed`, `ledger=owed`,
   Toni's "… Resup Outstanding" tabs): every case of the last 180 days
   (`OWED_SINCE_DAYS`) not all resupplied whose distributor is waiting (usage
   sent, nothing back), partial or on back order, by distributor, oldest first,

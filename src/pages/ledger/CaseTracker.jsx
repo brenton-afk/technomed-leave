@@ -41,7 +41,7 @@ const inputStyle = {
 const fmtDate = d => d ? `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(`${d}T00:00:00Z`).getUTCDay()]} ${dayMonth(d)}` : 'No date'
 
 function Tabs({ tab, setTab, isAdmin, counts }) {
-  const tabs = [['cases', 'Cases'], ['owed', `Resupply owed${counts.owed ? ` · ${counts.owed}` : ''}`],
+  const tabs = [['cases', 'Cases'], ['owed', `Resupply outstanding${counts.owed ? ` · ${counts.owed}` : ''}`],
     ...(isAdmin ? [['owing', 'Commissions owing'], ['reports', 'Sales reports']] : [])]
   return (
     <div role="tablist" style={{ display: 'flex', gap: space.xs, flexWrap: 'wrap' }}>
@@ -433,12 +433,12 @@ function CaseCards({ rows, today, isAdmin, onOpen }) {
 // every past case with a resupply still to come — nothing back yet, partial,
 // or on back order — by distributor, oldest first, fed by the resupply
 // scanner. Open a case to record what came or when it was chased.
-const OWED_WORDS = { owed: 'Waiting', partial: 'Partial', backorder: 'Back order' }
+const OWED_WORDS = { owed: 'Nothing back yet', partial: 'Partial', backorder: 'Back order' }
 function ResupplyOwed({ data, onOpen }) {
   const [dist, setDist] = useState('')
   if (!data) return <Card style={{ padding: space.lg }}><Skeleton /></Card>
   if (data.error) return <Banner tone="danger">{data.error}</Banner>
-  if (!data.items.length) return <EmptyState icon={IconFile} title="Nothing owed" detail="Every case in the last six months has had its resupply, or is marked all resupplied." />
+  if (!data.items.length) return <EmptyState icon={IconFile} title="Nothing outstanding" detail="Every case in the last six months has had its resupply, or is marked all resupplied." />
   const groups = DISTS.map(d => [d, data.items.filter(i => i.dist === d.key)]).filter(([, l]) => l.length)
   const shownGroups = dist ? groups.filter(([d]) => d.key === dist) : groups
   return (

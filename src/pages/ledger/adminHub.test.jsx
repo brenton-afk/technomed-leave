@@ -19,7 +19,7 @@ describe('Admin hub', () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => HUB })))
     const nav = vi.fn()
     const { container } = render(<AdminHub user={{ token: 't', email: 'toni@technomed.com.au' }} onBack={() => {}} onNavigate={nav} />)
-    await screen.findByText('Resupply owed', { selector: 'span' })
+    await screen.findByText('Resupply outstanding', { selector: 'span' })
     expect(container.querySelector('[data-hub-stat="owed"]').textContent).toMatch(/7.*3 overdue/)
     expect(container.querySelector('[data-hub-stat="complete"]').textContent).toMatch('4/10')
     fireEvent.click(container.querySelector('[data-hub-stat="owed"]'))
