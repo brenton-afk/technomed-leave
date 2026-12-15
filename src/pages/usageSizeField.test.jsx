@@ -41,3 +41,13 @@ describe('usage review: a quantity entered in the portal', () => {
     expect(src).toMatch(/data-qty-use disabled=\{!ok\}/)
   })
 })
+
+// Brent, 15 Dec 2026: Aimee's Forza XP code "28-31065" for 28-3140 — "flag it
+// with Aimee … that's why you have the price list to cross check".
+describe('usage review: codes put right from the price list', () => {
+  it('lists each one up front, the form\'s code beside the list\'s', () => {
+    expect(src).toMatch(/it\.codeAsRead && it\.referenceCode && it\.codeAsRead !== it\.referenceCode/)
+    expect(src).toMatch(/data-codes-corrected/)
+    expect(src).toMatch(/the form says <b>\{it\.codeAsRead\}<\/b>, the price list says <b>\{it\.referenceCode\}<\/b>/)
+  })
+})

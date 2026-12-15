@@ -1103,6 +1103,11 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
     // No quantity written on the form (Brent, 7 Dec 2026): nothing goes until
     // the form is filled in and scanned again — there is no tick to get past it.
     const noQuantity = quantityGaps(caseRecord.items)
+    // Codes the price list put right (Brent, 15 Dec 2026: Aimee's Forza XP
+    // "28-31065" for 28-3140 — "flag it with Aimee … that's why you have the
+    // price list to cross check"). Said up front so the rep sees what they
+    // wrote and what it is, never only in small print on the line.
+    const corrected = (caseRecord.items || []).filter(it => !it.excluded && it.codeAsRead && it.referenceCode && it.codeAsRead !== it.referenceCode)
     // An unsigned Boost / DTBV allograft form (Brent, 7 Dec 2026): only a
     // signed form, scanned again, gets past it.
     const unsignedForms = mustSign(caseRecord.unsignedForms)
@@ -1192,6 +1197,21 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
                 style={{ fontSize: 14, fontWeight: 700, padding: '10px 16px', minHeight: 44, borderRadius: 10, border: 'none', background: colour.danger, color: 'white', cursor: 'pointer', marginTop: 4 }}>
                 Scan the form again
               </button>
+            </div>
+          )}
+          {corrected.length > 0 && (
+            <div data-codes-corrected role="status" style={{ background: colour.warningSoft, border: `1px solid ${colour.warning}`, borderRadius: 12, padding: 14, marginBottom: 14 }}>
+              <div style={{ fontSize: 15, fontWeight: 700, color: colour.warning, marginBottom: 6 }}>
+                {corrected.length === 1 ? 'A code was wrong — put right from the price list' : `${corrected.length} codes were wrong — put right from the price list`}
+              </div>
+              {corrected.map(it => (
+                <div key={it.id} data-code-corrected style={{ fontSize: 13, color: NAVY, lineHeight: 1.5 }}>
+                  {it.productName || it.description || 'Item'}{it.size ? ` ${it.size}` : ''}: the form says <b>{it.codeAsRead}</b>, the price list says <b>{it.referenceCode}</b>
+                </div>
+              ))}
+              <div style={{ fontSize: 12, color: MUTED, lineHeight: 1.5, marginTop: 8 }}>
+                The usage goes with the price list's code. Check the sticker, and write the full code next time.
+              </div>
             </div>
           )}
           {/* A count that goes down. Previously this said how many items needed
