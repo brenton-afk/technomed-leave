@@ -610,7 +610,42 @@ export const OVERDUE_DAYS = 30
  * month is blank, from the column's own start (Oct 25, Dec 25 for Device and
  * Boost). OVERDUE past 30 days. Pure.
  */
-export function commissionsOwing(rows, { today }) {
+/**
+ * Why a distributor named on a case is owed no commission, or '' (Brent,
+ * 16 Dec 2026: Signus cases "outstanding for over 400 days" that never used
+ * Signus). Never when the usage went to them. Their resupply written n/a
+ * ("NA - no signus usage"); a system swapped on the day ("Diplomat + E4 BMD
+ * (Dip changed to Mariner)") where they are named only before "changed to";
+ * a removal with nothing resupplied. Pure.
+ */
+// The system a "changed to" swapped out: the words just before it, back to a
+// bracket or a dash ("(Dip changed to Mariner)"), else the first system named
+// ("Diplomat + E4 BMD - changed to Mariner"). Never one named after it.
+const names = (text, d) => DIST[d]?.pattern.test(text) || (d === 'signus' && /\bdip\b/i.test(text))
+function swappedOut(system, d) {
+  const at = system.search(/\bchanged\s+to\b/i)
+  if (at < 0) return false
+  if (names(system.slice(at), d)) return false
+  const before = system.slice(0, at)
+  const cut = Math.max(before.lastIndexOf('('), before.lastIndexOf(' - '))
+  const clause = cut >= 0 ? before.slice(cut + 1).trim() : ''
+  if (clause && clause !== '-') return names(clause, d)
+  const first = before.split(/\+|\/|,|\band\b/i)[0]
+  return names(first, d)
+}
+
+export function notOwedReason(row, d) {
+  if (row.scans?.[d]?.sent || row.scans?.[d]?.used) return ''
+  const field = fieldFor(d, 'resupply')
+  const value = field ? clean(shown(row, field)) : ''
+  if (value && isNA(value)) return 'Resupply n/a — nothing of theirs used'
+  if (swappedOut(String(shown(row, 'system') || ''), d)) return 'System changed on the day'
+  const words = `${shown(row, 'system')} ${shown(row, 'procedure')}`
+  if (/\b(?:removal|r\/o|romw|explant)\b/i.test(words) && !/\b(?:fusion|fixation|plif|tlif|acdf|alif|extension|revision|insertion)\b/i.test(words) && !value) return 'Removal — no implants used'
+  return ''
+}
+
+export function commissionsOwing(rows, { today, leftOut } = {}) {
   const out = []
   for (const row of rows) {
     if (!row.date || row.date > today || row.calendar?.cancelled) continue
@@ -620,6 +655,8 @@ export function commissionsOwing(rows, { today }) {
       if (clean(row.f?.[col.key])) continue
       const second = fieldFor(d, 'comms2')
       if (second && clean(row.f?.[second])) continue
+      const why = notOwedReason(row, d)
+      if (why) { if (leftOut) leftOut.push({ row, dist: d, field: col.key, why }); continue }
       const days = daysBetween(row.date, today)
       // Toni's three words (Commissions Owing): OVERDUE - chase past 30 days;
       // a case from an earlier month is expected on the next report; this

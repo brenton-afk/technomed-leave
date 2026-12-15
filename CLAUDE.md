@@ -4271,6 +4271,18 @@ billing and invoicing hub directly linked to Xero"; shown to Toni 15 Dec).
   it off (`withScans`).
 - **Commission owed in Toni's words**: `status` overdue ("OVERDUE — chase",
   past 30 days) / expect ("Expect next report", an earlier month) / notdue.
+  **An interactive list** (Brent, 16 Dec 2026: "not really useful laid out like
+  that"): tabs Overdue — chase / Expect next report / Not due yet / All with
+  counts (`data-owing-tab`), a chip per distributor, a search, cases grouped by
+  surgery month; **Invoiced…** on a line offers this and the last two months in
+  Toni's form ("DEC-26", `data-owing-month-pick`) or **No usage — not owed**,
+  saved to the commission cell through `ledger=save` and the line goes.
+  **Not owed** (same day: Signus cases "outstanding for over 400 days"):
+  `notOwedReason` — never when the usage went to them; their resupply written
+  n/a; the system swapped on the day ("Diplomat + E4 BMD (Dip changed to
+  Mariner)", `swappedOut`: the words before "changed to" back to a bracket or
+  dash, else the first system named); a removal with nothing resupplied. Those
+  are folded under **Left out — not owed** (`leftOut` on `ledger=owing`).
 - **Case billing on the case**: `withScans` keeps `usageIds`; CaseSheet's
   **Case billing** section (`data-case-billing`, admins and office admins)
   prices each usage through `billing=case` — per distributor amount, lines

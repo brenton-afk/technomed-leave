@@ -58,3 +58,29 @@ describe('office admin (Toni)', () => {
     expect(isOfficeAdmin('')).toBe(false)
   })
 })
+
+describe('commission not owed (16 Dec 2026)', () => {
+  const today2 = '2026-12-16'
+  const owed = rows => commissionsOwing(rows, { today: today2 }).map(o => `${o.row.f.patient}:${o.dist}`)
+  it('leaves out a system swapped on the day, n/a resupply and a removal', () => {
+    const left = []
+    const rows = [
+      c('2025-10-06', { patient: 'Aa', system: 'Diplomat + E4 BMD (Dip changed to Mariner)' }),
+      c('2025-10-08', { patient: 'Bb', system: 'Diplomat + E4 BMD - changed to Mariner' }),
+      c('2025-11-06', { patient: 'Cc', system: 'Diplomat removal' }),
+      c('2025-12-01', { patient: 'Dd', system: 'Diplomat', signusResupply: 'NA - no signus usage' }),
+      c('2025-12-19', { patient: 'Ee', system: 'Diplomat' })
+    ]
+    const list = commissionsOwing(rows, { today: today2, leftOut: left })
+    const keys = list.map(o => `${o.row.f.patient}:${o.dist}`)
+    expect(keys).toContain('Ee:signus')
+    expect(keys).toContain('Aa:e4')
+    expect(keys).toContain('Bb:e4')
+    expect(keys).not.toContain('Aa:signus')
+    expect(keys).not.toContain('Bb:signus')
+    expect(keys).not.toContain('Cc:signus')
+    expect(keys).not.toContain('Dd:signus')
+    expect(left.map(l => l.why)).toEqual(expect.arrayContaining(['System changed on the day', 'Removal — no implants used']))
+    expect(owed([c('2026-11-01', { system: 'Diplomat removal' }, { scans: { signus: { sent: '2026-11-02' } } })])).toEqual(['Testcase:signus'])
+  })
+})

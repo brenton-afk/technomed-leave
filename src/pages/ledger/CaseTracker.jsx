@@ -14,7 +14,7 @@ import { useLiveRefresh } from '../../liveRefresh.js'
 import { todayStr } from '../../clinicalPlan/week.js'
 import {
   DISTS, shown, distributorsOn, distributorStatus, matchesSearch, needsSomething, monthLabel, stepMonth,
-  normaliseHospital, dayMonth, OVERDUE_DAYS, isComplete, RESUPPLY_OVERDUE_DAYS
+  normaliseHospital, dayMonth, OVERDUE_DAYS, isComplete, RESUPPLY_OVERDUE_DAYS, DIST, monthOf
 } from '../../ledger/model.js'
 import CaseSheet from './CaseSheet.jsx'
 import SalesReports from './SalesReports.jsx'
@@ -214,7 +214,7 @@ export default function CaseTracker({ user, onBack, startTab = 'cases' }) {
         )}
 
         {tab === 'owed' && <ResupplyOwed data={summary.owed} onOpen={openCase} />}
-        {tab === 'owing' && isAdmin && <Owing data={summary.owing} onOpen={openCase} />}
+        {tab === 'owing' && isAdmin && <Owing data={summary.owing} onOpen={openCase} call={call} onChanged={() => setSummary(x => ({ ...x, owed: null }))} />}
         {tab === 'reports' && isAdmin && <SalesReports call={call} onMarked={() => { setSummary({ owed: null, owing: null }); load() }} />}
       </Body>
 
@@ -480,38 +480,135 @@ function ResupplyOwed({ data, onOpen }) {
   )
 }
 
-// Toni's three words (Commissions Owing).
-const OWING_WORDS = { overdue: 'OVERDUE — chase', expect: 'Expect next report', notdue: 'Not due yet' }
+// Commission owed, as a list to work through (Brent, 16 Dec 2026: "not really
+// useful laid out like that … more an interactive list"). Toni's three
+// statuses as tabs with counts (Overdue first), a chip per distributor, a
+// search, the cases grouped by surgery month, and on each line the months to
+// tap: "Invoiced in DEC-26" writes the commission cell and takes it off the
+// list. Cases the rules say owe nothing are folded under "Left out".
+const OWING_TABS = [['overdue', 'Overdue — chase'], ['expect', 'Expect next report'], ['notdue', 'Not due yet'], ['all', 'All']]
+const MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
+// Toni's own form, "NOV-26".
+const commsWord = m => `${MON[Number(m.slice(5, 7)) - 1]}-${m.slice(2, 4)}`
 
-function Owing({ data, onOpen }) {
+function Owing({ data, onOpen, call, onChanged }) {
+  const [status, setStatus] = useState('overdue')
+  const [dist, setDist] = useState('')
+  const [q, setQ] = useState('')
+  const [done, setDone] = useState({})
+  const [picking, setPicking] = useState('')
+  const [err, setErr] = useState('')
+  const [showLeft, setShowLeft] = useState(false)
+  useEffect(() => { if (data?.items && !data.items.some(i => i.status === 'overdue')) setStatus(s => (s === 'overdue' ? 'all' : s)) }, [data])
   if (!data) return <Card style={{ padding: space.lg }}><Skeleton /></Card>
   if (data.error) return <Banner tone="danger">{data.error}</Banner>
-  if (!data.items.length) return <EmptyState icon={IconFile} title="No commission owing" detail="Every case since each commission column began has its month recorded." />
-  const groups = DISTS.map(d => [d, data.items.filter(i => i.dist === d.key)]).filter(([, l]) => l.length)
+  const key = i => `${i.row.id}|${i.dist}`
+  const live = data.items.filter(i => !done[key(i)])
+  const byStatus = st => live.filter(i => st === 'all' || i.status === st)
+  const inStatus = byStatus(status)
+  const dists = DISTS.filter(d => inStatus.some(i => i.dist === d.key))
+  const list = inStatus.filter(i => (!dist || i.dist === dist) && matchesSearch(i.row, q))
+  const months = [...new Set(list.map(i => i.row.date.slice(0, 7)))].sort().reverse()
+  const today = data.today || todayStr()
+  const choices = [0, -1, -2].map(n => stepMonth(today.slice(0, 7), n))
+
+  async function mark(i, word) {
+    setErr('')
+    const body = { month: monthOf(i.row.date), id: i.row.id, field: i.field, value: word, expect: '' }
+    if (i.row.virtual) body.seed = { eventId: i.row.eventId, date: i.row.date, ...Object.fromEntries(['patient', 'procedure', 'system', 'supply', 'hospital', 'surgeon'].map(k => [k, shown(i.row, k)])) }
+    setDone(d => ({ ...d, [key(i)]: word })); setPicking('')
+    try { await call('save', { method: 'POST', body }); onChanged?.() } catch (e) {
+      setDone(d => { const n = { ...d }; delete n[key(i)]; return n })
+      setErr(e.status === 409 ? 'Someone changed that case meanwhile — open it to see.' : e.message)
+    }
+  }
+
   return (
-    <div data-owing style={{ display: 'grid', gap: space.lg }}>
-      <div style={{ ...text('caption'), color: colour.inkFaint }}>A case is overdue {OVERDUE_DAYS} days after the surgery with no commission month written.</div>
-      {groups.map(([d, list]) => (
-        <section key={d.key} data-owing-group={d.key}>
-          <div style={{ ...text('micro'), color: colour.inkFaint, textTransform: 'uppercase', marginBottom: space.sm }}>
-            {d.name} · {list.length}{list.some(i => i.overdue) ? ` · ${list.filter(i => i.overdue).length} overdue` : ''}
-          </div>
-          <div style={{ background: colour.surface, border: border.hairline, borderRadius: radius.card }}>
-            {list.map((i, n) => (
-              <button key={`${i.row.id}-${i.dist}`} onClick={() => onOpen(i.row)}
-                style={{ display: 'flex', width: '100%', gap: space.sm, alignItems: 'center', justifyContent: 'space-between', padding: `${space.sm}px ${space.md}px`,
-                  border: 'none', borderTop: n ? border.hairlineSoft : 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left', font: 'inherit' }}>
-                <span style={{ minWidth: 0, ...text('body'), color: colour.ink, overflowWrap: 'anywhere' }}>
-                  {shown(i.row, 'patient')} · {shown(i.row, 'surgeon')} · {i.row.date ? fmtDate(i.row.date) : ''}
-                </span>
-                <span data-overdue={i.overdue ? 'yes' : 'no'} data-owing-status={i.status || ''} style={{ ...text('caption'), fontWeight: 700, whiteSpace: 'nowrap', color: i.overdue ? colour.danger : i.status === 'expect' ? colour.warning : colour.inkFaint }}>
-                  {OWING_WORDS[i.status] || (i.overdue ? 'OVERDUE' : '')} · {i.days} days
-                </span>
-              </button>
-            ))}
-          </div>
+    <div data-owing style={{ display: 'grid', gap: space.md }}>
+      <div role="tablist" data-owing-tabs style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        {OWING_TABS.map(([id, label]) => {
+          const n = byStatus(id).length
+          const on = status === id
+          const red = id === 'overdue' && n > 0
+          return (
+            <button key={id} type="button" role="tab" aria-selected={on} data-owing-tab={id} onClick={() => { setStatus(id); setDist('') }}
+              style={{ ...filterChip, ...text('bodyStrong'), padding: '6px 12px', background: on ? (red ? colour.danger : colour.navy) : colour.surface,
+                color: on ? colour.surface : red ? colour.danger : colour.ink, borderColor: on ? 'transparent' : red ? colour.danger : colour.inkFainter }}>
+              {label} · {n}
+            </button>
+          )
+        })}
+      </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+        {dists.map(d => (
+          <FilterButton key={d.key} data-owing-dist={d.key} on={dist === d.key} onClick={() => setDist(dist === d.key ? '' : d.key)}>
+            {d.name} · {inStatus.filter(i => i.dist === d.key).length}
+          </FilterButton>
+        ))}
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search surname, surgeon…" aria-label="Search commission owed"
+          data-owing-search style={{ ...inputStyle, flex: '1 1 160px' }} />
+      </div>
+      {err && <Banner tone="danger">{err}</Banner>}
+      {Object.keys(done).length > 0 && <div data-owing-done style={{ ...text('caption'), color: COMPLETE_GREEN }}>✓ {Object.keys(done).length} marked invoiced this visit.</div>}
+      {!list.length && <EmptyState icon={IconFile} title={live.length ? 'Nothing here' : 'No commission owed'} detail={live.length ? 'Try another tab or distributor.' : 'Every case since each commission column began has its month recorded.'} />}
+      {months.map(m => {
+        const rowsM = list.filter(i => i.row.date.startsWith(m))
+        return (
+          <section key={m} data-owing-month={m}>
+            <div style={{ ...text('micro'), color: colour.inkFaint, textTransform: 'uppercase', marginBottom: 6 }}>{monthLabel(m)} · {rowsM.length}</div>
+            <div style={{ background: colour.surface, border: border.hairline, borderRadius: radius.card, overflow: 'hidden' }}>
+              {rowsM.map((i, n) => (
+                <div key={key(i)} data-owing-row={i.status} style={{ borderTop: n ? border.hairlineSoft : 'none', borderLeft: `4px solid ${caseColours(i.row).bar}`, padding: `${space.sm}px ${space.md}px` }}>
+                  <div style={{ display: 'flex', gap: space.sm, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                    <button type="button" onClick={() => onOpen(i.row)} style={{ border: 'none', background: 'transparent', padding: 0, cursor: 'pointer', textAlign: 'left', font: 'inherit', minWidth: 0, flex: '1 1 200px' }}>
+                      <span style={{ ...text('bodyStrong'), color: colour.ink }}>{shown(i.row, 'patient')}</span>{' '}
+                      <span style={{ ...text('body'), color: caseColours(i.row).ink }}>{shown(i.row, 'surgeon')}</span>
+                      <span style={{ ...text('caption'), color: colour.inkFaint }}> · {fmtDate(i.row.date)} · {normaliseHospital(shown(i.row, 'hospital')).code || shown(i.row, 'hospital')}</span>
+                    </button>
+                    <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                      <span style={{ ...text('caption'), fontWeight: 700, padding: '1px 8px', borderRadius: radius.pill, background: colour.canvas, color: colour.inkMuted }}>{DIST[i.dist]?.name || i.dist}</span>
+                      <span data-overdue={i.overdue ? 'yes' : 'no'} data-owing-status={i.status} style={{ ...text('caption'), fontWeight: 700, whiteSpace: 'nowrap', color: i.overdue ? colour.danger : i.status === 'expect' ? colour.warning : colour.inkFaint }}>{i.days} days</span>
+                      <button type="button" data-owing-mark onClick={() => setPicking(p => (p === key(i) ? '' : key(i)))}
+                        style={{ ...filterChip, background: picking === key(i) ? colour.navy : colour.surface, color: picking === key(i) ? colour.surface : colour.navy, borderColor: colour.navy }}>
+                        Invoiced…
+                      </button>
+                    </span>
+                  </div>
+                  {picking === key(i) && (
+                    <div data-owing-months style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6, alignItems: 'center' }}>
+                      <span style={{ ...text('caption'), color: colour.inkMuted }}>On {DIST[i.dist]?.name}'s commission invoice for</span>
+                      {choices.map(cm => (
+                        <button key={cm} type="button" data-owing-month-pick={commsWord(cm)} onClick={() => mark(i, commsWord(cm))}
+                          style={{ ...filterChip, background: COMPLETE_GREEN, color: '#ffffff' }}>{commsWord(cm)}</button>
+                      ))}
+                      <button type="button" data-owing-no-usage onClick={() => mark(i, 'NO USAGE')}
+                        style={{ ...filterChip, background: colour.surface, color: colour.ink, borderColor: colour.inkFainter }}>No usage — not owed</button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+        )
+      })}
+      {data.leftOut?.length > 0 && (
+        <section data-owing-left>
+          <button type="button" onClick={() => setShowLeft(v => !v)} style={{ ...filterChip, background: colour.surface, color: colour.inkMuted, borderColor: colour.inkFainter }}>
+            {showLeft ? '▾' : '▸'} Left out — not owed · {data.leftOut.length}
+          </button>
+          {showLeft && (
+            <div style={{ marginTop: 6, background: colour.surface, border: border.hairline, borderRadius: radius.card }}>
+              {data.leftOut.map((i, n) => (
+                <button key={`${i.row.id}|${i.dist}`} type="button" onClick={() => onOpen(i.row)}
+                  style={{ display: 'block', width: '100%', textAlign: 'left', font: 'inherit', border: 'none', borderTop: n ? border.hairlineSoft : 'none', background: 'transparent', padding: `${space.sm}px ${space.md}px`, cursor: 'pointer' }}>
+                  <span style={{ ...text('body'), color: colour.ink }}>{shown(i.row, 'patient')} · {shown(i.row, 'surgeon')} · {fmtDate(i.row.date)} · {DIST[i.dist]?.name}</span>
+                  <span style={{ ...text('caption'), color: colour.inkFaint }}> — {i.why}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </section>
-      ))}
+      )}
     </div>
   )
 }

@@ -235,7 +235,9 @@ export function ledgerStore(deps = {}) {
 
     async owing() {
       const { rows, today: t } = await this.everything()
-      return { today: t, items: commissionsOwing(rows, { today: t }) }
+      const leftOut = []
+      const items = commissionsOwing(rows, { today: t, leftOut })
+      return { today: t, items, leftOut }
     },
 
     /**
