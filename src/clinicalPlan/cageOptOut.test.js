@@ -24,3 +24,10 @@ describe('no cage for this case', () => {
     expect(cageApplies('C5/6 ACDF')).toBe(false)
   })
 })
+
+describe('another company cage on the booking', () => {
+  it('a Cascadia booking gets no Global BMD PLIF', () => {
+    const kit = 'Diplomat / Cascadia; Lumus MRI; (Spinal)'
+    expect(kitWithAutoCage({ procedure: 'L5/S1 PLIF', kit, surgeon: 'Ibbett', hospital: 'CLV' })).toBe(kit)
+  })
+})

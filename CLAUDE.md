@@ -2222,7 +2222,7 @@ ran the rule again). `cases/CageOptOut.jsx`
 case" into the notes (`notesWithCageOptOut`, read by `OPTED_OUT`) and takes the
 cage off the kit (`kitWithoutCage`). In Edit booking, removing the cage in the
 kit picker ticks it by itself. Ibbett has no PLIF row in `SURGEON_SYSTEMS`, so
-she gets the default. `clinicalPlan/cageOptOut.test.js`.
+she gets the default. **Another company's cage counts** (same day: Shipp's CNS email booked Stryker's Cascadia, which `HAS_CAGE` did not know, so Global BMD PLIF went on beside it) — Cascadia, Aleutian, Concorde, Coroent, Cougar and our other cages are now read as a cage. `clinicalPlan/cageOptOut.test.js`.
 
 ### Two-stage cases, and Forza at RHH (Brent, 27 Nov 2026)
 

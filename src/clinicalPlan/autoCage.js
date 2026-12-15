@@ -15,8 +15,10 @@ import { isCranialCase } from './cranial.js'
 import { SURGEON_SYSTEMS } from './systemSuggestions.js'
 
 const INTERBODY = /\b(?:p\s*\/\s*tlif|plif|tlif|posterior\s+lumbar\s+interbody|transforaminal(?:\s+lumbar)?\s+interbody)\b/i
-// A cage already on the kit line, by system or by word.
-const HAS_CAGE = /\b(?:global\s*(?:bmd)?|bmd|e4\s*bmd|forza|mobis|catenary|cages?|interbody|tritanium|peek|spacer|capstone|crescent|sovereign)\b/i
+// A cage already on the kit line, by system or by word. Another company's
+// cage counts too (Brent, 15 Dec 2026: Ibbett's PLIF uses Stryker's Cascadia,
+// which the portal did not know, so Global BMD PLIF was added beside it).
+const HAS_CAGE = /\b(?:global\s*(?:bmd)?|bmd|e4\s*bmd|forza|mobis|catenary|cages?|interbody|tritanium|peek|spacer|capstone|crescent|sovereign|cascadia|aleutian|concorde|coroent|cougar|pillar|lonestar|shoreline|cylox|catenary)\b/i
 const OPTED_OUT = /\bno\s+(?:plif\s+|tlif\s+)?cages?\b|\bcages?\s+(?:is\s+|are\s+)?not\s+(?:required|needed|req'?d)\b/i
 
 export const CAGE_SYSTEMS = ['Global BMD PLIF', 'Forza XP', 'MOBIS']
