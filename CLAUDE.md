@@ -1457,7 +1457,20 @@ one level its screws are put there to start with. The text reads "C5/6: …". **
 (Brent, 24 Nov 2026: "we don't need a registrar text message for calvary
 bookings, only for RHH") — `isRhhCase` in `UsageScan.jsx` gates it on the
 Done screen; `registrarRhhOnly.test.jsx`. Consultant titles are guessed
-only where known (`SURGEON_TITLES`). Still a draft for the phone's messaging
+only where known (`SURGEON_TITLES`).
+**Read my screw card** (Brent, 15 Dec 2026: "track the positions of screws as
+we go … staff write them down on a piece of card … take a photo … upload that
+to the registrar text"; RHH only, the photo not kept). A button on the
+registrar text (`data-read-screw-card`, a camera input) shrinks the photo and
+POSTs it to `action=screw-card` on `api/usage/agent.js` → `readScrewCard` in
+`api/_screwCard.js` (one vision call, nothing stored or logged) →
+`cleanCard` in `src/screwCard.js` (pure): levels in spine order, "3.5x16" →
+"3.5 x 16mm", an X → no screw. The form takes the card's levels
+(`cardLevelText`, "C3-T2") and fills each Left / Right box (`cardScrews`),
+every box still editable; `cardVsUsage` compares sizes with the usage's bone
+screws (set screws / caps left out) and shows **The card and the usage don't
+match** (`data-screw-card-mismatch`) size by size. `src/screwCard.test.js`,
+`api/screwCard.test.js`, `scan/screwCardButton.test.jsx`. Still a draft for the phone's messaging
 app, never a send.
 
 ### A usage line must carry its code and size (Brent, 9 Nov 2026)

@@ -12,6 +12,7 @@ import {
   claimUsageSend, releaseUsageSend, releaseResupply, getUsageRecordsBulk
 } from '../_redis.js'
 import { mergeReread } from '../_usageReread.js'
+import { readScrewCard } from '../_screwCard.js'
 import { filesToDelete } from '../_usageRemoveFiles.js'
 import {
   RESUPPLY_PROMPT, normaliseResupply, documentKindOf, documentKindOfPages, candidateCases, compareResupply, findCases,
@@ -128,6 +129,7 @@ export default async function handler(req, res) {
     if (action === 'record') return await handleRecord(req, res)
     if (action === 'amend') return await handleAmend(req, res, session)
     if (action === 'amend-read') return await handleAmendRead(req, res, session)
+    if (action === 'screw-card') return await handleScrewCard(req, res)
     if (action === 'boost-form') return await handleBoostForm(req, res, session)
     if (action === 'remove-duplicate') return await handleRemoveDuplicate(req, res, session)
     if (action === 'mark-sent') return await handleMarkSent(req, res, session)
@@ -1087,6 +1089,17 @@ async function handleRecord(req, res) {
 // over the usage as it went (api/_usageReread.js). Nothing is saved or sent:
 // Amend shows the changes and the rep sends the correction. The Boost and
 // DTBV form pages are named so the screen leaves them out of the correction.
+// ─── screw-card: read the card of screws by level (Brent, 15 Dec 2026) ──────
+// One photo in, levels out. Nothing is stored or logged — the photo is read
+// and dropped (api/_screwCard.js).
+async function handleScrewCard(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+  const [page] = validatePages([req.body?.page].filter(Boolean))
+  if (page.mediaType === 'application/pdf') throw badRequest('Take a photo of the card')
+  const card = await readScrewCard(page)
+  return res.status(200).json({ card })
+}
+
 async function handleAmendRead(req, res, session) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   if (!process.env.ANTHROPIC_API_KEY) throw badRequest('Scanning is not switched on for this deployment.')

@@ -1,8 +1,20 @@
-import React, { useMemo, useState } from 'react'
+import React, { useMemo, useRef, useState } from 'react'
 import { colour, text, space, radius } from '../../design/tokens.js'
 import { registrarDraft, registrarMessage, levelsFrom, discLevelsFrom, isScrewFixation, smsLink } from '../../usageText.js'
 import { systemsInKit } from '../../clinicalPlan/systems.js'
 import { inventoryFor } from '../../clinicalPlan/inventory.js'
+import { cardScrews, cardLevelText, cardVsUsage, sizeWords } from '../../screwCard.js'
+import { shrink } from '../../chat/photo.js'
+
+/** A Blob's base64, without the data: prefix. */
+function base64Of(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result).split(',')[1] || '')
+    reader.onerror = () => reject(new Error('That photo could not be read'))
+    reader.readAsDataURL(blob)
+  })
+}
 
 // ─── The text for the registrar ──────────────────────────────────────────────
 // Brent, 4 Nov 2026: "really basic … Pt, system name, screws used (the portal
@@ -16,7 +28,7 @@ import { inventoryFor } from '../../clinicalPlan/inventory.js'
 // blank is left out. Still a draft, never a send: the phone's own messaging app
 // opens with it, and the rep chooses who it goes to.
 
-export default function RegistrarText({ caseRecord, booking }) {
+export default function RegistrarText({ caseRecord, booking, user }) {
   const start = useMemo(
     () => registrarDraft(caseRecord, caseRecord?.items || [], booking, { systemsInKit, inventoryFor }),
     [caseRecord, booking])
@@ -27,6 +39,35 @@ export default function RegistrarText({ caseRecord, booking }) {
   // ALIF gets none unless the rep asks for them (Brent, 9 Nov 2026).
   const [screwRows, setScrewRows] = useState(() => isScrewFixation(booking?.procedure || caseRecord?.procedure || ''))
   const set = (key, value) => { setCopied(false); setD(c => ({ ...c, [key]: value })) }
+
+  // The screw card (Brent, 15 Dec 2026): a photo of the card staff fill in as
+  // the screws go in, read into the levels below. The photo is not kept.
+  const cardInput = useRef(null)
+  const [card, setCard] = useState({ busy: false, error: '', read: null })
+  const readCard = async file => {
+    if (!file) return
+    setCard({ busy: true, error: '', read: null })
+    try {
+      const { blob } = await shrink(file, { maxSide: 1800, quality: 0.85 })
+      const res = await fetch('/api/usage/agent?action=screw-card', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${user?.token || ''}` },
+        body: JSON.stringify({ page: { mediaType: 'image/jpeg', data: await base64Of(blob) } })
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.card) throw new Error(data.error || 'The card could not be read — try again, or type the sizes in.')
+      const read = data.card
+      if (!read.levels?.length) throw new Error(read.unsure || 'No levels were found on that photo — try again, or type the sizes in.')
+      setCopied(false)
+      setScrewRows(true)
+      setLevelText(cardLevelText(read))
+      setD(c => ({ ...c, screws: cardScrews(read) }))
+      setCard({ busy: false, error: '', read })
+    } catch (err) {
+      setCard({ busy: false, error: err.message || 'The card could not be read.', read: null })
+    }
+  }
+  const mismatch = card.read ? cardVsUsage(card.read, caseRecord?.items || []) : []
   const levels = screwRows ? levelsFrom(levelText) : []
   // An ACDF / ALIF reads by disc level, no sides (Aimee, 7 Dec 2026).
   const discs = screwRows ? [] : discLevelsFrom(levelText)
@@ -58,6 +99,33 @@ export default function RegistrarText({ caseRecord, booking }) {
         {field('consultant', 'Consultant', 'e.g. Mr Fowler')}
       </div>
       {field('system', 'System', 'e.g. Signus Diplomat')}
+
+      <input ref={cardInput} type="file" accept="image/*" capture="environment" hidden style={{ fontSize: 16 }}
+        data-screw-card-input onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; readCard(f) }} />
+      <button type="button" data-read-screw-card disabled={card.busy} onClick={() => cardInput.current?.click()} style={{
+        width: '100%', minHeight: 44, marginBottom: space.sm, borderRadius: radius.control, cursor: card.busy ? 'default' : 'pointer',
+        border: `1px dashed ${colour.accent}`, background: colour.accentSoft, ...text('bodyStrong'), color: colour.accent
+      }}>{card.busy ? 'Reading the card…' : (card.read ? '📷 Read another screw card' : '📷 Read my screw card')}</button>
+      {card.error && (
+        <div data-screw-card-error style={{ ...text('caption'), color: colour.danger, marginBottom: space.sm }}>{card.error}</div>
+      )}
+      {card.read && (
+        <div data-screw-card-read style={{ ...text('caption'), color: colour.inkFaint, marginBottom: space.sm }}>
+          ✓ {card.read.levels.length} level{card.read.levels.length === 1 ? '' : 's'} read from the card — check each box below. The photo is not kept.
+          {card.read.unsure ? <div style={{ color: colour.warning }}>Not sure of: {card.read.unsure}</div> : null}
+        </div>
+      )}
+      {mismatch.length > 0 && (
+        <div data-screw-card-mismatch style={{
+          padding: space.sm, marginBottom: space.sm, borderRadius: radius.control,
+          background: colour.warningSoft, border: `1px solid ${colour.warning}`, ...text('caption'), color: colour.ink
+        }}>
+          <b>The card and the usage don't match</b> — check the card and the usage form:
+          {mismatch.map(m => (
+            <div key={m.size}>{sizeWords(m.size)}: {m.card} on the card, {m.usage} on the usage</div>
+          ))}
+        </div>
+      )}
 
       {!screwRows && (
         <button type="button" data-add-screw-levels onClick={() => { setCopied(false); setScrewRows(true) }} style={{

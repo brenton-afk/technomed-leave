@@ -1680,7 +1680,7 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
               action=boost-form stay for now, unreachable. */}
           {caseRecord && isRhhCase(caseRecord) && (
             <RegistrarText key={caseRecord.id || caseRecord.folderName}
-              caseRecord={caseRecord} booking={result.attendance?.booking || null} />
+              caseRecord={caseRecord} booking={result.attendance?.booking || null} user={user} />
           )}
           {/* Holding a loan kit for the next case, priority tags, or where it
               goes now (Brent, 21 Nov 2026). Not for a test send. */}
