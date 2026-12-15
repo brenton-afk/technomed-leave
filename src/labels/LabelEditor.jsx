@@ -105,7 +105,7 @@ function LogoLibrary({ logos, mode, onPick, onUpload, onClose }) {
   )
 }
 
-export default function LabelEditor({ user, label: initial, logos, onLogosChange, swatches = [], onClose, onSaved, onPrint }) {
+export default function LabelEditor({ user, label: initial, logos, onLogosChange, swatches = [], onClose, onSaved, onPrint, onDelete }) {
   const token = user?.token
   const canvasEl = useRef(null)
   const wrapRef = useRef(null)
@@ -135,6 +135,9 @@ export default function LabelEditor({ user, label: initial, logos, onLogosChange
   const [message, setMessage] = useState(null)
   const [conflict, setConflict] = useState(null)
   const [confirmLeave, setConfirmLeave] = useState(false)
+  // Delete the whole design (admins only — the studio passes onDelete only to them).
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [backToken, setBackToken] = useState(1)
   const [undoState, setUndoState] = useState({ canUndo: false, canRedo: false })
   const [wide, setWide] = useState(() => typeof window !== 'undefined' && window.innerWidth >= 980)
@@ -863,6 +866,9 @@ export default function LabelEditor({ user, label: initial, logos, onLogosChange
           <span style={{ ...text('caption'), color: colour.inkFaint, minWidth: 44 }}>{Math.round((zoom.z / (96 / 25.4)) * 100)}%</span>
           {sep}
           <button data-editor-print onClick={() => onPrint?.({ ...initial, id: meta.id, version: meta.version, name, check, items: readItems() })} style={tool()}>Print…</button>
+          {onDelete && meta.id && (
+            <button data-editor-delete disabled={deleting} onClick={() => setConfirmDelete(true)} style={{ ...tool(), color: colour.danger }}>Delete label</button>
+          )}
           <button data-editor-save disabled={saving} onClick={() => save()} style={{ ...btn, ...face.primary, opacity: saving ? 0.6 : 1 }}>{saving ? 'Saving…' : 'Save'}</button>
         </div>
         {/* Insert and arrange */}
@@ -931,6 +937,28 @@ export default function LabelEditor({ user, label: initial, logos, onLogosChange
               setPanel(null)
               if (panel === 'replace') swapLogo(logo); else addLogo(logo)
             }} />
+        )}
+        {confirmDelete && (
+          <div data-confirm-delete role="alertdialog" aria-label="Delete this label" style={{ position: 'fixed', inset: 0, zIndex: 3500, background: 'rgba(15,30,43,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: space.lg }}>
+            <div style={{ background: colour.surface, borderRadius: radius.sheet, padding: space.xl, maxWidth: 420 }}>
+              <div style={{ ...text('title'), color: colour.ink, marginBottom: space.sm }}>Delete this label?</div>
+              <div style={{ ...text('body'), color: colour.inkMuted, marginBottom: space.lg }}>“{name}” comes out of Label Studio for everyone. It is kept on the deleted list, so it can be brought back if needed.</div>
+              <div style={{ display: 'flex', gap: space.sm, flexWrap: 'wrap' }}>
+                <button data-delete-confirm disabled={deleting} onClick={async () => {
+                  setDeleting(true)
+                  try {
+                    await onDelete({ ...initial, id: meta.id, name })
+                    setConfirmDelete(false)
+                    onClose()
+                  } catch (err) {
+                    setConfirmDelete(false)
+                    setMessage({ tone: 'danger', text: `Not deleted — ${err.message}` })
+                  } finally { setDeleting(false) }
+                }} style={{ ...btn, background: colour.danger, color: '#ffffff', border: 'none' }}>{deleting ? 'Deleting…' : 'Yes, delete it'}</button>
+                <button data-delete-cancel onClick={() => setConfirmDelete(false)} style={{ ...btn, ...face.secondary }}>Keep it</button>
+              </div>
+            </div>
+          </div>
         )}
         {confirmLeave && (
           <div data-confirm-leave role="alertdialog" aria-label="Unsaved changes" style={{ position: 'fixed', inset: 0, zIndex: 3500, background: 'rgba(15,30,43,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: space.lg }}>

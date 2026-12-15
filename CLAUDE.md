@@ -3928,6 +3928,11 @@ die-cut gloss labels.
 - Library (`LabelStudio.jsx`): search name / REF / rebate code / brand / any
   word (`matchesSearch`), sort by name or recently changed (`tm_labels_sort`),
   New label (`blankLabel`, 70.7 × 23), Duplicate, Delete (asked once).
+  **Delete label inside the editor too** (Brent, 15 Dec 2026): admins see
+  `data-editor-delete` in the editor's top bar once the design is saved; asked
+  once (`data-confirm-delete`), it is the same `labels=delete` (kept on
+  `labels:deleted`), the editor closes and the card leaves the library.
+  `labels/editorDelete.test.jsx`.
 - Tests: `src/labels/model.test.js`, `snap.test.js`, `fit.test.js`, `fabricAdapter.test.js`
   (node; real Fabric via `fabric/node` when node-canvas is installed — it is
   fabric's optional dependency — else skipped), `api/labels.test.js`.

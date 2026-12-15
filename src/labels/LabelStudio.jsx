@@ -190,7 +190,13 @@ export default function LabelStudio({ user }) {
           <LabelEditor user={user} label={editing} logos={logos} onLogosChange={setLogos} swatches={swatches}
             onClose={() => setEditing(null)}
             onSaved={saved => { upsert(saved); setQueue(q => q.map(j => (j.label.id === saved.id ? { ...j, label: saved } : j))) }}
-            onPrint={current => { setPrintFromQueue(false); setPrintJobs([{ label: current, qty: 1 }]) }} />
+            onPrint={current => { setPrintFromQueue(false); setPrintJobs([{ label: current, qty: 1 }]) }}
+            onDelete={admin ? async current => {
+              await deleteLabel(token, current.id)
+              setLabels(list => (list || []).filter(l => l.id !== current.id))
+              setQueue(q => q.filter(j => j.label.id !== current.id))
+              setNotice(`Deleted “${current.name}”.`)
+            } : null} />
         </Suspense>
       )}
       {tidying && (
