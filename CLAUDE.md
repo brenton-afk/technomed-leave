@@ -1010,6 +1010,11 @@ involves a loan set"). `noticesFor` returns nothing for a changed/moved
 booking unless its date or hospital changed; a new booking and a
 cancellation still offer as before, and loan-set emails keep their own rules
 (new set, set changed, date/hospital changed, no longer needed).
+**…except a supplier the edit brings onto the case** (Brent, 15 Dec 2026: an
+RHH ACDF changed to Lonestar "didn't ask me to notify KT medical"): a rule
+that did not match the booking before and does now (its hospital the booking's
+hospital now) is offered a **New booking** notice, whatever else changed
+(`newlyOn` in `noticesFor`). `api/bookingNoticesNewSupplier.test.js`.
 
 **Every notice lists the case in one order** (Brent, 18 Nov 2026):
 Patient, Surgeon, Date, Hospital, Procedure, then Kit (booking notices,

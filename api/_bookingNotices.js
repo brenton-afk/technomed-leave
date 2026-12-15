@@ -375,12 +375,21 @@ export function noticesFor({ kind, before, after, eventId, settings }) {
   // spelling, list order, time on the same day or a kit edit offers no
   // booking notice; a change of loan set is the loan emails' business
   // (loanRequestsFor, hospitalLoanNoticesFor), which follow their own rules.
-  if ((kind === 'changed' || kind === 'moved') && !changes.some(c => c.key === 'date' || c.key === 'hospital')) return []
+  // Except a supplier the edit brings onto the case (Brent, 15 Dec 2026: a
+  // booking changed to Lonestar "didn't ask me to notify KT medical. It needs
+  // to if we change bookings to KT medical systems"): to them it is a new
+  // booking, offered as one, whatever else changed.
+  const edited = kind === 'changed' || kind === 'moved'
+  const moved = changes.some(c => c.key === 'date' || c.key === 'hospital')
 
   const contacts = new Map(settings.contacts.map(c => [c.id, c]))
   const out = []
   for (const rule of settings.rules) {
-    if (!rule.events.includes(kind)) continue
+    const newlyOn = edited && before && !ruleMatches(rule, before) && ruleMatches(rule, after) &&
+      (!rule.hospital || after.hospital === rule.hospital)
+    if (edited && !moved && !newlyOn) continue
+    const ruleKind = newlyOn ? 'new' : kind
+    if (!rule.events.includes(ruleKind)) continue
     // Judged on the booking as it now stands. It used to be before OR after,
     // so a case switched from Diplomat to Mariner still offered Signus a
     // "booking changed" email — telling them about a case that is no longer
@@ -396,17 +405,17 @@ export function noticesFor({ kind, before, after, eventId, settings }) {
     const contact = contacts.get(rule.contactId)
     if (!contact) continue
 
-    const title = `${WORD[kind]} — ${subject.patient || 'patient TBC'} ${shortDate(subject.date)} ${subject.hospital}`
+    const title = `${WORD[ruleKind]} — ${subject.patient || 'patient TBC'} ${shortDate(subject.date)} ${subject.hospital}`
     // Patient, surgeon, date, hospital, procedure, kit (Brent, 18 Nov 2026).
     const field = key => FIELDS.find(([k]) => k === key)
     const rows = [['Patient', subject.patient || 'To be confirmed']]
       .concat(NOTICE_ORDER.map(key => { const [, label] = field(key); return [label, key === 'date' ? shortDate(subject[key]) : subject[key]] }))
-    const changeLines = changes.map(c => `${c.label}: ${c.key === 'date' ? shortDate(c.was) : c.was} → ${c.key === 'date' ? shortDate(c.now) : c.now}`)
+    const changeLines = newlyOn ? [] : changes.map(c => `${c.label}: ${c.key === 'date' ? shortDate(c.was) : c.was} → ${c.key === 'date' ? shortDate(c.now) : c.now}`)
     const text = [
       `Hi ${contact.name.split(/[\s(/]/)[0]} team,`, '',
       kind === 'cancelled' ? 'This booking has been cancelled.'
-        : kind === 'new' ? 'A new case has been booked.' : 'This booking has changed.',
-      ...(rule.ask && kind === 'new' ? ['', rule.ask] : []),
+        : ruleKind === 'new' ? 'A new case has been booked.' : 'This booking has changed.',
+      ...(rule.ask && ruleKind === 'new' ? ['', rule.ask] : []),
       ...(changeLines.length ? ['', ...changeLines] : []),
       '', ...rows.map(([l, v]) => `${l}: ${v || '—'}`)
     ].join('\n')
@@ -414,15 +423,15 @@ export function noticesFor({ kind, before, after, eventId, settings }) {
     // shell, label and signature go on in sendBookingNotice.
     const html = [
       para(`Hi ${contact.name.split(/[\s(/]/)[0]} team,`),
-      para(kind === 'cancelled' ? 'This booking has been cancelled.' : kind === 'new' ? 'A new case has been booked.' : 'This booking has changed.', { strong: kind === 'cancelled' }),
-      rule.ask && kind === 'new' ? para(rule.ask) : '',
+      para(kind === 'cancelled' ? 'This booking has been cancelled.' : ruleKind === 'new' ? 'A new case has been booked.' : 'This booking has changed.', { strong: kind === 'cancelled' }),
+      rule.ask && ruleKind === 'new' ? para(rule.ask) : '',
       bullets(changeLines),
       factsPanel(rows.map(([l, v]) => [l, v || '—']))
     ].join('\n')
     out.push({ ruleId: rule.id, contactId: contact.id, name: contact.name, to: contact.to, cc: contact.cc,
-      subject: title, text, html, badge: WORD[kind], autoSend: rule.autoSend, eventId, kind,
+      subject: title, text, html, badge: WORD[ruleKind], autoSend: rule.autoSend, eventId, kind: ruleKind,
       // For the sent-email log: which email, without the patient.
-      label: [`${WORD[kind]} → ${contact.name}`, subject.surgeon, subject.hospital, shortDate(subject.date)].filter(Boolean).join(' · ') })
+      label: [`${WORD[ruleKind]} → ${contact.name}`, subject.surgeon, subject.hospital, shortDate(subject.date)].filter(Boolean).join(' · ') })
   }
   return out
 }
