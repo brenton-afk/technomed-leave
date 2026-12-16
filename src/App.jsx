@@ -384,7 +384,10 @@ export default function App() {
   const back = useCallback(() => {
     // A screen opened from the Admin hub goes back to the hub, not to Office
     // (Brent, 16 Dec 2026: "its not laid out well").
-    const hub = navRef.current.from === 'adminhub' ? { tab: 'office', sub: 'adminhub' } : { tab: navRef.current.tab, sub: null }
+    const from = navRef.current.from
+    const hub = from === 'adminhub' ? { tab: 'office', sub: 'adminhub' }
+      : from === 'billing' ? { tab: 'office', sub: 'billing', from: 'adminhub' }
+        : { tab: navRef.current.tab, sub: null }
     if (!backTo(hub)) setNav(hub)
   }, [])
 
@@ -543,7 +546,8 @@ export default function App() {
         case 'adminhub': return <AdminHub user={user} onBack={back} onNavigate={navigate} />
         case 'invoices': return <OfficeInvoices user={user} onBack={back} />
         // Case billing, every usage line priced from the price lists (Brent, 10 Dec 2026).
-        case 'billing': return <CaseBilling user={user} onBack={back} />
+        case 'billing': return <CaseBilling user={user} onBack={back}
+          onOpenInvoices={() => navigate({ tab: 'office', sub: 'invoices', from: 'billing' })} />
         // Policies and procedures from Dropbox (Brent, 1 Dec 2026).
         case 'policies': return <Policies user={user} onBack={back} />
         // Meetings, out of Projects into a section of their own (Brent, 7 Dec 2026).

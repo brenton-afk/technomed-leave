@@ -126,14 +126,12 @@ export default function AdminHub({ user, onBack, onNavigate }) {
           <NavCard icon={IconFile} tint="amber" label="Resupply outstanding" detail="By distributor, oldest first, overdue and chased" badge={r?.owed || undefined} onClick={tracker('owed')} />
           <NavCard icon={IconScan} tint="sky" label="Scan a resupply" detail="Docket, packing slip or E4's reprint — it fills the tracker" onClick={scanResupply} />
         </NavGroup>
-        <NavGroup label="Billing and commission">
+        <NavGroup label="Billing, invoices and commission">
           <NavCard icon={IconWallet} tint="amber" label="Case billing" detail="Every usage priced from the price lists" onClick={go({ tab: 'office', sub: 'billing' })} />
-          <NavCard icon={IconChart} tint="navy" label="Check a sales report" detail="Upload a distributor's report — unbilled, double billed, wrong price, owed" onClick={tracker('reports')} />
-          <NavCard icon={IconFile} tint="slate" label="Commission owed" detail="Cases with no commission month yet" badge={c?.overdue || undefined} onClick={tracker('owing')} />
-        </NavGroup>
-        <NavGroup label="Xero">
           <NavCard icon={IconWallet} tint="teal" label="Invoices, POs and quotes" detail="Calvary POs to invoice, supplier quotes → PO, self-funding quotes, accounts@" onClick={go({ tab: 'office', sub: 'invoices' })} />
+          <NavCard icon={IconChart} tint="navy" label="Check a sales report" detail="Upload a distributor's report — unbilled, double billed, wrong price, owed" onClick={tracker('reports')} />
           {admin && <NavCard icon={IconFile} tint="navy" label="Brainlab invoice" detail="Each month's AIRO and navigation cases" onClick={section('brainlab')} />}
+          <NavCard icon={IconFile} tint="slate" label="Commission owed" detail="Cases with no commission month yet" badge={c?.overdue || undefined} onClick={tracker('owing')} />
           {commissions && <NavCard icon={IconChart} tint="navy" label="Commission pay run" detail="Mat's, Jeremy's and Toni's commission, worked out from Xero before the 1st" onClick={section('commissions')} />}
         </NavGroup>
         {admin && (

@@ -4258,6 +4258,12 @@ billing and invoicing hub directly linked to Xero"; shown to Toni 15 Dec).
   tracker who is not an office admin still gets Case tracker on Office. Every
   screen opened from the hub carries `from: 'adminhub'`, so its back arrow (App
   `back`, and AdminPortal's `onExit`) returns to the hub, not to Office.
+  **Invoices, POs and quotes sit with Case billing** (Brent, 16 Dec 2026):
+  in the hub's **Billing, invoices and commission** group right under Case
+  billing (the Xero group is gone; Brainlab invoice and Commission pay run are
+  there too), and as a row at the top of the Case billing screen
+  (`onOpenInvoices`, `data-billing-invoices`, opened with `from: 'billing'` so
+  back returns to Case billing).
 - **Office → Admin hub** (`sub: 'adminhub'`, `pages/ledger/AdminHub.jsx`,
   `ledger=hub` → `store.hub`, one read): the flow (booking → usage → resupply →
   billing → sales report → commission), tiles for Resupply owed (overdue,

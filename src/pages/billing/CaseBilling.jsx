@@ -8,9 +8,9 @@
 // with the reason — never guessed. The spreadsheet is made on the phone.
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { Page, Header, Body, Banner, Button, EmptyState, Skeleton, Card, Overlay } from '../../design/Shell.jsx'
+import { Page, Header, Body, Banner, Button, EmptyState, Skeleton, Card, Overlay, NavCard } from '../../design/Shell.jsx'
 import { colour, text, space, radius, border, elevation } from '../../design/tokens.js'
-import { IconFile } from '../../design/icons.jsx'
+import { IconFile, IconWallet } from '../../design/icons.jsx'
 import { useIsDesktop } from '../../design/viewport.js'
 import { useBackLayer } from '../../backButton.js'
 import { todayStr } from '../../clinicalPlan/week.js'
@@ -35,7 +35,7 @@ async function fetchMonth(user, month, fresh) {
   return json
 }
 
-export default function CaseBilling({ user, onBack }) {
+export default function CaseBilling({ user, onBack, onOpenInvoices }) {
   const desktop = useIsDesktop()
   const [month, setMonth] = useState(() => todayStr().slice(0, 7))
   const [data, setData] = useState(null)
@@ -82,9 +82,17 @@ export default function CaseBilling({ user, onBack }) {
   const t = data?.totals
   return (
     <Page className={desktop ? 'tm-wide' : ''}>
-      <Header eyebrow="Office · draft · only you" title="Case billing" onBack={onBack} compact
+      <Header eyebrow="Admin hub" title="Case billing" onBack={onBack} compact
         subtitle="Every usage line priced from the distributor price lists" />
       <Body>
+        {/* Invoices, POs and quotes live with Case billing (Brent, 16 Dec 2026). */}
+        {onOpenInvoices && (
+          <div data-billing-invoices style={{ marginBottom: space.md }}>
+            <NavCard icon={IconWallet} tint="teal" label="Invoices, POs and quotes"
+              detail="Calvary POs to invoice, supplier quotes → PO, self-funding and instrument quotes, accounts@"
+              onClick={onOpenInvoices} />
+          </div>
+        )}
         <div data-billing-controls style={{ display: 'flex', flexWrap: 'wrap', gap: space.sm, alignItems: 'center', marginBottom: space.md }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: space.xs }}>
             <button aria-label="Previous month" data-month-prev onClick={() => setMonth(m => stepMonth(m, -1))} style={arrow}>‹</button>
