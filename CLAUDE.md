@@ -3526,6 +3526,7 @@ is reminded"): with a quote on the booking, the subject starts "SELF FUNDING –
 the body has a bold line asking them to bill as quoted, and the panel's first row
 is "Self funding: Yes — quote QU-… attached" (`selfFunding` on `sendUsageEmail` /
 `usageEmailContent`; "attached" only when the PDF could be read).
+**The quote is found even when its filed copy is not** (Brent, 16 Dec 2026: Freshney's usage went with QU-0508 named but not attached — the quote was sent on 4 Dec, before the portal noted where it files each PDF): `quotePdfForUsage` in `_quoteAuto.js` tries the filed copy, then fetches the quote from Xero by its number (sent quotes only). `api/quotePdfForUsage.test.js`.
 **Boost is never discounted** (same day): `isBoostLine` in `_quoteAuto.js` —
 `checkPlan` gives a Boost line 0% whatever the template carries, and Device's
 Boost heads-up says no discount applies. `api/selfFundingUsageEmail.test.js`. Any staff member may open

@@ -3,7 +3,7 @@ import { askClaude } from './_anthropic.js'
 import { listQuoteRequests } from './_quoteRequests.js'
 import { quoteTemplates, quotesFor, findContacts, createDraftQuote, updateDraftQuote, getQuote, quotePdf, markQuoteSent } from './_xeroAccounting.js'
 import { DISTRIBUTORS, detectDistributor, distributorsForKit } from './_distributors.js'
-import { ensureFolder, uploadFile, dropboxConfigured, caseFolderPath, caseFoldersOnDay } from './_dropbox.js'
+import { ensureFolder, uploadFile, dropboxConfigured, caseFolderPath, caseFoldersOnDay, downloadFile } from './_dropbox.js'
 import { buildFolderName, monthFolder, knownSurgeon } from './_usageCase.js'
 import { sendBookingNotice, escapeHtml } from './_email.js'
 import { priceList, listPrice } from './_priceList.js'
@@ -319,6 +319,30 @@ export async function quoteFilePath(number) {
   // Only a quote this portal filed: in a self-funding quotes folder, or in a
   // case folder under its own name ("… Self Funding Quote QU0509.pdf").
   return typeof path === 'string' && (/self[\s-]*funding quotes?\//i.test(path) || /self funding quote qu-?\d+\.pdf$/i.test(path)) && /\.pdf$/i.test(path) ? path : null
+}
+
+/**
+ * The quote PDF to go with a usage (Brent, 16 Dec 2026: Freshney's usage went
+ * without QU-0508 — it was sent on 4 Dec, before the portal noted where each
+ * quote PDF is filed, and the path it worked out afterwards did not open).
+ * The PDF the portal filed first; if that cannot be found or read, the quote
+ * itself from Xero by its number — only a quote Xero has as sent. Base64, or
+ * null.
+ */
+export async function quotePdfForUsage(number, deps = {}) {
+  const want = String(number || '').toUpperCase()
+  if (!QUOTE_NUMBER.test(want)) return null
+  const d = {
+    filedPath: quoteFilePath, download: p => downloadFile(p, { portalFiled: true }),
+    quotes: () => quotesFor(CUSTOMER), pdf: quotePdf, log: (...a) => console.error(...a), ...deps
+  }
+  try {
+    const path = await d.filedPath(want)
+    if (path) return Buffer.from(await d.download(path)).toString('base64')
+  } catch (err) { d.log('filed quote not read, asking Xero:', err.message) }
+  const bare = n => String(n || '').toUpperCase().replace(/-/g, '')
+  const q = (await d.quotes()).find(x => bare(x.number) === bare(want) && SENT.has(x.status))
+  return q ? d.pdf(q.id) : null
 }
 
 // A sent quote marks its booking "Self funding: QU-0492" (Toni via Brent,

@@ -769,9 +769,9 @@ async function handleEmail(req, res, session) {
   const quoteNumber = String(record.selfFundingQuote || '').toUpperCase()
   if (quoteNumber && dropboxConfigured()) {
     try {
-      const { quoteFilePath } = await import('../_quoteAuto.js')
-      const path = await quoteFilePath(quoteNumber)
-      if (path) quotePdf = { filename: `Self funding quote ${quoteNumber}.pdf`, content: (await downloadFile(path, { portalFiled: true })).toString('base64') }
+      const { quotePdfForUsage } = await import('../_quoteAuto.js')
+      const content = await quotePdfForUsage(quoteNumber)
+      if (content) quotePdf = { filename: `Self funding quote ${quoteNumber}.pdf`, content }
     } catch (err) {
       console.error('self-funding quote not attached:', err.message)
     }
