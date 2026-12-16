@@ -183,6 +183,43 @@ export function onCallAdHoc(email) {
 }
 
 /**
+ * Days on which everyone paid on-call types their own on-call hours (Brent,
+ * 16 Dec 2026, Aimee: "My timesheet … has locked in that I'm on call this
+ * weekend instead of from the 22nd to 27th 7am" — "we have different on call
+ * periods coming up because of Christmas so all staff need the ability to
+ * adjust their on call base rate hours for the Christmas period"). Inside a
+ * window the row starts from the roster and what is typed stands, blank
+ * included; outside it the roster decides, as before. Erin sees every day
+ * that differs from the roster before she approves.
+ */
+export const ON_CALL_OPEN = [
+  { from: '2026-12-14', to: '2027-01-10', why: 'Christmas' }
+]
+
+export function onCallOpenOn(day) {
+  return ON_CALL_OPEN.some(w => day >= w.from && day <= w.to)
+}
+
+/**
+ * The on-call row for a window day as the person left it, and the days it
+ * differs from the roster. `typed` is the row sent; days outside a window are
+ * left to the roster.
+ */
+export function openOnCall(typed, roster, days) {
+  const byDay = {}
+  const changed = []
+  for (const d of days || []) {
+    if (!onCallOpenOn(d)) continue
+    const v = Number(typed?.[d])
+    const own = v > 0 && v <= 24 ? v : 0
+    if (own) byDay[d] = own
+    const was = Number(roster?.[d]) || 0
+    if (own !== was) changed.push({ day: d, hours: own, roster: was })
+  }
+  return { byDay, changed }
+}
+
+/**
  * Whether this person is paid call-ins (Brent, 14 Nov 2026: "call ins … are
  * only for April, Ben, Mat and Aimee"). `paidCallIns` in staffConfig.js.
  */

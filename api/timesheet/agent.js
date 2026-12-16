@@ -29,7 +29,7 @@ import { toilBalanceFor, compareWithXero, toilLedgerFor, leaveOnDays } from '../
 import { normaliseEntries, validate, totals } from '../_timesheetValidate.js'
 import { toilOverflow, overtimeOverflow, overtimeToToil, contractFor, toilSplit } from '../../src/timesheetRules.js'
 import {
-  onCallHoursFor, totalHours as onCallTotal, paidOnCall, paysCallIns, claimedWeekends, onCallAdHoc
+  onCallHoursFor, totalHours as onCallTotal, paidOnCall, paysCallIns, claimedWeekends, onCallAdHoc, openOnCall, onCallOpenOn
 } from '../../src/clinicalPlan/onCall.js'
 import { callInsFor, COVERED_HOURS } from '../../src/clinicalPlan/callIn.js'
 import { periodFor, currentPeriod, recentPeriods, isValidPeriodStart, periodChoices } from '../_fortnight.js'
@@ -422,7 +422,7 @@ async function handleSubmit(req, res, session) {
       toilTaken: totalOf(toilTaken),
       overtimeClaim: overtimeClaim ? { hours: overtimeClaim.hours } : null,
       toilBanked: overflow.moved.length ? overflow.excess : 0,
-      warnings: [...check.warnings, ...(roster.warning ? [roster.warning] : []), ...roster.claimed.map(claimWarning)],
+      warnings: [...check.warnings, ...(roster.warning ? [roster.warning] : []), ...roster.claimed.map(claimWarning), ...(roster.changed?.length ? [openChangeWarning(roster.changed)] : [])],
       totals: check.totals
     })
   }
@@ -447,6 +447,7 @@ async function handleSubmit(req, res, session) {
     days: period.days,
     entries,
     onCallClaimed: roster.claimed,
+    ...(roster.changed?.length ? { onCallChanged: roster.changed } : {}),
     categories: categories.map(c => ({ key: c.key, label: c.label, unit: c.unit, earningsRateID: c.earningsRateID })),
     totals: check.totals,
     warnings: [
@@ -456,6 +457,7 @@ async function handleSubmit(req, res, session) {
       ...(overtimeClaim ? [`${overtimeClaim.hours}h over the ${overtimeClaim.limit}h fortnight claimed as overtime at double time — needs Erin's approval`] : []),
       ...(roster.warning ? [roster.warning] : []),
       ...roster.claimed.map(claimWarning),
+      ...(roster.changed?.length ? [openChangeWarning(roster.changed)] : []),
       ...(xero.skipped ? [xero.existingDraft
         ? `Xero already has a ${String(xero.existingDraft.status || 'draft').toLowerCase()} timesheet for ${staff.name} this fortnight — delete it in Xero so the salary is paid as normal`
         : (xero.refusedRateIds || []).length
@@ -540,7 +542,7 @@ export async function withRosterOnCall(entries, staff, period, read = periodEven
   const out = { ...entries }
   const typed = out.on_call || {}
   delete out.on_call
-  if (!paidOnCall(staff.email)) return { entries: out, warning: '', claimed: [] }
+  if (!paidOnCall(staff.email)) return { entries: out, warning: '', claimed: [], changed: [] }
   let byDay = {}
   let warning = ''
   try {
@@ -560,17 +562,26 @@ export async function withRosterOnCall(entries, staff, period, read = periodEven
       .map(([d, v]) => [d, Number(v)]))
     const merged = { ...byDay, ...own }
     if (Object.keys(merged).length) out.on_call = merged
-    return { entries: out, warning, claimed: [] }
+    return { entries: out, warning, claimed: [], changed: [] }
   }
-  const claim = claimedWeekends(typed, byDay, period.days)
-  const merged = { ...claim.byDay, ...byDay }
+  // Over Christmas (Brent, 16 Dec 2026) what the person typed stands on
+  // those days, blank included; Erin sees each day that differs from the
+  // roster. See ON_CALL_OPEN in src/clinicalPlan/onCall.js.
+  const open = openOnCall(typed, byDay, period.days)
+  const outside = obj => Object.fromEntries(Object.entries(obj).filter(([d]) => !onCallOpenOn(d)))
+  const claim = claimedWeekends(outside(typed), outside(byDay), period.days.filter(d => !onCallOpenOn(d)))
+  const merged = { ...claim.byDay, ...outside(byDay), ...open.byDay }
   if (Object.keys(merged).length) out.on_call = merged
-  return { entries: out, warning, claimed: claim.weekends }
+  return { entries: out, warning, claimed: claim.weekends, changed: open.changed }
 }
 
 const shortDay = d => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
 
 /** The line Erin sees for each weekend claimed off the roster. */
+/** Erin's line for on-call hours changed from the roster over Christmas. */
+export const openChangeWarning = changed => `On-call hours changed from the roster over Christmas (${changed
+  .map(c => `${shortDay(c.day)} ${c.hours}h${c.roster ? `, roster ${c.roster}h` : ''}`).join('; ')}) — check before approving`
+
 export const claimWarning = w => `On call ${shortDay(w.from)} – ${shortDay(w.to)} (${w.hours}h) claimed — not on the roster, check before approving`
 
 /**

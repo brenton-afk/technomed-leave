@@ -6,7 +6,7 @@ import { useIsDesktop } from '../design/viewport.js'
 import { toilOverflow, overtimeOverflow, overtimeKeyOf, contractFor, fortnightBalance, spreadShortfall } from '../timesheetRules.js'
 import { holidaysAmong } from '../publicHolidays.js'
 import { workPatternFor } from '../staffConfig.js'
-import { weekendDaysOf, onCallAdHoc } from '../clinicalPlan/onCall.js'
+import { weekendDaysOf, onCallAdHoc, onCallOpenOn } from '../clinicalPlan/onCall.js'
 import { TOIL_TAKEN, earnsToil, totalOf, toilTakenCheck } from '../timesheetLeave.js'
 
 
@@ -507,7 +507,11 @@ export default function Timesheets({ user, onBack, actAs = null }) {
               const roster = d.onCall.byDay || {}
               const kept = Object.fromEntries(Object.entries(prev.on_call || {})
                 .filter(([day, v]) => Number(v) > 0 && !roster[day]))
-              return { ...prev, on_call: { ...kept, ...roster } }
+              // Over Christmas (16 Dec 2026) the person's own hours stand —
+              // a 0 they typed included; the roster only fills untouched days.
+              const own = Object.fromEntries(Object.entries(prev.on_call || {})
+                .filter(([day]) => onCallOpenOn(day)))
+              return { ...prev, on_call: { ...kept, ...roster, ...own } }
             })
           }
           // Logged on the server just now (Brent, 7 Nov 2026): put the same
@@ -593,7 +597,10 @@ export default function Timesheets({ user, onBack, actAs = null }) {
           if (!Object.keys(next[ordinaryKey]).length) delete next[ordinaryKey]
         }
       }
-      if (!value) delete next[categoryKey][day]
+      // A Christmas on-call day cleared is kept as 0, so the roster does not
+      // put it back when the screen is opened again (16 Dec 2026).
+      if (!value && categoryKey === 'on_call' && onCallOpenOn(day)) next[categoryKey][day] = 0
+      else if (!value) delete next[categoryKey][day]
       else next[categoryKey][day] = value
       if (!Object.keys(next[categoryKey]).length) delete next[categoryKey]
       return next
@@ -1085,6 +1092,13 @@ export default function Timesheets({ user, onBack, actAs = null }) {
             them. */}
         {/* No on-call note (Brent, 15 Nov 2026): it is automatic — the row on
             the grid is enough. */}
+        {onCallCategory && !onCallTyped && (period?.days || []).some(onCallOpenOn) && (
+          <div data-on-call-christmas style={{ fontSize: 12.5, color: NAVY, lineHeight: 1.45, marginBottom: 8, padding: '8px 10px', borderRadius: 10, background: '#f4eefa' }}>
+            <strong>Christmas on call:</strong> type your own on-call hours for each day
+            (from 5pm = 7h, a whole day = 24h, until 7:30am = 7.5h). The roster's hours
+            are there to start with — change or clear them. Erin checks them before approving.
+          </div>
+        )}
         {onCallCategory && !onCallTyped && (
           <div data-on-call-hint style={{ fontSize: 12.5, color: MUTED, lineHeight: 1.45, marginBottom: 8 }}>
             On call a weekend that isn't on the roster? Tap <strong style={{ color: NAVY }}>+</strong> on
@@ -1182,7 +1196,7 @@ export default function Timesheets({ user, onBack, actAs = null }) {
                   )
                 }
                 // The roster's hours: shown, never typed (14 Nov 2026).
-                if (cat.key === 'on_call' && !onCallTyped) {
+                if (cat.key === 'on_call' && !onCallTyped && !onCallOpenOn(day)) {
                   const fromRoster = Boolean(onCall?.byDay?.[day])
                   const span = fromRoster ? {} : weekendDaysOf(day, period?.days || [])
                   const cellStyle = { minHeight: 44, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, fontWeight: 700, color: value ? tint : MUTED, background: value ? '#f4eefa' : 'transparent', border: `1px dashed ${value ? 'rgba(142,36,170,0.35)' : BORDER}` }

@@ -5728,6 +5728,7 @@ would not take Friday alone). `onCallAdHoc` in `staffConfig.js` (April) /
 `onCall.js`: her on-call row is an ordinary typed hours row (no + buttons, no
 hint), and `withRosterOnCall` keeps what she typed for any day in the period
 (0–24h), the roster filling only days she left blank; no claim warning.
+**Christmas on call is typed** (Brent, 16 Dec 2026, Aimee: the roster had her on call the weekend before instead of 22–27 Dec — "all staff need the ability to adjust their on call base rate hours for the Christmas period"). `ON_CALL_OPEN` / `onCallOpenOn` in `onCall.js` (14 Dec 2026 – 10 Jan 2027): on those days the on-call row is an ordinary typed row for everyone paid on call, started from the roster (a cleared day kept as 0 so the roster does not refill it, `data-on-call-christmas` hint); `withRosterOnCall` keeps what was typed there (`openOnCall`), records `onCallChanged` and a warning "On-call hours changed from the roster over Christmas … check before approving", and such a timesheet is left out of Approve all (`needsDecision`). Outside the window the roster decides as before. `clinicalPlan/onCallChristmas.test.js`.
 **Call-ins are counted by tapping** (Brent, same day: "tap call ins as a
 button on the day … tallies the number"): the `call_in` row is a tap-to-add
 button per day (`data-call-in-add`, with a − to take one off). Xero's Call-in
