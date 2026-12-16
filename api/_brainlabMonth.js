@@ -5,7 +5,7 @@ import { parseLabelledDescription, descriptionNotes } from '../src/clinicalPlan/
 import { isDistributorEmail } from '../src/clinicalPlan/bookingSources.js'
 import { sortMonth, monthBounds, invoiceReference } from '../src/clinicalPlan/brainlabBilling.js'
 import { findContacts, createDraftInvoice, invoicesForContact, sameReference } from './_xeroAccounting.js'
-import { todayStr, addCivilDays } from '../src/clinicalPlan/week.js'
+import { todayStr, addCivilDays, parseDateStr, toDateStr } from '../src/clinicalPlan/week.js'
 
 // ─── The Brainlab invoice, from the bookings (Brent, 22 Nov 2026) ────────────
 // Admin → Brainlab invoice. A month of the bookings calendar, sorted by
@@ -125,7 +125,7 @@ export async function draftBrainlabInvoice(month, by) {
     contactId: contact.id,
     reference: m.reference,
     date: today,
-    dueDate: addCivilDays(today, 30),
+    dueDate: dueIn30(today),
     lines: m.bill.map(r => ({ code: ITEM, description: r.line, quantity: 1, unitPrice: r.amount }))
   }).catch(err => {
     if (err.code) throw err
@@ -133,4 +133,9 @@ export async function draftBrainlabInvoice(month, by) {
   })
   await redisSetBody(`brainlab:invoiced:${month}`, JSON.stringify({ ...invoice, by, at: new Date().toISOString(), cases: m.bill.map(r => r.id), net: m.net }))
   return { invoice, net: m.net, lines: m.bill.length }
+}
+
+/** Thirty days after a YYYY-MM-DD day, as YYYY-MM-DD. */
+export function dueIn30(day) {
+  return toDateStr(addCivilDays(parseDateStr(day), 30))
 }

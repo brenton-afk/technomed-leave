@@ -30,3 +30,11 @@ describe('Brainlab invoice draft', () => {
     expect(out.error).toBe('Xero: The where clause is not valid (400)')
   })
 })
+
+describe('Brainlab draft due date', () => {
+  it('is a real date thirty days on', async () => {
+    const { dueIn30 } = await import('./_brainlabMonth.js')
+    expect(dueIn30('2026-12-16')).toBe('2027-01-15')
+    expect(dueIn30('2026-12-16')).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  })
+})
