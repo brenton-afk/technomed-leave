@@ -1,4 +1,4 @@
-import { redis, redisSetBody } from './_redis.js'
+import { redis, redisSetBody, getUsageRecordsBulk } from './_redis.js'
 import { askClaude } from './_anthropic.js'
 import { listQuoteRequests } from './_quoteRequests.js'
 import { quoteTemplates, quotesFor, findContacts, createDraftQuote, updateDraftQuote, getQuote, quotePdf, markQuoteSent } from './_xeroAccounting.js'
@@ -345,6 +345,43 @@ export async function quotePdfForUsage(number, deps = {}) {
   return q ? d.pdf(q.id) : null
 }
 
+/**
+ * Every self-funding usage keeps its quote in its own case folder (Brent,
+ * 16 Dec 2026: "The quote is not in Dropbox. Find it in Xero and put it in
+ * Dropbox" — Freshney's QU-0508 had never been filed where the portal could
+ * open it). For each recent usage whose booking named a quote, once: the PDF
+ * (the filed copy, else Xero) goes into the usage's case folder as
+ * "{Surname} Self Funding Quote QU0508.pdf", never over a file, and becomes
+ * the copy the portal opens for that quote. A few a pass.
+ */
+const USAGE_FILED = id => `quote:usagefiled:${id}`
+export async function fileQuotesWithUsages(deps = {}) {
+  const d = {
+    records: () => getUsageRecordsBulk(300), done: id => redis('GET', USAGE_FILED(id)),
+    markDone: (id, path) => redis('SET', USAGE_FILED(id), path), filedPath: quoteFilePath,
+    pdf: n => quotePdfForUsage(n), upload: (path, buf) => uploadFile(path, buf, { keep: true }),
+    remember: rememberQuoteFile, max: 3, ...deps
+  }
+  const filed = []
+  const wanted = (await d.records()).filter(r => r && !r.removed && r.dropboxPath && QUOTE_NUMBER.test(String(r.selfFundingQuote || '')))
+  for (const r of wanted) {
+    if (filed.length >= d.max) break
+    if (await d.done(r.id)) continue
+    const number = String(r.selfFundingQuote).toUpperCase()
+    const folder = String(r.dropboxPath).replace(/\/+$/, '')
+    const target = `${folder}/${quoteFileName(r.patientSurname, number)}`
+    const known = await d.filedPath(number)
+    if (known && known.startsWith(`${folder}/`)) { await d.markDone(r.id, known); continue }
+    const pdf = await d.pdf(number)
+    if (!pdf) continue
+    await d.upload(target, Buffer.from(pdf, 'base64'))
+    await d.remember(number, target)
+    await d.markDone(r.id, target)
+    filed.push({ usage: r.id, quote: number })
+  }
+  return filed
+}
+
 // A sent quote marks its booking "Self funding: QU-0492" (Toni via Brent,
 // 8 Dec 2026). Looked for on each pass until found, for about three weeks —
 // the quote is often sent before the case is booked.
@@ -463,6 +500,12 @@ export async function autoQuotes({ max = 2, by = 'automatic', first = '' } = {})
       } catch (err) { failed.push({ request: r.id, error: err.message }) }
     }
 
+    // 2c — each self-funding usage gets its quote in its own case folder.
+    let usageQuotes = []
+    if (!first && dropboxConfigured()) {
+      usageQuotes = await fileQuotesWithUsages().catch(err => { failed.push({ request: 'usage quotes', error: err.message }); return [] })
+    }
+
     // 1 — draft new requests.
     const todo = requests.filter(r => !records[r.id])
       .sort((a, b) => (b.id === first) - (a.id === first)).slice(0, max)
@@ -509,7 +552,7 @@ export async function autoQuotes({ max = 2, by = 'automatic', first = '' } = {})
       }
     }
     console.log('quote auto', JSON.stringify({ drafted: drafted.length, held: held.length, followed: followed.length, failed: failed.length }))
-    return { drafted, held, followed, marked, failed }
+    return { drafted, held, followed, marked, usageQuotes, failed }
   } finally {
     await redis('DEL', LOCK).catch(() => {})
   }

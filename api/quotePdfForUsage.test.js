@@ -29,3 +29,49 @@ describe('the quote PDF for a usage', () => {
     expect(await quotePdfForUsage('hello', { quotes, pdf })).toBe(null)
   })
 })
+
+import { fileQuotesWithUsages } from './_quoteAuto.js'
+
+describe('a self-funding usage keeps its quote in its case folder', () => {
+  const base = () => {
+    const uploads = []; const done = {}; const remembered = {}
+    return {
+      uploads, done, remembered,
+      deps: {
+        records: async () => [
+          { id: 'u1', patientSurname: 'Testa', selfFundingQuote: 'QU-0508', dropboxPath: '/ALL SURGEON USAGE/SPINE/Thani/December 2026/Testa_16122026_Thani_PLIF_CLV/' },
+          { id: 'u2', patientSurname: 'Other', selfFundingQuote: '', dropboxPath: '/x' },
+          { id: 'u3', removed: true, patientSurname: 'Gone', selfFundingQuote: 'QU-0001', dropboxPath: '/y' }
+        ],
+        done: async id => done[id] || null,
+        markDone: async (id, p) => { done[id] = p },
+        filedPath: async () => null,
+        pdf: async () => Buffer.from('the quote').toString('base64'),
+        upload: async (p, buf) => uploads.push([p, buf.toString()]),
+        remember: async (n, p) => { remembered[n] = p }
+      }
+    }
+  }
+  it('files the quote from Xero into the usage folder, once', async () => {
+    const t = base()
+    const got = await fileQuotesWithUsages(t.deps)
+    expect(got).toEqual([{ usage: 'u1', quote: 'QU-0508' }])
+    expect(t.uploads).toEqual([['/ALL SURGEON USAGE/SPINE/Thani/December 2026/Testa_16122026_Thani_PLIF_CLV/Testa Self Funding Quote QU0508.pdf', 'the quote']])
+    expect(t.remembered['QU-0508']).toBe(t.uploads[0][0])
+    expect(await fileQuotesWithUsages(t.deps)).toEqual([])
+    expect(t.uploads).toHaveLength(1)
+  })
+  it('leaves a quote already filed in that folder alone', async () => {
+    const t = base()
+    t.deps.filedPath = async () => '/ALL SURGEON USAGE/SPINE/Thani/December 2026/Testa_16122026_Thani_PLIF_CLV/Testa Self Funding Quote QU0508.pdf'
+    expect(await fileQuotesWithUsages(t.deps)).toEqual([])
+    expect(t.uploads).toHaveLength(0)
+    expect(t.done.u1).toBeTruthy()
+  })
+  it('tries again next pass when the quote cannot be found', async () => {
+    const t = base()
+    t.deps.pdf = async () => null
+    expect(await fileQuotesWithUsages(t.deps)).toEqual([])
+    expect(t.done.u1).toBeUndefined()
+  })
+})
