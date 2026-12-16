@@ -23,6 +23,7 @@ const CaseTracker = React.lazy(() => import('./pages/ledger/CaseTracker.jsx'))
 const CaseBilling = React.lazy(() => import('./pages/billing/CaseBilling.jsx'))
 const AdminHub = React.lazy(() => import('./pages/ledger/AdminHub.jsx'))
 const OfficeInvoices = React.lazy(() => import('./pages/admin/OfficeInvoices.jsx'))
+const OfficeBrainlab = React.lazy(() => import('./pages/admin/OfficeBrainlab.jsx'))
 // The instrument projects sheet (Brent, 10 Dec 2026) — Brent and Ben only.
 const InstrumentSheet = React.lazy(() => import('./pages/projects/InstrumentSheet.jsx'))
 const GuestPage = React.lazy(() => import('./pages/events/GuestPage.jsx'))
@@ -92,7 +93,7 @@ const SELF_BACK = new Set([
   'notifications', 'payslips',
   // Migrated to design/Shell.jsx's Header, so they draw their own.
   'kitroom', 'projects', 'teamlead', 'timesheets', 'leave', 'treasury', 'events',
-  'myleave', 'oncall', 'policies', 'incidents', 'meetings', 'labels', 'casetracker', 'instruments', 'billing', 'adminhub', 'invoices'
+  'myleave', 'oncall', 'policies', 'incidents', 'meetings', 'labels', 'casetracker', 'instruments', 'billing', 'adminhub', 'invoices', 'brainlab'
 ])
 
 // Matches the server-side session TTL in api/_auth.js.
@@ -545,6 +546,7 @@ export default function App() {
         // The Admin hub and Invoices for admins and office admins (Brent, 15 Dec 2026).
         case 'adminhub': return <AdminHub user={user} onBack={back} onNavigate={navigate} />
         case 'invoices': return <OfficeInvoices user={user} onBack={back} />
+        case 'brainlab': return <OfficeBrainlab user={user} onBack={back} />
         // Case billing, every usage line priced from the price lists (Brent, 10 Dec 2026).
         case 'billing': return <CaseBilling user={user} onBack={back}
           onOpenInvoices={() => navigate({ tab: 'office', sub: 'invoices', from: 'billing' })} />

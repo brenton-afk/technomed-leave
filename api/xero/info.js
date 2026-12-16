@@ -18,6 +18,7 @@ import { accountsAudit } from '../_remittances.js'
 import { listQuoteRequests } from '../_quoteRequests.js'
 import { autoQuotes, quoteRecords, forgetQuoteRequest, planQuote, draftQuoteFromPlan, saveQuoteReply, sendQuoteReply, sendQuoteToRequester } from '../_quoteAuto.js'
 import { STAFF } from '../../src/staffConfig.js'
+import { mayDoBrainlab } from '../../src/officeAccess.js'
 import { getTimesheetDraft, registeredDeviceCount } from '../_redis.js'
 import { pushConfigured, pushFault } from '../_push.js'
 
@@ -58,6 +59,8 @@ export default async function handler(req, res) {
       // Admins and office admins (Toni, 15 Dec 2026: invoices and POs).
       const session = await requireOfficeAdmin(req, res)
       if (!session) return
+      // The Brainlab invoice: Brent and Toni only (16 Dec 2026), not every admin.
+      if (action.startsWith('brainlab-') && !mayDoBrainlab(session.email)) return res.status(404).json({ error: 'Not found' })
       return await handleInvoices(action, req, res, session)
     }
 

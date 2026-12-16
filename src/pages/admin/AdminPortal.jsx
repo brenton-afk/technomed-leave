@@ -20,6 +20,7 @@ const LabelStudio = lazy(() => import('../../labels/LabelStudio.jsx'))
 const STOCK_TITLES = { main: 'Stock on hand', item: 'Find an implant', resupply: 'Resupply and back orders', phoneResupply: 'Waiting on distributors', billing: 'Case billing from usage', stocktake: 'Stocktake · choose a tray', count: 'Stocktake · count a tray', review: 'Stocktake · differences', teach: 'Teach the portal a tray', restock: 'Restock a tray', leader: 'Which trays to open', flow: 'How stock moves' }
 import { Header, Body, NavGroup, NavCard } from '../../design/Shell.jsx'
 import { IconLeave, IconClock, IconWallet, IconChart, IconChat, IconFile, IconLock, IconAdmin, IconStock } from '../../design/icons.jsx'
+import { mayDoBrainlab } from '../../officeAccess.js'
 
 const LEAVE_LABELS = {
   'ANNUAL_LEAVE': 'Annual Leave',
@@ -328,7 +329,7 @@ export default function AdminPortal({ user, section, onExit }) {
           </NavGroup>
           <NavGroup label="Money">
             <NavCard icon={IconWallet} tint="amber" label="Invoices & quotes" detail="POs, self-funding quotes, supplier quotes, sales reports" onClick={() => setDomain('invoices')} />
-            <NavCard icon={IconFile} tint="navy" label="Brainlab invoice" detail="Each month's AIRO and navigation cases, from the bookings" onClick={() => setDomain('brainlab')} />
+            {mayDoBrainlab(user?.email) && <NavCard icon={IconFile} tint="navy" label="Brainlab invoice" detail="Each month's AIRO and navigation cases, from the bookings" onClick={() => setDomain('brainlab')} />}
             <NavCard icon={IconFile} tint="teal" label="Price lists" detail="Every distributor's prices and rebate codes, from Dropbox" onClick={() => setDomain('prices')} />
             <NavCard icon={IconChart} tint="slate" label="Usage checks" detail="What the portal has learned to expect on a usage" onClick={() => setDomain('learning')} />
             {canCommission && (

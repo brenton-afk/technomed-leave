@@ -41,4 +41,18 @@ describe('Admin hub', () => {
     expect(screen.queryByText('Price lists')).toBeNull()
     expect(screen.queryByText('Commission pay run')).toBeNull()
   })
+
+  it('gives Toni and Brent the Brainlab invoice, and not Erin', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => HUB })))
+    const nav = vi.fn()
+    const { container } = render(<AdminHub user={{ token: 't', email: 'toni@technomed.com.au' }} onBack={() => {}} onNavigate={nav} />)
+    fireEvent.click(await screen.findByText('Brainlab invoice'))
+    expect(nav).toHaveBeenCalledWith({ tab: 'office', sub: 'brainlab', from: 'adminhub' })
+    expect(container.querySelector('[data-hub-stat="brainlab"]')).not.toBeNull()
+    cleanup()
+    const erin = render(<AdminHub user={{ token: 't', email: 'erin@technomed.com.au', isAdmin: true }} onBack={() => {}} onNavigate={nav} />)
+    await screen.findAllByText('Case billing')
+    expect(screen.queryByText('Brainlab invoice')).toBeNull()
+    expect(erin.container.querySelector('[data-hub-stat="brainlab"]')).toBeNull()
+  })
 })

@@ -4264,6 +4264,13 @@ billing and invoicing hub directly linked to Xero"; shown to Toni 15 Dec).
   there too), and as a row at the top of the Case billing screen
   (`onOpenInvoices`, `data-billing-invoices`, opened with `from: 'billing'` so
   back returns to Case billing).
+- **The Brainlab invoice is Brent's and Toni's** (Brent, 16 Dec 2026: "Toni
+  needs brainlab invoice added to her admin hub. Erin does not"):
+  `brainlabInvoice: true` on their roster rows, `mayDoBrainlab` in
+  `src/officeAccess.js`. The hub's card (and its "Brainlab to answer" tile)
+  opens `{tab:'office', sub:'brainlab'}` (`admin/OfficeBrainlab.jsx`); Admin →
+  Money shows it only to them; `brainlab-*` on `xero/info.js` answers anyone
+  else 404.
 - **Office → Admin hub** (`sub: 'adminhub'`, `pages/ledger/AdminHub.jsx`,
   `ledger=hub` → `store.hub`, one read): the flow (booking → usage → resupply →
   billing → sales report → commission), tiles for Resupply owed (overdue,

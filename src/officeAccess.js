@@ -15,3 +15,11 @@ export function isOfficeAdmin(email) {
   const s = find(email)
   return Boolean(s && (s.isAdmin || s.officeAdmin))
 }
+
+// ─── The Brainlab invoice (Brent, 16 Dec 2026) ───────────────────────────────
+// "Toni needs brainlab invoice added to her admin hub. Erin does not."
+// `brainlabInvoice: true` on a roster row (Brent, Toni) — not every admin.
+export function mayDoBrainlab(email) {
+  const s = find(email)
+  return Boolean(s && s.brainlabInvoice)
+}

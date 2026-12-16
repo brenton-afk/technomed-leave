@@ -16,6 +16,7 @@ import { useLiveRefresh } from '../../liveRefresh.js'
 import { monthLabel } from '../../ledger/model.js'
 import { COMPLETE_GREEN } from '../../ledger/Chip.jsx'
 import { saveScanKind } from '../scan/ScanKind.jsx'
+import { mayDoBrainlab } from '../../officeAccess.js'
 
 function Stat({ label, value, detail, tone = 'default', onClick, ...rest }) {
   const ink = tone === 'danger' ? colour.danger : tone === 'warning' ? colour.warning : tone === 'good' ? COMPLETE_GREEN : colour.navy
@@ -64,6 +65,7 @@ export default function AdminHub({ user, onBack, onNavigate }) {
   const go = target => () => onNavigate({ ...target, from: 'adminhub' })
   const section = id => go({ tab: 'admin', sub: id })
   const admin = user?.isAdmin === true
+  const brainlab = mayDoBrainlab(user?.email)
   // Commissions only when the server says so (Brent and Erin).
   const [commissions, setCommissions] = useState(false)
   useEffect(() => {
@@ -105,7 +107,7 @@ export default function AdminHub({ user, onBack, onNavigate }) {
                 <Stat data-hub-stat="owing" label="Commission owed" value={c.owing} tone={c.overdue ? 'danger' : 'default'}
                   detail={`${c.overdue} overdue — chase · ${c.expect} on the next report`} onClick={tracker('owing')} />
               )}
-              {data.brainlab && (
+              {data.brainlab && brainlab && (
                 <Stat data-hub-stat="brainlab" label="Brainlab to answer" value={data.brainlab.toAnswer} tone={data.brainlab.toAnswer ? 'warning' : 'good'}
                   detail="Attended? Before the invoice" onClick={tracker('cases')} />
               )}
@@ -130,7 +132,7 @@ export default function AdminHub({ user, onBack, onNavigate }) {
           <NavCard icon={IconWallet} tint="amber" label="Case billing" detail="Every usage priced from the price lists" onClick={go({ tab: 'office', sub: 'billing' })} />
           <NavCard icon={IconWallet} tint="teal" label="Invoices, POs and quotes" detail="Calvary POs to invoice, supplier quotes → PO, self-funding quotes, accounts@" onClick={go({ tab: 'office', sub: 'invoices' })} />
           <NavCard icon={IconChart} tint="navy" label="Check a sales report" detail="Upload a distributor's report — unbilled, double billed, wrong price, owed" onClick={tracker('reports')} />
-          {admin && <NavCard icon={IconFile} tint="navy" label="Brainlab invoice" detail="Each month's AIRO and navigation cases" onClick={section('brainlab')} />}
+          {brainlab && <NavCard icon={IconFile} tint="navy" label="Brainlab invoice" detail="Each month's AIRO and navigation cases" onClick={go({ tab: 'office', sub: 'brainlab' })} />}
           <NavCard icon={IconFile} tint="slate" label="Commission owed" detail="Cases with no commission month yet" badge={c?.overdue || undefined} onClick={tracker('owing')} />
           {commissions && <NavCard icon={IconChart} tint="navy" label="Commission pay run" detail="Mat's, Jeremy's and Toni's commission, worked out from Xero before the 1st" onClick={section('commissions')} />}
         </NavGroup>
