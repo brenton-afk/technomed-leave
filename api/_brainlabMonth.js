@@ -4,7 +4,7 @@ import { readBooking, isCancelled, plainDescription } from '../src/clinicalPlan/
 import { parseLabelledDescription, descriptionNotes } from '../src/clinicalPlan/labelledFields.js'
 import { isDistributorEmail } from '../src/clinicalPlan/bookingSources.js'
 import { sortMonth, monthBounds, invoiceReference } from '../src/clinicalPlan/brainlabBilling.js'
-import { findContacts, createDraftInvoice, invoicesWithReference } from './_xeroAccounting.js'
+import { findContacts, createDraftInvoice, invoicesForContact, sameReference } from './_xeroAccounting.js'
 import { todayStr, addCivilDays } from '../src/clinicalPlan/week.js'
 
 // ─── The Brainlab invoice, from the bookings (Brent, 22 Nov 2026) ────────────
@@ -72,8 +72,21 @@ export async function brainlabMonth(month) {
   const [cases, decisions] = await Promise.all([monthCases(month), monthDecisions(month)])
   const sorted = sortMonth(cases, decisions)
   const reference = invoiceReference(month)
-  const invoiced = await invoicesWithReference(reference).catch(err => ({ error: err.message }))
+  const invoiced = await alreadyInvoiced(reference).catch(err => ({ error: err.message }))
   return { month, reference, ...sorted, invoiced }
+}
+
+/** Brainlab's contact in Xero. */
+async function brainlabContact() {
+  const contact = (await findContacts(CONTACT)).find(c => /brain\s*lab/i.test(c.name))
+  if (!contact) throw new Error(`No Xero contact named like "${CONTACT}"`)
+  return contact
+}
+
+/** Brainlab's invoices with this month's reference, read from Brainlab's own invoices. */
+async function alreadyInvoiced(reference, contact) {
+  const c = contact || await brainlabContact()
+  return sameReference(await invoicesForContact(c.id), reference)
 }
 
 /** An answer for one booking: { attended?: bool, kind?: 'airo'|'nav'|'none'|null }. */
@@ -101,15 +114,22 @@ export async function draftBrainlabInvoice(month, by) {
   const m = await brainlabMonth(month)
   if (m.ask.length) throw Object.assign(new Error(`${m.ask.length} case${m.ask.length === 1 ? '' : 's'} still to answer`), { code: 'unanswered' })
   if (!m.bill.length) throw new Error('Nothing to bill this month')
-  const contact = (await findContacts(CONTACT)).find(c => /brain\s*lab/i.test(c.name))
-  if (!contact) throw new Error(`No Xero contact named like "${CONTACT}"`)
+  const contact = await brainlabContact()
+  let existing
+  try { existing = await alreadyInvoiced(m.reference, contact) } catch (err) {
+    throw new Error(`Could not check Xero for an earlier ${m.reference} invoice — ${err.message}`)
+  }
   const today = todayStr()
   const invoice = await createDraftInvoice({
+    existing,
     contactId: contact.id,
     reference: m.reference,
     date: today,
     dueDate: addCivilDays(today, 30),
     lines: m.bill.map(r => ({ code: ITEM, description: r.line, quantity: 1, unitPrice: r.amount }))
+  }).catch(err => {
+    if (err.code) throw err
+    throw new Error(`Xero would not take the draft — ${err.message}`)
   })
   await redisSetBody(`brainlab:invoiced:${month}`, JSON.stringify({ ...invoice, by, at: new Date().toISOString(), cases: m.bill.map(r => r.id), net: m.net }))
   return { invoice, net: m.net, lines: m.bill.length }

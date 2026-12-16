@@ -4270,7 +4270,13 @@ billing and invoicing hub directly linked to Xero"; shown to Toni 15 Dec).
   `src/officeAccess.js`. The hub's card (and its "Brainlab to answer" tile)
   opens `{tab:'office', sub:'brainlab'}` (`admin/OfficeBrainlab.jsx`); Admin →
   Money shows it only to them; `brainlab-*` on `xero/info.js` answers anyone
-  else 404.
+  else 404. **A Brainlab draft that said only "Xero failed (400)"** (Toni,
+  same day, December as a test): the "already invoiced?" check is no longer a
+  where-query — `invoicesForContact` reads Brainlab's own invoices by
+  `ContactIDs` and `sameReference` matches the month's reference; the draft
+  passes them to `createDraftInvoice` as `existing`. Each step says which one
+  failed, and `readXero` now shows Xero's `Detail` / `Title`.
+  `api/brainlabInvoiceDraft.test.js`.
 - **Office → Admin hub** (`sub: 'adminhub'`, `pages/ledger/AdminHub.jsx`,
   `ledger=hub` → `store.hub`, one read): the flow (booking → usage → resupply →
   billing → sales report → commission), tiles for Resupply owed (overdue,

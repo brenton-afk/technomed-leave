@@ -93,6 +93,10 @@ export async function readXero(res, what = 'Xero') {
       validationMessages(data).join('; '),
       data.Message,
       data.detail,
+      // The newer error shape: {"Title": "...", "Detail": "...", "Status": 400}
+      // (Brent, 16 Dec 2026: the Brainlab draft said only "Xero failed (400)").
+      data.Detail,
+      data.Title,
       data.error_description,
       data.error
     ].find(v => typeof v === 'string' && v.trim())

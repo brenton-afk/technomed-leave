@@ -160,6 +160,32 @@ export async function invoicesWithReference(reference) {
 }
 
 /**
+ * One contact's sales invoices (not voided or deleted), read by ContactIDs —
+ * no where-clause, which Xero refused with a bare 400 on the Brainlab draft
+ * (Toni, 16 Dec 2026). Up to 5 pages, newest first.
+ */
+export async function invoicesForContact(contactId, xero = call) {
+  const out = []
+  for (let page = 1; page <= 5; page++) {
+    const data = await xero('GET', `/Invoices?ContactIDs=${encodeURIComponent(contactId)}&Statuses=DRAFT,SUBMITTED,AUTHORISED,PAID&order=Date%20DESC&page=${page}`)
+    const got = data.Invoices || []
+    for (const i of got) {
+      if (i.Type && i.Type !== 'ACCREC') continue
+      if (['VOIDED', 'DELETED'].includes(i.Status)) continue
+      out.push({ id: i.InvoiceID, number: i.InvoiceNumber, status: i.Status, total: i.Total, reference: i.Reference || '' })
+    }
+    if (got.length < 100) break
+  }
+  return out
+}
+
+/** The invoices whose reference is exactly this one (any case, spaces trimmed). */
+export const sameReference = (invoices, reference) => {
+  const want = String(reference || '').trim().toLowerCase()
+  return (invoices || []).filter(i => String(i.reference || '').trim().toLowerCase() === want)
+}
+
+/**
  * A PO's or a quote's lines, as Xero line items.
  *
  * A code that is a Xero item is sent as the item, so Xero brings its own
@@ -196,9 +222,11 @@ export function lineItems(lines = [], items = [], accountCode = null) {
 }
 
 /** A draft sales invoice. Refuses a PO number already invoiced. */
-export async function createDraftInvoice({ contactId, reference, date, dueDate, lines, accountCode }) {
+export async function createDraftInvoice({ contactId, reference, date, dueDate, lines, accountCode, existing }) {
   if (!contactId) throw new Error('Choose who the invoice is for')
-  const already = await invoicesWithReference(reference)
+  // `existing`: the caller has already looked (the Brainlab invoice reads the
+  // contact's own invoices — invoicesForContact), so the where-query is skipped.
+  const already = Array.isArray(existing) ? existing : await invoicesWithReference(reference)
   if (already.length) {
     throw Object.assign(new Error(`Already invoiced: ${already.map(i => `${i.number || 'draft'} (${i.status})`).join(', ')}. Nothing was created.`), { code: 'duplicate', existing: already })
   }
