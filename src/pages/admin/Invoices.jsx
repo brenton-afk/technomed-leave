@@ -367,6 +367,15 @@ function QuoteRequests({ data, onClose, onRetry, api, onChanged }) {
               {r.auto?.quoteId ? `Redo ${r.auto.quoteNumber}` : 'Prepare the quote'}
             </button>
           )}
+          {/* Also here: an amend begun in the portal puts the request back on
+              this list, and Xero's copy may already be the one wanted. */}
+          {api && r.auto?.quoteId && preparing !== r.id && (
+            <button type="button" data-quote-refile disabled={Boolean(refile[r.id]?.busy)} style={{ ...btn(false), marginTop: 4, marginLeft: 6, padding: '4px 10px' }} onClick={() => refileQuote(r.id)}>
+              {refile[r.id]?.busy ? 'Saving…' : "Save Xero's copy to Dropbox"}
+            </button>
+          )}
+          {refile[r.id]?.done && <span data-quote-refiled style={{ marginLeft: 6, fontSize: 12, color: '#127a3a' }}>✓ {refile[r.id].done}</span>}
+          {refile[r.id]?.error && <span style={{ marginLeft: 6, fontSize: 12, color: '#b42318' }}>{refile[r.id].error}</span>}
           {api && preparing === r.id && (
             <PrepareQuote api={api} request={r} record={r.auto} onCancel={() => setPreparing('')} onDone={async () => { setPreparing(''); await onChanged() }} />
           )}
