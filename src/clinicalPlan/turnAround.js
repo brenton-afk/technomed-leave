@@ -34,7 +34,7 @@ export const systemKey = s => String(inventoryFor(s)?.system || s || '').toLower
 /**
  * The kits on a case that need a decision after it: every loan kit (with the
  * next booking that wants it, or none), and a consignment kit only when it is
- * wanted again the same or next day (priority tags).
+ * wanted again the next day (priority tags). A case later the same day never counts.
  * @param theCase { id, date, hour?, hospital, supplies: [{system, supply}] }
  * @param bookings upcoming bookings in the same shape
  */
@@ -60,7 +60,10 @@ export function afterCase(theCase, bookings = []) {
       // in Hobart that might require the loan kit … before it is returned");
       // a consignment set stays on its own hospital's shelf.
       .filter(b => b.id !== theCase.id && !b.cancelled && (kind === 'consignment' ? siteCode(b.hospital) === site : HOBART.includes(siteCode(b.hospital))))
-      .filter(b => b.date > theCase.date || (b.date === theCase.date && (b.hour ?? 24) >= (theCase.hour ?? 0)))
+      // Never a case later the same day (Brent, 16 Dec 2026: Freshney then
+      // Salter — "the team will just utilise another kit on shelf … we
+      // wouldn't be able to turn instruments around"): the next day or later.
+      .filter(b => b.date > theCase.date)
       .filter(b => daysApart(theCase.date, b.date) <= LOOK_AHEAD_DAYS)
       .filter(b => (b.supplies || []).some(s => sameSystem(s.system, entry.system) && offShelf(s.system) === offShelf(entry.system)))
       .sort((a, b) => (a.date === b.date ? (a.hour ?? 24) - (b.hour ?? 24) : a.date < b.date ? -1 : 1))[0] || null

@@ -37,7 +37,7 @@ export function PrepareQuote({ api, request, record, onDone, onCancel, amend = f
   async function read(withInstruction = '') {
     setBusy('read'); setError('')
     try {
-      const p = await api('quote-plan', { body: { id: request.id, instruction: withInstruction } })
+      const p = await api('quote-plan', { body: { id: request.id, instruction: withInstruction, ...(amend ? { amend: true } : {}) } })
       setPlan(p); setLines(p.lines || []); setReading(p.reading || {}); setReply(amend ? amendedReply(record, p) : (p.reply || ''))
     } catch (err) { setError(plain(err)) }
     setBusy('')

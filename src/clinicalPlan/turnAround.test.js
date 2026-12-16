@@ -98,3 +98,14 @@ describe('which patient was the set actually used for (Ben, 24 Nov 2026)', () =>
     expect(retitleSupply('Pt B DAKOTA - Ibbett', 'Consignment', 'TM Loan')).toBe('Pt B DAKOTA - Ibbett')
   })
 })
+
+describe('never a case later the same day (Brent, 16 Dec 2026)', () => {
+  it('looks to the next day or later', async () => {
+    const { afterCase } = await import('./turnAround.js')
+    const theCase = { id: 'a', date: '2027-01-08', hour: 8, hospital: 'Calvary', supplies: [{ system: 'Diplomat', supply: 'Consignment' }] }
+    const later = { id: 'b', date: '2027-01-08', hour: 13, hospital: 'Calvary', supplies: [{ system: 'Diplomat', supply: 'Consignment' }] }
+    expect(afterCase(theCase, [later])).toEqual([])
+    const tomorrow = { ...later, id: 'c', date: '2027-01-09' }
+    expect(afterCase(theCase, [later, tomorrow])[0].next.id).toBe('c')
+  })
+})

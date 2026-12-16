@@ -166,9 +166,11 @@ export function checkPlan(plan, templates, { prices = null } = {}) {
     if (!(quantity > 0)) continue
     // Boost never attracts the discount (Brent, 13 Dec 2026), whatever the
     // template carries; every other distributor's product gets 20%.
-    const discount = isBoostLine(from) ? 0 : (from.discount || (distributorsOnQuote([from]).length ? DISCOUNT : 0))
+    // The quote as it is in Xero (Brent, 16 Dec 2026: amended there by hand)
+    // keeps its own prices, discounts and wording.
+    const discount = tpl.current ? Number(from.discount) || 0 : isBoostLine(from) ? 0 : (from.discount || (distributorsOnQuote([from]).length ? DISCOUNT : 0))
     let unitPrice = Number(from.unitPrice)
-    if (prices) {
+    if (prices && !tpl.current) {
       const lp = listPrice(from.code, prices)
       if (lp.found) {
         unitPrice = lp.price
@@ -177,7 +179,7 @@ export function checkPlan(plan, templates, { prices = null } = {}) {
       } else flags.push({ code: from.code || '', description: from.description || '', price: unitPrice,
         reason: lp.ambiguous ? 'several prices on the price list for this code — template price used' : 'not on the price list — template price used' })
     }
-    lines.push({ code: from.code, description: withLevels(from.description, levels), quantity, unitPrice, discount })
+    lines.push({ code: from.code, description: tpl.current ? from.description : withLevels(from.description, levels), quantity, unitPrice, discount })
   }
   if (!lines.length) return hold('No lines left after matching the template')
   return { ok: true, template: tpl, lines, flags }
@@ -282,6 +284,16 @@ async function followUp(id, rec, persist = async () => {}) {
   let next = { ...rec, ...fromSummary(q.summary), quoteNumber: q.number, sentSeen: rec.sentSeen || new Date().toISOString() }
   const pdf = await quotePdf(q.id)
   if (!next.filed && dropboxConfigured()) {
+    next = await fileInCaseFolder(next, q, pdf)
+    await persist(next)
+  }
+  return notifyDistributors(id, next, q, pdf, persist)
+}
+
+/** The quote's PDF into the patient's case folder (or the self-funding folder). */
+async function fileInCaseFolder(rec, q, pdf) {
+  const next = { ...rec }
+  {
     const date = next.surgeryDate || fromSummary(q.summary, { date: true }).date
     let folder = quoteFolder(next.surgeon)
     const plan = quoteCaseFolder({ ...next, date })
@@ -298,8 +310,11 @@ async function followUp(id, rec, persist = async () => {}) {
     next.filed = true
     next.filedPath = path
     await rememberQuoteFile(q.number, path)
-    await persist(next)
   }
+  return next
+}
+
+async function notifyDistributors(id, next, q, pdf, persist) {
   const keys = distributorsOnQuote(q.lines)
   const done = new Set(next.notified || [])
   // A second heads-up for the same request is an amended quote, whichever
@@ -641,28 +656,42 @@ const within = (ms, promise) => Promise.race([promise, new Promise(r => setTimeo
 export function pricedTemplates(templates, prices) {
   return templates.map(t => {
     const checked = checkPlan({ templateId: t.id, lines: t.lines }, templates, { prices })
-    return { id: t.id, title: t.title || t.number, lines: checked.ok ? checked.lines : [] }
+    return { id: t.id, title: t.label || t.title || t.number, lines: checked.ok ? checked.lines : [] }
   })
 }
 
-export async function planQuote(id, { instruction = '' } = {}) {
-  const [r, templates, list, records] = await Promise.all([
+/**
+ * The quote as Xero has it now, as a template of its own (Brent, 16 Dec 2026:
+ * "I have amended the quote in xero … it keeps wanting to default back to 3
+ * level fixation with PLIF"). Amending starts from it, not from a template.
+ */
+export function currentAsTemplate(q) {
+  if (!q?.id) return null
+  return { id: `current:${q.id}`, title: q.title || 'Self-funding quote', label: `As it is in Xero now (${q.number})`, number: q.number, current: true, lines: q.lines || [] }
+}
+
+export async function planQuote(id, { instruction = '', amend = false } = {}) {
+  const [r, found, list, records] = await Promise.all([
     requestById(id), quoteTemplates(), priceList().catch(() => null), quoteRecords([id]).catch(() => ({}))
   ])
-  if (!templates.length) throw new Error('No quote templates found in Xero')
   const rec = records[id] || {}
+  const current = amend && rec.quoteId ? currentAsTemplate(await getQuote(rec.quoteId).catch(() => null)) : null
+  const templates = current ? [current, ...found] : found
+  if (!templates.length) throw new Error('No quote templates found in Xero')
   let booking = await within(8000, bookingFor({ patient: rec.patient || '' }, r).catch(() => null))
   const p = { ...(await plan(r, templates, booking, instruction)), fromBooking: Boolean(booking) }
   if (booking && !bookingFits(booking, p)) { booking = null; p.fromBooking = false }
   if (!booking && p.patient) booking = await within(8000, bookingFor(p, r).catch(() => null))
   p.surgeon = knownSurgeonOrBlank(p.surgeon) || (booking?.surgeon || '')
   p.date = p.date || surgeryDay(p, booking)
-  const checked = checkPlan(p, templates, { prices: list?.rows || null })
+  const checked = current
+    ? checkPlan({ templateId: current.id, lines: current.lines }, templates)
+    : checkPlan(p, templates, { prices: list?.rows || null })
   return {
     request: { id: r.id, subject: r.subject, from: r.from, receivedAt: r.receivedAt, text: r.text },
     reading: { patient: p.patient || rec.patient || '', surgeon: p.surgeon || '', procedure: p.procedure || '', levels: p.levels || '', system: p.system || '', date: p.date || '', why: p.why || '' },
     templateId: checked.ok ? checked.template.id : (p.templateId || ''),
-    template: checked.ok ? checked.template.title : '',
+    template: checked.ok ? (checked.template.label || checked.template.title) : '',
     lines: checked.ok ? checked.lines : [],
     flags: checked.ok ? checked.flags : [],
     hold: checked.ok ? '' : checked.reason,
@@ -681,6 +710,10 @@ export async function draftQuoteFromPlan(id, { templateId, lines = [], reading =
     const existingRec = (await quoteRecords([id]))[id]
     const redo = existingRec?.quoteId && ['drafted', 'sent'].includes(existingRec.status) ? existingRec : null
     const templates = await quoteTemplates()
+    if (redo && String(templateId || '') === `current:${redo.quoteId}`) {
+      const current = currentAsTemplate(await getQuote(redo.quoteId))
+      if (current) templates.unshift(current)
+    }
     const contact = (await findContacts(CUSTOMER)).find(c => c.name.toLowerCase() === CUSTOMER.toLowerCase())
     if (!contact) throw new Error(`No Xero contact named ${CUSTOMER}`)
     const p = {
@@ -730,6 +763,37 @@ export async function draftQuoteFromPlan(id, { templateId, lines = [], reading =
  * distributors, flags the booking. A failure after the email is left for the
  * next pass, which does the same steps.
  */
+/**
+ * Xero's copy of a sent quote filed again over the portal's copies (Brent,
+ * 16 Dec 2026: amended in Xero, "readd it to the dropbox folder"). Nothing is
+ * changed in Xero and nobody is emailed. Every copy the portal filed — the
+ * record's, and the one the quote number opens (the usage's case folder) — is
+ * written over; with none, it is filed as a new quote would be.
+ */
+export async function refileQuote(id, deps = {}) {
+  const d = { records: quoteRecords, quote: getQuote, pdf: quotePdf, filedPath: quoteFilePath,
+    upload: (path, buf) => uploadFile(path, buf), remember: rememberQuoteFile, save, ...deps }
+  const rec = (await d.records([id]))[id]
+  if (!rec?.quoteId) throw new Error('There is no quote for this request')
+  const q = await d.quote(rec.quoteId)
+  if (!q) throw new Error('The quote is no longer in Xero')
+  if (!SENT.has(q.status)) throw Object.assign(new Error('Only a sent quote is filed — send it first'), { code: 'not-sent' })
+  const pdf = Buffer.from(await d.pdf(q.id), 'base64')
+  const paths = [...new Set([rec.filedPath, await d.filedPath(q.number), rec.quoteNumber && rec.quoteNumber !== q.number ? await d.filedPath(rec.quoteNumber) : ''].filter(Boolean))]
+  let next = { ...rec, quoteNumber: q.number }
+  if (paths.length) {
+    for (const path of paths) await d.upload(path, pdf)
+    await d.remember(q.number, paths[paths.length - 1])
+    next = { ...next, filed: true, filedPath: next.filedPath || paths[0] }
+  } else {
+    if (!dropboxConfigured()) throw new Error('Dropbox is not connected')
+    next = await fileInCaseFolder({ ...next, filed: false }, q, pdf.toString('base64'))
+  }
+  next = { ...next, refiledAt: new Date().toISOString(), refiled: paths.length ? paths : [next.filedPath] }
+  await d.save(id, next)
+  return { record: next, files: next.refiled }
+}
+
 /** A quote is finished once it is sent and filed (or there is no Dropbox). */
 export function isComplete(rec) {
   return rec?.status === 'sent' && Boolean(rec.filed || !dropboxConfigured())

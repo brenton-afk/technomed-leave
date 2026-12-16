@@ -280,6 +280,17 @@ export default function Invoices({ user }) {
 // Read-only: CNS's self-funding quote requests in bookings@ and brenton@.
 function QuoteRequests({ data, onClose, onRetry, api, onChanged }) {
   const [preparing, setPreparing] = useState('')
+  // Xero's copy filed again over the portal's (Brent, 16 Dec 2026).
+  const [refile, setRefile] = useState({})
+  const refileQuote = async id => {
+    setRefile(m => ({ ...m, [id]: { busy: true } }))
+    try {
+      const out = await api('quote-refile', { body: { id } })
+      setRefile(m => ({ ...m, [id]: { done: `Saved to Dropbox${out.files?.length > 1 ? ` (${out.files.length} copies)` : ''}` } }))
+    } catch (err) {
+      setRefile(m => ({ ...m, [id]: { error: err?.message || 'Could not save it' } }))
+    }
+  }
   // Try again reads the request there and then — up to a minute — so it says
   // it is working and shows a failure under the request itself (Brent, 3 Dec
   // 2026: tapped, nothing changed, and the error was off the bottom of the page).
@@ -317,6 +328,13 @@ function QuoteRequests({ data, onClose, onRetry, api, onChanged }) {
               {api && d.auto.status === 'sent' && d.auto.quoteId && preparing !== d.id && (
                 <button type="button" data-quote-amend style={{ ...btn(false), marginLeft: 6, padding: '2px 10px' }} onClick={() => setPreparing(d.id)}>Amend and resend</button>
               )}
+              {api && d.auto.status === 'sent' && d.auto.quoteId && preparing !== d.id && (
+                <button type="button" data-quote-refile disabled={Boolean(refile[d.id]?.busy)} style={{ ...btn(false), marginLeft: 6, padding: '2px 10px' }} onClick={() => refileQuote(d.id)}>
+                  {refile[d.id]?.busy ? 'Saving…' : "Save Xero's copy to Dropbox"}
+                </button>
+              )}
+              {refile[d.id]?.done && <span data-quote-refiled style={{ marginLeft: 6, color: '#127a3a' }}>✓ {refile[d.id].done}</span>}
+              {refile[d.id]?.error && <span style={{ marginLeft: 6, color: '#b42318' }}>{refile[d.id].error}</span>}
               {api && preparing === d.id && (
                 <PrepareQuote api={api} request={d} record={d.auto} amend onCancel={() => setPreparing('')} onDone={async () => { setPreparing(''); await onChanged() }} />
               )}

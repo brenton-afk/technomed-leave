@@ -48,7 +48,7 @@ export function loanStampFlags(items = [], kit = '') {
   if (!loans.length) return []
   const groups = new Map()
   for (const item of items) {
-    if (!item || item.excluded || item.distributorKey === 'device_boost') continue
+    if (!item || item.excluded || item.stockChosen || item.distributorKey === 'device_boost') continue
     const inv = inventoryFor(textOf(item))
     let loan = inv && loans.includes(inv) ? inv : null
     if (!inv) {
@@ -90,7 +90,7 @@ export function stockConflicts(items = [], kit = '') {
   if (!consigned.length) return []
   const groups = new Map()
   for (const item of items) {
-    if (!item || item.excluded || item.distributorKey === 'device_boost' || markingOf(item) !== 'loan') continue
+    if (!item || item.excluded || item.stockChosen || item.distributorKey === 'device_boost' || markingOf(item) !== 'loan') continue
     const inv = inventoryFor(textOf(item))
     let hit = inv && consigned.includes(inv) ? inv : null
     if (!inv) {
@@ -145,3 +145,37 @@ export function withStock(items = [], kit = '', loanConfirmed = false) {
   const flagged = new Set(loanConfirmed ? loanStampFlags(items, kit).flatMap(f => f.itemIds) : [])
   return items.map(it => ({ ...it, stock: flagged.has(it.id) ? 'Loan' : stockFor(it, kit) }))
 }
+
+// ─── The rep says Loan or Consignment, system by system (Brent, 16 Dec 2026) ──
+// "We used consignment instruments and loan implants" — Freshney's Global BMD
+// cages came from a loan bank E4 sent alongside the consigned instrument kit;
+// the usage said consignment because the booking did. The usage follows what
+// is on the stickers, and the rep can always say which it is. A choice made
+// here (`stockChosen`) is the answer: the stamp checks above leave it alone.
+
+/** Each system (else distributor) on the usage, with the stock it will be sent as. */
+export function stockGroups(items = [], kit = '') {
+  const groups = new Map()
+  for (const item of items) {
+    if (!item || item.excluded || item.distributorKey === 'device_boost' || item.distributorKey === 'dtbv') continue
+    const inv = inventoryFor(textOf(item))
+    const label = inv?.system || item.distributor || ''
+    if (!label) continue
+    if (!groups.has(label)) groups.set(label, { label, itemIds: [], stocks: new Set() })
+    const g = groups.get(label)
+    g.itemIds.push(item.id)
+    g.stocks.add(item.stockChosen ? (markingOf(item) === 'loan' ? 'Loan' : 'Consignment') : stockFor(item, kit))
+  }
+  return [...groups.values()].map(g => {
+    const stocks = [...g.stocks]
+    return { label: g.label, itemIds: g.itemIds, count: g.itemIds.length,
+      stock: stocks.length === 1 ? stocks[0] : stocks.filter(Boolean).length > 1 ? 'mixed' : (stocks.find(Boolean) || '') }
+  })
+}
+
+/** Those lines set to 'loan' or 'consignment' by the rep. */
+export function withStockChoice(items = [], itemIds = [], choice = 'loan') {
+  const ids = new Set(itemIds)
+  return items.map(it => (ids.has(it.id) ? { ...it, stockMarking: choice === 'loan' ? 'loan' : 'consignment', stockChosen: true } : it))
+}
+

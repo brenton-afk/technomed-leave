@@ -17,7 +17,7 @@ import { unsignedMessage, mustSign, boostFormMissing, BOOST_FORM_MISSING, dtbvFo
 import { procedureLabel } from '../usageProcedure.js'
 import { defaultNoteFor } from '../usageNote.js'
 import { partFlags } from '../usageParts.js'
-import { loanStampFlags, stockConflicts, asConsignment } from '../usageLoanCheck.js'
+import { loanStampFlags, stockConflicts, asConsignment, stockFor } from '../usageLoanCheck.js'
 import KitAfterCase from './cases/KitAfterCase.jsx'
 import { SURGEON_KEYS, normaliseSurgeon } from '../clinicalPlan/parse.js'
 import { colour } from '../design/tokens.js'
@@ -1430,6 +1430,12 @@ export default function UsageScan({ user, switcher, extra, initialPages, onReadA
                             Use {suggestedCode(item)}
                           </button>
                         )}
+                      </div>
+                    )}
+                    {/* A LOAN stamp on every line going out as loan (Brent, 16 Dec 2026). */}
+                    {!item.excluded && stockFor(item, caseRecord.bookingKit) === 'Loan' && (
+                      <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 6 }}>
+                        <span data-loan-stamp style={{ border: '2px solid #c0262d', color: '#c0262d', borderRadius: 4, padding: '1px 8px', fontSize: 12, fontWeight: 800, letterSpacing: '2px', transform: 'rotate(-4deg)' }}>LOAN</span>
                       </div>
                     )}
                     <Field label="Product / system" value={item.productName} onChange={v => updateItem(item.id, 'productName', v)} />
