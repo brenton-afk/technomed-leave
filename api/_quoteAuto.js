@@ -122,6 +122,33 @@ export function distributorsOnQuote(lines = []) {
  * when the line's code is on it; otherwise the template's price, and the
  * line is flagged so a person checks it before the quote is sent.
  */
+// A template's line wording says how many levels it was written for ("3 level
+// fixation"); the quantities follow the case, so the wording must too
+// (Brent, 16 Dec 2026: a single-level PLIF quoted as three levels).
+const NUMBER_WORDS = { one: 1, single: 1, two: 2, double: 2, three: 3, four: 4, five: 5, six: 6 }
+const SPINE = ['C1','C2','C3','C4','C5','C6','C7','T1','T2','T3','T4','T5','T6','T7','T8','T9','T10','T11','T12','L1','L2','L3','L4','L5','S1']
+export function levelCount(text) {
+  const t = String(text || '')
+  const said = t.match(/\b(\d|one|single|two|double|three|four|five|six)[\s-]*levels?\b/i)
+  if (said) return NUMBER_WORDS[said[1].toLowerCase()] || Number(said[1])
+  const span = t.toUpperCase().match(/\b([CTLS]\d{1,2})\s*[-\/–]\s*([CTLS]?\d{1,2})\b/)
+  if (span) {
+    const a = SPINE.indexOf(span[1])
+    let b = span[2]
+    if (/^\d/.test(b)) b = span[1][0] + b
+    const j = SPINE.indexOf(b)
+    if (a >= 0 && j > a) return j - a
+  }
+  return 0
+}
+export function withLevels(description, levels) {
+  if (!levels) return description
+  const word = levels === 1 ? 'Single' : String(levels)
+  return String(description || '').replace(/\b(\d|one|single|two|double|three|four|five|six)([\s-]*)(levels?)\b/gi,
+    (m, n, gap, lv) => (NUMBER_WORDS[n.toLowerCase()] || Number(n)) === levels ? m
+      : `${/^[a-z]/.test(n) ? word.toLowerCase() : word}${gap}${levels === 1 ? lv.replace(/s$/i, '') : (lv.endsWith('s') || lv.endsWith('S') ? lv : lv + 's')}`)
+}
+
 export function checkPlan(plan, templates, { prices = null } = {}) {
   const hold = reason => ({ ok: false, reason })
   if (!plan || plan.hold) return hold(plan?.hold || 'No reading of the request')
@@ -131,6 +158,7 @@ export function checkPlan(plan, templates, { prices = null } = {}) {
   const byCode = new Map(tpl.lines.filter(l => l.code).map(l => [l.code.toLowerCase(), l]))
   const lines = []
   const flags = []
+  const levels = levelCount(plan.levels || plan.procedure)
   for (const l of plan.lines || []) {
     const from = byKey.get(`${l.code || ''}|${l.description || ''}`.toLowerCase()) || (l.code && byCode.get(String(l.code).toLowerCase()))
     if (!from) return hold(`A line not in the "${tpl.title || tpl.number}" template was proposed: ${l.description || l.code}`)
@@ -149,7 +177,7 @@ export function checkPlan(plan, templates, { prices = null } = {}) {
       } else flags.push({ code: from.code || '', description: from.description || '', price: unitPrice,
         reason: lp.ambiguous ? 'several prices on the price list for this code — template price used' : 'not on the price list — template price used' })
     }
-    lines.push({ code: from.code, description: from.description, quantity, unitPrice, discount })
+    lines.push({ code: from.code, description: withLevels(from.description, levels), quantity, unitPrice, discount })
   }
   if (!lines.length) return hold('No lines left after matching the template')
   return { ok: true, template: tpl, lines, flags }
