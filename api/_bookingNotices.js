@@ -63,6 +63,13 @@ export const DEFAULT_CONTACTS = [
     note: 'Copied on kit and tray moves between Calvary and RHH',
     // Kept as To here (a contact needs one); the transfer email copies them.
     to: ['Brett.Battersby@calvarycare.org.au', 'Julie.Robinson@calvarycare.org.au', 'tobias.long@ths.tas.gov.au'], cc: [] },
+  // Calvary Supply, sent the usage and the quote of every self-funding case at
+  // Calvary (Brent, 16 Dec 2026: "they only need to be included in self
+  // funding usages just so they have a heads up that we have provided that
+  // quote"). See api/_calvarySupply.js.
+  { id: 'calvary_supply', name: 'Calvary Supply (self-funding usages)', greeting: 'Sam and Leigh',
+    note: 'The usage and quote of a self-funding case at Calvary, for their information',
+    to: ['Sam.Woods@calvarycare.org.au', 'Leigh.Wilson@calvarycare.org.au'], cc: [] },
   // Incident reports (Brent, 1 Dec 2026). Who at each distributor hears about
   // an implant or instrument incident; Device's is Asher, as Brent's Mariner
   // screw report went. The rest start from the people we already write to.
@@ -95,6 +102,8 @@ export const CONTACT_CORRECTIONS = [
   { id: 'kit-repairs-2026-11-20', addContacts: ['rhh_repairs', 'calvary_repairs'] },
   // Brett, Julie and Toby copied on Calvary ↔ RHH tray moves (23 Nov 2026).
   { id: 'hospital-transfers-2026-11-23', addContacts: ['hospital_transfers'] },
+  // Calvary Supply on self-funding usages (Brent, 16 Dec 2026).
+  { id: 'calvary-supply-2026-12-16', addContacts: ['calvary_supply'] },
   // Incident reports (Brent, 1 Dec 2026).
   { id: 'incidents-2026-12-01', addContacts: ['incident_device', 'incident_signus', 'incident_e4', 'incident_kt', 'incident_globus'] },
   // Device loan requests on, in a copy saved while they were offered but off.

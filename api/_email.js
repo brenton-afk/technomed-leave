@@ -516,7 +516,7 @@ export async function sendTimesheetDecisionEmail(record, decision, reason = '') 
 export async function sendUsageEmail({
   to, cc, subject, distributorLabel, xlsx, xlsxFilename,
   scanPdf, scanPdfFilename, test, sender, caseId, correction,
-  greeting, record, items, note, extraAttachments = [], selfFunding = '', selfFundingAttached = true
+  greeting, record, items, note, extraAttachments = [], selfFunding = '', selfFundingAttached = true, forInformation = false
 }) {
   // A test send goes to the person testing and nowhere else, and has to be
   // impossible to mistake for the real thing — in the inbox list, in the subject,
@@ -549,6 +549,7 @@ export async function sendUsageEmail({
     correctionText: fix,
     selfFunding,
     selfFundingAttached,
+    forInformation,
     banner: test
       ? { tone: 'warning', title: 'TEST — not sent to the distributor. The attachments are the ones that would have gone to them.', detail: wouldHaveGone }
       : null
@@ -559,7 +560,7 @@ export async function sendUsageEmail({
     cc,
     kind: 'usage',
     caseId,
-    label: [test ? 'Usage (test)' : correction ? 'Usage correction' : 'Usage', distributorLabel].filter(Boolean).join(' · '),
+    label: [test ? 'Usage (test)' : correction ? 'Usage correction' : forInformation ? 'Self-funding usage' : 'Usage', distributorLabel].filter(Boolean).join(' · '),
     subject: heading,
     html,
     text,

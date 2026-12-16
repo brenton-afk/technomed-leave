@@ -41,7 +41,8 @@ import { amendItems, changesByDistributor, amendGaps } from '../_usageAmend.js'
 import { earlierSends } from '../_usageRepeat.js'
 import { findDuplicate, freeFolderName, unsentDistributors } from '../_usageDuplicate.js'
 import { sendUsageEmail, sendBoostTrackingEmail, sendDtbvFormEmail } from '../_email.js'
-import { getNoticeSettings, usageGreetingsFrom } from '../_bookingNotices.js'
+import { getNoticeSettings, usageGreetingsFrom, DEFAULT_CONTACTS } from '../_bookingNotices.js'
+import { calvarySupplyDue, calvarySupplyItems, CALVARY_SUPPLY } from '../_calvarySupply.js'
 import { listIncidents, getIncident, saveIncident, sendIncident, mayEdit } from '../_incidents.js'
 import { sendStocktakeCopy, sweepStocktakeSoon, liveDeps, stocktakeLive } from '../_stocktakeCopy.js'
 
@@ -941,6 +942,46 @@ async function handleEmail(req, res, session) {
       results.push({ key, name: distributor.name, to, itemCount: items.length, ok: false, test, error: err.message })
     }
     if (!test) await releaseUsageSend(record.id, key)
+  }
+
+  // Calvary Supply's heads-up on a self-funding case at Calvary (Brent,
+  // 16 Dec 2026; api/_calvarySupply.js): the usage, the form and the quote,
+  // once per case, for their information. A test goes to the rep only.
+  if (calvarySupplyDue(record, results, { test }) && (test || await claimUsageSend(record.id, CALVARY_SUPPLY))) {
+    let contact = DEFAULT_CONTACTS.find(c => c.id === CALVARY_SUPPLY)
+    try { contact = (await getNoticeSettings()).contacts?.find(c => c.id === CALVARY_SUPPLY) || contact } catch { /* the default stands */ }
+    const supplyTo = (contact?.to || []).filter(Boolean)
+    if (supplyTo.length) {
+      const to = test ? [session.email] : supplyTo
+      try {
+        const items = calvarySupplyItems(groups)
+        await sendUsageEmail({
+          to,
+          cc: test ? [] : (contact.cc || []),
+          subject: usageSubject(record.folderName, { items }),
+          greeting: contact.greeting || 'Calvary Supply',
+          record,
+          items,
+          caseId: record.id,
+          distributorLabel: 'Calvary Supply',
+          xlsx: await buildUsageWorkbook(record, items),
+          xlsxFilename: `${record.folderName}_Usage_Sheet.xlsx`,
+          scanPdf,
+          scanPdfFilename: `${record.folderName}_Scan.pdf`,
+          extraAttachments: quotePdf ? [quotePdf] : [],
+          selfFunding: quoteNumber,
+          selfFundingAttached: Boolean(quotePdf),
+          forInformation: true,
+          test: test ? { wouldSendTo: supplyTo } : undefined,
+          sender: { name: session.name, email: session.email }
+        })
+        results.push({ key: CALVARY_SUPPLY, name: 'Calvary Supply', to, itemCount: 0, ok: true, test, notice: true, sentAt: new Date().toISOString() })
+      } catch (err) {
+        results.push({ key: CALVARY_SUPPLY, name: 'Calvary Supply', to, itemCount: 0, ok: false, test, notice: true, error: err.message })
+      } finally {
+        if (!test) await releaseUsageSend(record.id, CALVARY_SUPPLY)
+      }
+    }
   }
 
   // A test is not recorded against the case. Otherwise it would show as sent, and
