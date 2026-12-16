@@ -351,7 +351,7 @@ async function handleInvoices(action, req, res, session) {
       await decide(String(body.month || ''), String(body.id || ''), change, session.email)
       return res.status(200).json(await brainlabMonth(String(body.month || '')))
     }
-    if (action === 'brainlab-invoice') return res.status(200).json(await draftBrainlabInvoice(String(body.month || ''), session.email))
+    if (action === 'brainlab-invoice') return res.status(200).json(await draftBrainlabInvoice(String(body.month || ''), session.email, { refresh: body.refresh === true }))
     if (action === 'quote-auto') return res.status(200).json(await autoQuotes({ by: session.email, first: String(body.first || '') }))
     if (action === 'quote-retry') {
       const id = String(body.id || '')

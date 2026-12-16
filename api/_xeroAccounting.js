@@ -251,6 +251,32 @@ export async function createDraftInvoice({ contactId, reference, date, dueDate, 
 }
 
 /**
+ * Replace the lines of a DRAFT sales invoice (Brent, 16 Dec 2026: the December
+ * Brainlab test draft had to be refreshed, not made again). Only a DRAFT is
+ * touched; its number stays.
+ */
+export async function updateDraftInvoice({ invoiceId, status, reference, date, dueDate, lines, accountCode }) {
+  if (!invoiceId) throw new Error('Which invoice?')
+  if (status && status !== 'DRAFT') throw Object.assign(new Error(`It is ${status} in Xero — only a draft can be updated`), { code: 'not-draft' })
+  const LineItems = lineItems(lines, await listItems().catch(() => []), accountCode)
+  if (!LineItems.length) throw new Error('Add at least one line')
+  if (dueDate && !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) throw new Error('The due date is not a date')
+  const data = await call('POST', '/Invoices', {
+    Invoices: [{
+      InvoiceID: invoiceId,
+      ...(reference ? { Reference: String(reference).slice(0, 255) } : {}),
+      ...(date ? { Date: date } : {}),
+      ...(dueDate ? { DueDate: dueDate } : {}),
+      LineAmountTypes: 'Exclusive',
+      LineItems
+    }]
+  })
+  const made = data.Invoices?.[0] || {}
+  if (made.InvoiceID && made.InvoiceID !== invoiceId) throw new Error('Xero made a new invoice instead of updating the draft')
+  return { id: made.InvoiceID || invoiceId, number: made.InvoiceNumber, total: made.Total, status: made.Status }
+}
+
+/**
  * The quotes kept as templates (Brent's self-funding procedure, May 2024:
  * "Use draft templates in Xero to create a new draft") — every quote for the
  * contact named like "DRAFT QUOTE TEMPLATE", with its lines. Read-only.

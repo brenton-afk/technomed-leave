@@ -4,7 +4,7 @@ import { readBooking, isCancelled, plainDescription } from '../src/clinicalPlan/
 import { parseLabelledDescription, descriptionNotes } from '../src/clinicalPlan/labelledFields.js'
 import { isDistributorEmail } from '../src/clinicalPlan/bookingSources.js'
 import { sortMonth, monthBounds, invoiceReference } from '../src/clinicalPlan/brainlabBilling.js'
-import { findContacts, createDraftInvoice, invoicesForContact, sameReference } from './_xeroAccounting.js'
+import { findContacts, createDraftInvoice, updateDraftInvoice, invoicesForContact, sameReference } from './_xeroAccounting.js'
 import { todayStr, addCivilDays, parseDateStr, toDateStr } from '../src/clinicalPlan/week.js'
 
 // ─── The Brainlab invoice, from the bookings (Brent, 22 Nov 2026) ────────────
@@ -110,7 +110,7 @@ export async function decide(month, id, change, by) {
 }
 
 /** The DRAFT invoice in Xero. Refused while anything is left to answer. */
-export async function draftBrainlabInvoice(month, by) {
+export async function draftBrainlabInvoice(month, by, { refresh = false } = {}) {
   const m = await brainlabMonth(month)
   if (m.ask.length) throw Object.assign(new Error(`${m.ask.length} case${m.ask.length === 1 ? '' : 's'} still to answer`), { code: 'unanswered' })
   if (!m.bill.length) throw new Error('Nothing to bill this month')
@@ -120,13 +120,27 @@ export async function draftBrainlabInvoice(month, by) {
     throw new Error(`Could not check Xero for an earlier ${m.reference} invoice — ${err.message}`)
   }
   const today = todayStr()
+  const lines = m.bill.map(r => ({ code: ITEM, description: r.line, quantity: 1, unitPrice: r.amount }))
+  // Refresh (Brent, 16 Dec 2026): the month's one draft in Xero is updated in
+  // place with the month as it stands. Anything past draft is never touched.
+  if (refresh) {
+    const drafts = (existing || []).filter(i => i.status === 'DRAFT')
+    if (!existing?.length) throw new Error(`There is no ${m.reference} invoice in Xero to update`)
+    if (drafts.length !== 1 || existing.length !== 1) {
+      throw Object.assign(new Error(`Only a single draft can be updated — Xero has ${existing.map(i => `${i.number || 'draft'} (${i.status})`).join(', ')}`), { code: 'not-draft' })
+    }
+    const invoice = await updateDraftInvoice({ invoiceId: drafts[0].id, status: drafts[0].status, reference: m.reference, date: today, dueDate: dueIn30(today), lines })
+      .catch(err => { if (err.code) throw err; throw new Error(`Xero would not update the draft — ${err.message}`) })
+    await redisSetBody(`brainlab:invoiced:${month}`, JSON.stringify({ ...invoice, by, at: new Date().toISOString(), cases: m.bill.map(r => r.id), net: m.net, refreshed: true }))
+    return { invoice, net: m.net, lines: m.bill.length, refreshed: true }
+  }
   const invoice = await createDraftInvoice({
     existing,
     contactId: contact.id,
     reference: m.reference,
     date: today,
     dueDate: dueIn30(today),
-    lines: m.bill.map(r => ({ code: ITEM, description: r.line, quantity: 1, unitPrice: r.amount }))
+    lines
   }).catch(err => {
     if (err.code) throw err
     throw new Error(`Xero would not take the draft — ${err.message}`)

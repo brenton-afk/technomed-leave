@@ -38,3 +38,10 @@ describe('Brainlab draft due date', () => {
     expect(dueIn30('2026-12-16')).toMatch(/^\d{4}-\d{2}-\d{2}$/)
   })
 })
+
+describe('Brainlab draft refresh', () => {
+  it('never touches an invoice past draft', async () => {
+    const { updateDraftInvoice } = await import('./_xeroAccounting.js')
+    await expect(updateDraftInvoice({ invoiceId: 'x', status: 'AUTHORISED', lines: [] })).rejects.toMatchObject({ code: 'not-draft' })
+  })
+})

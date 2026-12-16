@@ -4276,6 +4276,7 @@ billing and invoicing hub directly linked to Xero"; shown to Toni 15 Dec).
   `ContactIDs` and `sameReference` matches the month's reference; the draft
   passes them to `createDraftInvoice` as `existing`. Each step says which one
   failed, and `readXero` now shows Xero's `Detail` / `Title`.
+  **Update the draft in Xero** (Brent, same day: the December test draft had to be refreshed): when the month's one invoice in Xero is still a DRAFT, `data-brainlab-refresh` (asked once) → `brainlab-invoice` with `refresh: true` → `updateDraftInvoice` replaces its lines, date and due date in place, same number; anything past draft is never touched — delete it in Xero to start again.
   `api/brainlabInvoiceDraft.test.js`.
 - **Office → Admin hub** (`sub: 'adminhub'`, `pages/ledger/AdminHub.jsx`,
   `ledger=hub` → `store.hub`, one read): the flow (booking → usage → resupply →
@@ -4384,7 +4385,7 @@ portal"): each case in the table and on the cards is washed in its surgeon's
 portal colour (`washFor`) with a 5px bar of it down the left (`accentForCase`),
 the surgeon written in it (`accentTextForCase`, `data-surgeon-ink`), the
 hospital a badge (`data-hospital-badge`: RHH navy, Calvary teal outline), and a
-key of the month's surgeons above (`data-surgeon-key`). **Tapping a surgeon in that key filters the list to their cases** (Brent, 13 Dec 2026; `data-surgeon-filter`, tap again or **All surgeons** — `data-surgeon-all` — to clear; the key keeps every surgeon the other filters allow). `ledger/surgeonFilter.test.jsx`. The Brainlab chip reads
+key of the month's surgeons above (`data-surgeon-key`). **Tapping a surgeon in that key filters the list to their cases** (Brent, 13 Dec 2026; `data-surgeon-filter`, tap again or **All surgeons** — `data-surgeon-all` — to clear; the key keeps every surgeon the other filters allow). `ledger/surgeonFilter.test.jsx`. **Thani is a true sage and Gupta a darker basil in the tracker** (Brent, 16 Dec 2026 — the pale wash had made both the same mint): `TRACKER_COLOURS` / `surgeonColours` in `CaseTracker.jsx`, tracker only; the Cases page keeps the calendar colours. `ledger/trackerColours.test.jsx`. The Brainlab chip reads
 the same way on every case — what was booked, then (admins) to bill / ✓
 invoiced / to answer / No F2F / not billed — so "AIRO + Curve · not billed" on a
 Calvary case and "AIRO + Curve · to bill" at the RHH. **The List line is never read

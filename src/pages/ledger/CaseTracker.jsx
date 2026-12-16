@@ -260,10 +260,19 @@ function BrainlabChip({ row, isAdmin }) {
 // "Toni's spreadsheet is colour coded for surgeon … use the colours from the
 // portal": each case is washed in its surgeon's portal colour with a bar of it
 // down the left, the surgeon written in it, and the hospital as a badge.
-const caseColours = row => {
-  const c = { surgeon: shown(row, 'surgeon') }
+// Brent, 16 Dec 2026: "the sage for Thani needs to be true sage and the basil
+// colour for gupta needs to be darker". The portal's pale wash pushes both
+// Google greens to the same bright mint, so here they have their own.
+export const TRACKER_COLOURS = {
+  Thani: { bar: '#87A96B', ink: '#4F6B3A', wash: '#DDE5D3' },
+  Gupta: { bar: '#0B6E3A', ink: '#064A26', wash: '#A9D2B4' }
+}
+export const surgeonColours = surgeon => {
+  if (TRACKER_COLOURS[surgeon]) return TRACKER_COLOURS[surgeon]
+  const c = { surgeon }
   return { bar: accentForCase(c), ink: accentTextForCase(c), wash: washFor(c) }
 }
+const caseColours = row => surgeonColours(shown(row, 'surgeon'))
 
 // A complete case fades right back (Brent, 15 Dec 2026, "Fade + green tick"):
 // pale grey ground and a grey bar, so the eye goes to what still needs work;
@@ -349,13 +358,13 @@ function SurgeonKey({ rows, chosen, onChoose }) {
           style={{ ...chip, background: colour.surface, color: colour.ink, borderColor: colour.inkFainter }}>All surgeons</button>
       )}
       {names.map(n => {
-        const c = { surgeon: n }
+        const c = surgeonColours(n)
         const on = chosen === n
         const dim = chosen && !on
         return (
           <button type="button" key={n} data-surgeon-filter={n} aria-pressed={on} onClick={() => onChoose(on ? '' : n)}
-            style={{ ...chip, background: washFor(c), color: accentTextForCase(c), borderColor: on ? accentForCase(c) : 'transparent', opacity: dim ? 0.5 : 1 }}>
-            <span style={{ width: 9, height: 9, borderRadius: 3, background: accentForCase(c) }} />{n}
+            style={{ ...chip, background: c.wash, color: c.ink, borderColor: on ? c.bar : 'transparent', opacity: dim ? 0.5 : 1 }}>
+            <span style={{ width: 9, height: 9, borderRadius: 3, background: c.bar }} />{n}
           </button>
         )
       })}

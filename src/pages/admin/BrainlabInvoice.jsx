@@ -60,6 +60,10 @@ export default function BrainlabInvoice({ user }) {
   }
   const decide = async (id, change) => { const j = await post('brainlab-decide', { id, ...change }); if (j) setData(j) }
   const draft = async () => { const j = await post('brainlab-invoice', {}); if (j) { setMade(j); load() } }
+  const refresh = async () => {
+    if (!window.confirm('Replace the lines of the draft in Xero with this month as it stands now?')) return
+    const j = await post('brainlab-invoice', { refresh: true }); if (j) { setMade(j); load() }
+  }
 
   const invoiced = Array.isArray(data?.invoiced) ? data.invoiced : []
 
@@ -84,8 +88,18 @@ export default function BrainlabInvoice({ user }) {
               <div style={S.muted}>{data.bill.length} case{data.bill.length === 1 ? '' : 's'} to bill · {data.bill.filter(r => r.kind === 'airo').length} AIRO · {data.bill.filter(r => r.kind === 'nav').length} navigation</div>
             </div>
             {invoiced.length ? (
-              <div style={{ fontSize: 13, fontWeight: 600, color: '#0b4f45' }} data-brainlab-done>
-                Already in Xero: {invoiced.map(i => `${i.number || 'draft'} (${i.status})`).join(', ')}
+              <div style={{ display: 'grid', gap: 6, justifyItems: 'end' }}>
+                <div style={{ fontSize: 13, fontWeight: 600, color: '#0b4f45' }} data-brainlab-done>
+                  Already in Xero: {invoiced.map(i => `${i.number || 'draft'} (${i.status})`).join(', ')}
+                </div>
+                {invoiced.length === 1 && invoiced[0].status === 'DRAFT' ? (
+                  <button type="button" style={{ ...S.btn, opacity: data.ask.length || !data.bill.length || busy ? 0.5 : 1 }}
+                    disabled={Boolean(data.ask.length) || !data.bill.length || busy} onClick={refresh} data-brainlab-refresh>
+                    {data.ask.length ? `Answer ${data.ask.length} first` : 'Update the draft in Xero'}
+                  </button>
+                ) : (
+                  <div style={S.muted}>Only a draft can be updated. Delete it in Xero to start again.</div>
+                )}
               </div>
             ) : (
               <button type="button" style={{ ...S.btn, opacity: data.ask.length || !data.bill.length || busy ? 0.5 : 1 }}
@@ -94,7 +108,7 @@ export default function BrainlabInvoice({ user }) {
               </button>
             )}
           </div>
-          {made && <div style={{ marginTop: 8, fontSize: 13, color: '#0b4f45' }}>✓ Draft {made.invoice?.number || ''} made in Xero — {made.lines} lines, {money(made.net)} ex GST. Check it and approve it in Xero.</div>}
+          {made && <div style={{ marginTop: 8, fontSize: 13, color: '#0b4f45' }}>✓ Draft {made.invoice?.number || ''} {made.refreshed ? 'updated' : 'made'} in Xero — {made.lines} lines, {money(made.net)} ex GST. Check it and approve it in Xero.</div>}
         </div>
 
         {data.ask.length > 0 && (
