@@ -921,3 +921,28 @@ export async function setChatIcon(channel, icon) {
   if (!icon) return redis('hdel', 'chat:icons', channel)
   return redis('hset', 'chat:icons', channel, JSON.stringify(icon))
 }
+
+/**
+ * The newest resupplies and the usage cases they were matched to, for the
+ * Past resupplies list (Brent, 16 Dec 2026). MGETs of a hundred, so 300
+ * resupplies are a handful of commands, never one GET each.
+ */
+export async function getResupplyListData(limit = 300) {
+  const ids = await redis('lrange', 'resupply:all', '0', String(Math.max(0, limit - 1))) || []
+  const entries = []
+  for (let i = 0; i < ids.length; i += 100) {
+    const raws = await redis('mget', ...ids.slice(i, i + 100).map(id => `resupply:${id}`)) || []
+    for (const raw of raws) { if (!raw) continue; try { entries.push(JSON.parse(raw)) } catch { /* not ours */ } }
+  }
+  const usageIds = [...new Set(entries.map(e => e.usageId).filter(Boolean))]
+  const records = {}
+  for (let i = 0; i < usageIds.length; i += 100) {
+    const chunk = usageIds.slice(i, i + 100)
+    const raws = await redis('mget', ...chunk.map(id => `usage:${id}`)) || []
+    raws.forEach((raw, j) => {
+      if (!raw) return
+      try { records[chunk[j]] = applyUsageFix(JSON.parse(raw)).record } catch { /* not ours */ }
+    })
+  }
+  return { entries, records }
+}

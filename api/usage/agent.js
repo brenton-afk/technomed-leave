@@ -9,8 +9,9 @@ import {
   saveUsageRecord, getUsageRecord, getUsageHistory,
   setUsageReviewed, getUsageReviews,
   claimResupply, saveResupply, getResupply, getCaseResupplies, removeUsageRecord,
-  claimUsageSend, releaseUsageSend, releaseResupply, getUsageRecordsBulk
+  claimUsageSend, releaseUsageSend, releaseResupply, getUsageRecordsBulk, getResupplyListData
 } from '../_redis.js'
+import { resupplyRows, filedPathOf } from '../../src/resupplyList.js'
 import { mergeReread } from '../_usageReread.js'
 import { readScrewCard } from '../_screwCard.js'
 import { filesToDelete } from '../_usageRemoveFiles.js'
@@ -138,6 +139,8 @@ export default async function handler(req, res) {
     if (action === 'resupply-find') return await handleResupplyFind(req, res)
     if (action === 'parts-learned') return await handlePartsLearned(req, res)
     if (action === 'resupply-save') return await handleResupplySave(req, res, session)
+    if (action === 'resupply-list') return await handleResupplyList(req, res)
+    if (action === 'resupply-open') return await handleResupplyOpen(req, res)
     // Incident reports (Brent, 1 Dec 2026): api/_incidents.js.
     if (action === 'incidents') return await handleIncidents(req, res, session)
     return res.status(400).json({ error: 'Unknown or missing action' })
@@ -1507,6 +1510,29 @@ async function handleList(req, res) {
 const RESUPPLY_LOOKBACK = 150
 
 /** A case as the resupply screens show it: what is needed to recognise it. */
+// ─── Past resupplies (Brent, 16 Dec 2026) ────────────────────────────────────
+// Every resupply scanned into the portal, newest first, with the case it was
+// matched to — and its filed document opened by the resupply's id, so the path
+// never comes from the request.
+async function handleResupplyList(req, res) {
+  if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' })
+  const { entries, records } = await getResupplyListData(300)
+  return res.status(200).json({ rows: resupplyRows(entries, records) })
+}
+
+async function handleResupplyOpen(req, res) {
+  if (!dropboxConfigured()) throw badRequest('Dropbox is not connected')
+  const id = String(req.query.id || '')
+  if (!id) throw badRequest('id is required')
+  const entry = await getResupply(id)
+  if (!entry) return res.status(404).json({ error: 'That resupply could not be found' })
+  const record = entry.usageId ? await getUsageRecord(entry.usageId) : null
+  const path = filedPathOf(entry, record)
+  if (!path) return res.status(404).json({ error: 'This resupply was not filed in Dropbox' })
+  const link = await temporaryLink(path, { portalFiled: true })
+  return res.status(200).json({ url: link.url, name: link.name || entry.filed, expiresInHours: 4 })
+}
+
 function caseSummary(record) {
   return {
     id: record.id,
@@ -1701,6 +1727,7 @@ async function saveClaimedResupply(req, res, session, { id, usageId, resupply: g
     owingAfter: comparison ? comparison.totals.owing : null,
     ...(naming ? { stage: naming.stage } : {}),
     filed,
+    ...(filed && record?.dropboxPath ? { filedPath: `${String(record.dropboxPath).replace(/\/+$/, '')}/${filed}` } : {}),
     scannedBy: session.name,
     scannedByEmail: session.email,
     at: new Date().toISOString()

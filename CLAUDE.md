@@ -4964,6 +4964,21 @@ Hobart date, initials from the session; an uploaded PDF is stamped too).
 *Nothing matched*: the review warns when no line on the paper matches that
 supplier's items on the usage (`data-nothing-matched`) — an E4 photo of the
 usage page had been filed as the E4 resupply.
+**Past resupplies** (Brent, 16 Dec 2026: "a tracker in the resupply scanner
+… look at resupply documents that were scanned into the portal … a bit like
+the usage scanner"). **Past resupplies** under the Resupply scanner's start and
+done screens (`data-open-past-resupplies`, step `history`, the phone's back
+returns to the scanner) → `scan/PastResupplies.jsx`: every resupply scanned
+(`action=resupply-list`, the newest 300 from `resupply:all` and their usage
+cases, by MGET — `getResupplyListData` in `_redis.js`), newest first, each the
+case (patient · surgeon, hospital, case day), distributor, **Partial / All back
+/ Rest of it**, lines and back orders, who scanned it and when; a search over
+every word (patient, surgeon, distributor, document, code) and chips per
+distributor and stage; tapped open, its lines and **View the document**
+(`action=resupply-open&id=` — the path worked out on the server from the
+resupply and its case, `filedPathOf`, never sent by the phone; opened with
+`portalFiled`). Rows from `resupplyRows` in `src/resupplyList.js` (pure,
+`resupplyList.test.js`) — never a price. New resupplies keep `filedPath`.
 **Usage forms scanned as resupplies** (Brent, 18 Nov 2026: "people are
 scanning their usage with the resupply scanner"). The Scan tab **always opens
 on Usage** — `tm_scan_kind` is no longer remembered; `saveScanKind` asks for a

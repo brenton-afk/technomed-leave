@@ -3,6 +3,8 @@ import CameraSheet from './scan/CameraSheet.jsx'
 import ScanKindSwitch from './scan/ScanKind.jsx'
 import WrongKind from './scan/WrongKind.jsx'
 import ScanPages, { NewScanButton } from './scan/ScanPages.jsx'
+import PastResupplies from './scan/PastResupplies.jsx'
+import { useBackLayer } from '../backButton.js'
 import { reorder } from './scan/pageList.js'
 import { fileToPage, pageFromPreview, filingPages, fitPages, readJson, payloadBytes } from './UsageScan.jsx'
 import { releaseCamera } from '../scanner/cameraStream.js'
@@ -213,6 +215,8 @@ export default function ResupplyScan({ user, kind, onKind, initialPages, onReadA
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${user?.token || ''}` }
 
   useEffect(() => () => releaseCamera(), [])
+  // The phone's back leaves Past resupplies for the scanner, not the tab.
+  useBackLayer(step === 'history', () => setStep('home'))
 
   // Pages brought across from the Usage scanner ("Read it as a resupply"): read straight away.
   useEffect(() => {
@@ -452,7 +456,27 @@ export default function ResupplyScan({ user, kind, onKind, initialPages, onReadA
           {saved.fileError && <Banner tone="warning">Recorded, but not filed in Dropbox ({saved.fileError}). File the paper by hand.</Banner>}
           <Comparison comparison={saved.comparison} />
           <NewScanButton label="Scan another resupply" onClick={startNew} />
+          <button type="button" data-open-past-resupplies onClick={() => setStep('history')}
+            style={{ width: '100%', minHeight: 44, background: 'transparent', border: 'none', ...text('bodyStrong'), color: colour.inkFaint, cursor: 'pointer' }}>
+            Past resupplies
+          </button>
 
+        </div>
+      </Page>
+    )
+  }
+
+  // ── Past resupplies (Brent, 16 Dec 2026) ──
+  if (step === 'history') {
+    return (
+      <Page>
+        {header('Past resupplies', 'Every resupply scanned into the portal')}
+        <div style={{ padding: space.md }}>
+          <button type="button" onClick={() => setStep('home')} data-past-resupplies-back
+            style={{ minHeight: 40, background: 'transparent', border: 'none', ...text('bodyStrong'), color: colour.accent, cursor: 'pointer', padding: 0, marginBottom: space.sm }}>
+            ‹ Back to the scanner
+          </button>
+          <PastResupplies user={user} />
         </div>
       </Page>
     )
@@ -509,7 +533,10 @@ export default function ResupplyScan({ user, kind, onKind, initialPages, onReadA
           hint="The docket, packing slip or the photo that came with the stock — hold the phone over it."
           onScan={startNew}
           onUpload={() => uploadRef.current?.click()} />
-
+        <button type="button" data-open-past-resupplies onClick={() => setStep('history')}
+          style={{ width: '100%', minHeight: 44, background: 'transparent', border: 'none', ...text('bodyStrong'), color: colour.inkFaint, cursor: 'pointer' }}>
+          Past resupplies
+        </button>
       </div>
     </Page>
   )
