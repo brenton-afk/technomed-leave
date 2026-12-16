@@ -382,7 +382,9 @@ export default function App() {
   const navRef = useRef(nav)
   navRef.current = nav
   const back = useCallback(() => {
-    const hub = { tab: navRef.current.tab, sub: null }
+    // A screen opened from the Admin hub goes back to the hub, not to Office
+    // (Brent, 16 Dec 2026: "its not laid out well").
+    const hub = navRef.current.from === 'adminhub' ? { tab: 'office', sub: 'adminhub' } : { tab: navRef.current.tab, sub: null }
     if (!backTo(hub)) setNav(hub)
   }, [])
 
@@ -573,7 +575,7 @@ export default function App() {
       }
     }
 
-    if (tab === 'admin') return <AdminPortal user={user} section={nav.sub} onExit={() => navigate({ tab: 'office', sub: null })} />
+    if (tab === 'admin') return <AdminPortal user={user} section={nav.sub} onExit={() => { const hub = nav.from === 'adminhub' ? { tab: 'office', sub: 'adminhub' } : { tab: 'office', sub: null }; if (!backTo(hub)) setNav(hub) }} />
 
     return null
   }

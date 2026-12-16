@@ -57,7 +57,8 @@ describe('bottom navigation', () => {
     signIn(ADMIN)
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Office' }))
-    expect(screen.getByText('Invoices & quotes')).toBeInTheDocument()
+    expect(screen.getByText('Admin hub')).toBeInTheDocument()
+    expect(screen.queryByText('Invoices & quotes')).not.toBeInTheDocument()
     expect(screen.getByText('Staff PINs')).toBeInTheDocument()
   })
 
@@ -66,7 +67,8 @@ describe('bottom navigation', () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Office' }))
     expect(screen.getByText('Policies & procedures')).toBeInTheDocument()
-    expect(screen.queryByText('Invoices & quotes')).not.toBeInTheDocument()
+    expect(screen.queryByText('Admin hub')).not.toBeInTheDocument()
+    expect(screen.queryByText('Staff PINs')).not.toBeInTheDocument()
   })
 
   it('has no Messages on Me any more', async () => {

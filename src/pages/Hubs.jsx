@@ -170,18 +170,11 @@ export function OfficeHub({ user, onNavigate, treasury = false, events = false }
       }).catch(() => {})
   }, [admin, user?.token])
   const [caseTracker, setCaseTracker] = useState(false)
-  const [billing, setBilling] = useState(false)
   useEffect(() => {
     if (!user?.token) return
     fetch('/api/guides?ledger=access', { headers: { Authorization: `Bearer ${user.token}` } })
       .then(r => setCaseTracker(Boolean(r?.ok))).catch(() => {})
   }, [user?.token])
-  // Case billing (Brent, 10 Dec 2026): only when the server answers 200.
-  useEffect(() => {
-    if (!office || !user?.token) return
-    fetch('/api/guides?billing=access', { headers: { Authorization: `Bearer ${user.token}` } })
-      .then(r => setBilling(Boolean(r?.ok))).catch(() => {})
-  }, [office, user?.token])
   const section = id => go({ tab: 'admin', sub: id })
 
   return (
@@ -209,29 +202,21 @@ export function OfficeHub({ user, onNavigate, treasury = false, events = false }
           )}
         </NavGroup>
 
-        {(caseTracker || billing || admin || office) && (
+        {/* One door into the admin work (Brent, 16 Dec 2026: Office listed the
+            Admin hub beside Case tracker and Case billing, and the hub listed
+            them again — "its not laid out well"). An office admin sees the Admin
+            hub alone here; the tracker, billing, invoices, Brainlab, price lists
+            and commissions are inside it. Someone let into the Case tracker who
+            is not an office admin still gets it here. */}
+        {office ? (
+          <NavGroup label="Admin">
+            <NavCard icon={IconChart} label="Admin hub" tint="navy"
+              detail="Case tracker, resupply, billing, commission, invoices and Xero — all in one place" onClick={go({ tab: 'office', sub: 'adminhub' })} />
+          </NavGroup>
+        ) : caseTracker && (
           <NavGroup label="Cases">
-            {/* The Admin hub (Brent, 15 Dec 2026): cases, resupply, billing and Xero in one place. */}
-            {office && (
-              <NavCard icon={IconChart} label="Admin hub" tint="navy"
-                detail="Resupply outstanding, commission owed, cases complete — and every admin tool" onClick={go({ tab: 'office', sub: 'adminhub' })} />
-            )}
-            {/* Case tracker (Brent, 10 Dec 2026): only when the server lets this person in. */}
-            {caseTracker && (
-              <NavCard icon={IconFile} label="Case tracker" tint="teal"
-                detail="Every case, resupply and back order — Toni's booking sheet, live" onClick={go({ tab: 'office', sub: 'casetracker' })} />
-            )}
-            {/* Case billing (Brent, 10 Dec 2026): only when the server answers 200. */}
-            {billing && (
-              <NavCard icon={IconWallet} tint="amber" label="Case billing" detail="Every usage priced from the price lists — admins only" onClick={go({ tab: 'office', sub: 'billing' })} />
-            )}
-            {/* Invoices & POs for an office admin, who has no Admin section (Toni, 15 Dec 2026). */}
-            {office && !admin && (
-              <NavCard icon={IconWallet} tint="teal" label="Invoices, POs and quotes" detail="Xero drafts, Calvary POs, supplier quotes, accounts@" onClick={go({ tab: 'office', sub: 'invoices' })} />
-            )}
-            {admin && (
-              <NavCard icon={IconChart} tint="slate" label="Usage checks" detail="What the portal has learned to expect on a usage" onClick={section('learning')} />
-            )}
+            <NavCard icon={IconFile} label="Case tracker" tint="teal"
+              detail="Every case, resupply and back order — Toni's booking sheet, live" onClick={go({ tab: 'office', sub: 'casetracker' })} />
           </NavGroup>
         )}
 
@@ -246,21 +231,13 @@ export function OfficeHub({ user, onNavigate, treasury = false, events = false }
 
         {admin && (
           <div data-office-admin>
-            <NavGroup label="Admin · approvals">
+            <NavGroup label="Approvals">
               <NavCard icon={IconLeave} tint="grape" label="Leave" detail="Applications to approve, decline, amend or cancel"
                 badge={pendingLeave || undefined} onClick={section('leave')} />
               <NavCard icon={IconClock} tint="ocean" label="Timesheets" detail="Approve, try a timesheet as someone, check Xero setup" onClick={section('timesheets')} />
               <NavCard icon={IconClock} tint="teal" label="TOIL" detail="Balances and the ledger" onClick={section('toil')} />
             </NavGroup>
-            <NavGroup label="Admin · money">
-              <NavCard icon={IconWallet} tint="amber" label="Invoices & quotes" detail="POs, self-funding quotes, supplier quotes, sales reports" onClick={section('invoices')} />
-              <NavCard icon={IconFile} tint="navy" label="Brainlab invoice" detail="Each month's AIRO and navigation cases" onClick={section('brainlab')} />
-              <NavCard icon={IconFile} tint="teal" label="Price lists" detail="Every distributor's prices and rebate codes" onClick={section('prices')} />
-              {extras.commissions && (
-                <NavCard icon={IconChart} tint="navy" label="Commissions" detail="Worked out from Xero before the 1st" onClick={section('commissions')} />
-              )}
-            </NavGroup>
-            <NavGroup label="Admin · email and system">
+            <NavGroup label="Email and system">
               <NavCard icon={IconChat} tint="sky" label="Supplier notices" detail="Who is told about bookings and loan sets" onClick={section('notices')} />
               <NavCard icon={IconFile} tint="slate" label="Sent email" detail="Every email the portal has sent" onClick={section('email')} />
               <NavCard icon={IconLock} tint="rose" label="Staff PINs" detail="Reset a PIN" onClick={section('pins')} />

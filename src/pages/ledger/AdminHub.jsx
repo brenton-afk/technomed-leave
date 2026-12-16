@@ -60,7 +60,17 @@ export default function AdminHub({ user, onBack, onNavigate }) {
   useEffect(() => { load() }, [load])
   useLiveRefresh(load, [load])
 
-  const go = target => () => onNavigate(target)
+  // Every screen opened from here comes back here (Brent, 16 Dec 2026).
+  const go = target => () => onNavigate({ ...target, from: 'adminhub' })
+  const section = id => go({ tab: 'admin', sub: id })
+  const admin = user?.isAdmin === true
+  // Commissions only when the server says so (Brent and Erin).
+  const [commissions, setCommissions] = useState(false)
+  useEffect(() => {
+    if (!admin) return
+    fetch('/api/xero/info?action=commission-access', { headers })
+      .then(res => setCommissions(Boolean(res?.ok))).catch(() => {})
+  }, [admin, headers])
   const tracker = view => go({ tab: 'office', sub: 'casetracker', view })
   const scanResupply = () => { saveScanKind('resupply'); onNavigate({ tab: 'scan', sub: null }) }
   const r = data?.resupply
@@ -123,7 +133,15 @@ export default function AdminHub({ user, onBack, onNavigate }) {
         </NavGroup>
         <NavGroup label="Xero">
           <NavCard icon={IconWallet} tint="teal" label="Invoices, POs and quotes" detail="Calvary POs to invoice, supplier quotes → PO, self-funding quotes, accounts@" onClick={go({ tab: 'office', sub: 'invoices' })} />
+          {admin && <NavCard icon={IconFile} tint="navy" label="Brainlab invoice" detail="Each month's AIRO and navigation cases" onClick={section('brainlab')} />}
+          {commissions && <NavCard icon={IconChart} tint="navy" label="Commission pay run" detail="Mat's, Jeremy's and Toni's commission, worked out from Xero before the 1st" onClick={section('commissions')} />}
         </NavGroup>
+        {admin && (
+          <NavGroup label="Reference">
+            <NavCard icon={IconFile} tint="teal" label="Price lists" detail="Every distributor's prices and rebate codes — upload a new file" onClick={section('prices')} />
+            <NavCard icon={IconChart} tint="slate" label="Usage checks" detail="What the portal has learned to expect on a usage" onClick={section('learning')} />
+          </NavGroup>
+        )}
       </Body>
     </Page>
   )

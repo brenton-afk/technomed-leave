@@ -4248,6 +4248,16 @@ billing and invoicing hub directly linked to Xero"; shown to Toni 15 Dec).
   else (no leave, timesheets, payroll, commissions, Treasury). Office →
   **Invoices, POs and quotes** (`sub: 'invoices'`, `admin/OfficeInvoices.jsx`)
   for an office admin who has no Admin section.
+- **One door in** (Brent, 16 Dec 2026: Office listed the Admin hub beside Case
+  tracker and Case billing and the hub listed them again — "its not laid out
+  well"). For an office admin, Office's **Admin** group is the Admin hub alone;
+  Case tracker, Case billing, Invoices, Brainlab invoice, Price lists,
+  Commission pay run and Usage checks live inside it (the last four admins only,
+  the pay run when `commission-access` says so). Office keeps **Approvals**
+  (leave, timesheets, TOIL) and **Email and system**. Someone let into the
+  tracker who is not an office admin still gets Case tracker on Office. Every
+  screen opened from the hub carries `from: 'adminhub'`, so its back arrow (App
+  `back`, and AdminPortal's `onExit`) returns to the hub, not to Office.
 - **Office → Admin hub** (`sub: 'adminhub'`, `pages/ledger/AdminHub.jsx`,
   `ledger=hub` → `store.hub`, one read): the flow (booking → usage → resupply →
   billing → sales report → commission), tiles for Resupply owed (overdue,
