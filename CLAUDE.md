@@ -4234,8 +4234,17 @@ brenton@, ben@); everyone else a plain 404 and no link.
   pipeline); MAC Surgical, Waiting on maker, Overdue, Show done, a status and a
   person filter and a search over every word (`filterRows`, `sortRows`);
   **+ Add a project** (`op=add`, the board's first column, Ben unless chosen);
-  **Download as spreadsheet** — the register's layout through exceljs
-  (`registerRows`), on the phone, nothing sent.
+  **Download as spreadsheet** — on the phone, nothing sent. **Colour coded**
+  (Brent, 17 Dec 2026: "This is a super basic excel spreadsheet. Do better"):
+  `buildInstrumentWorkbook` in `src/projects/instrumentWorkbook.js` (pure,
+  `instrumentWorkbook.test.js`, also usable from node) — **Register**: navy
+  title band, a teal line of counts (open, with MAC, urgent, overdue), a key,
+  the projects grouped by pipeline step under a band in its colour
+  (`STATUS_COLOURS`), status and priority cells filled, MAC's maker in teal,
+  an overdue due date red, done greyed, real dates, frozen header, filter,
+  A4 landscape fit to width; **Summary** (by status, lead, maker; urgent and
+  overdue with their next action); **Notes and history** (the long notes, so
+  the register's rows stay short).
 - **projects@ read up to 10 Dec** went into the seed `instrument-update-2026-12-10`
   in `api/_projectSeeds.js` (`kind: 'update'`, once under `projects:seeded`):
   next actions, quote / PO / ARTG numbers and lead times only where a field is

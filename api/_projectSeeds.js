@@ -232,7 +232,7 @@ export const INSTRUMENT_UPDATE_2 = {
       '14 Dec (email): Ben chased; Mat said Ewan was printing them that night.')
   },
   tasks: [
-    task(34, { task: 'RHH bed arm tray – lost locking dowel, repair at MAC', lead: MAT, also: [BRENT], priority: 'high', column: 'maker',
+    task(34, { task: 'RHH bed arm tray – lost locking dowel, repair at MAC', lead: MAT, also: [BRENT], priority: 'urgent', column: 'maker',
       notes: 'For RHH CSD (one arm is KT Medical\'s). Maker: MAC (Cody), as our preferred repairer.\nHistory: 15–17 Dec — both arms found fully dismantled and the small metal locking dowel lost; the Dakota bed arm may still be usable meanwhile. KT are happy for it to go to MAC but want to know why it was taken apart and a plan so it does not happen again. 16 Dec — Brenton gave RHH CSD (Kirsty) MAC\'s address; RHH sending it that day. We liaise with MAC on the repair.' }),
     task(35, { task: 'Slimmer bone funnel for Dr Gupta (E4)', lead: BEN, priority: 'low', column: 'maker',
       notes: 'For Dr Ankush Gupta. Supplier: E4 Surgical — not a MAC job.\nHistory: Ben asked E4 (Kian) 25 Nov; Ankush chose the black-handle funnel 2 Dec; Roy (E4) is sending it with the next consignment replenishment. Ben had sketched a custom one if needed: 8 mm OD, 6 mm ID, 200 mm, plunger finishing flush.' })

@@ -19,7 +19,7 @@ import { useLiveRefresh } from '../../liveRefresh.js'
 import { useBackLayer } from '../../backButton.js'
 import { othersOn } from '../../projects/model.js'
 import {
-  SHEET_COLUMNS, INSTRUMENT_FIELDS, PRIORITIES, sheetRows, filterRows, sortRows, fieldValue, isMac, isOverdue, registerRows
+  SHEET_COLUMNS, INSTRUMENT_FIELDS, PRIORITIES, sheetRows, filterRows, sortRows, fieldValue, isMac, isOverdue
 } from '../../projects/instrumentSheet.js'
 
 const INSTRUMENT_KEYS = INSTRUMENT_FIELDS.map(f => f.key)
@@ -234,19 +234,10 @@ function Chip({ on, onClick, children, ...rest }) {
   )
 }
 
-async function downloadSheet(rows) {
+async function downloadSheet(rows, today) {
   const ExcelJS = (await import('exceljs')).default
-  const wb = new ExcelJS.Workbook()
-  const ws = wb.addWorksheet('Instrument projects')
-  const data = registerRows(rows)
-  const heads = Object.keys(data[0] || registerRows([{ task: {}, instrument: {}, project: {}, status: '' }])[0])
-  ws.columns = heads.map(h => ({ header: h, key: h, width: h === 'Notes' ? 70 : h === 'Next action' ? 50 : h === 'Project / item' ? 45 : 18 }))
-  data.forEach(d => ws.addRow(d))
-  ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } }
-  ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF042746' } }
-  ws.views = [{ state: 'frozen', ySplit: 1, xSplit: 1 }]
-  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: heads.length } }
-  ws.eachRow((r, i) => { if (i > 1) r.alignment = { vertical: 'top', wrapText: true } })
+  const { buildInstrumentWorkbook } = await import('../../projects/instrumentWorkbook.js')
+  const wb = buildInstrumentWorkbook(ExcelJS, rows, { today })
   const buf = await wb.xlsx.writeBuffer()
   const url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
   const a = document.createElement('a')
@@ -354,7 +345,7 @@ export default function InstrumentSheet({ user, onBack }) {
       <Button variant="secondary" data-check-projects disabled={busy === 'check'} onClick={() => act('check')} style={{ width: 'auto', padding: `${space.sm}px ${space.md}px` }}>
         {busy === 'check' ? 'Reading projects@…' : 'Check projects@ now'}
       </Button>
-      <Button variant="secondary" data-download-register disabled={!rows.length} onClick={() => downloadSheet(rows).catch(err => setNotice(err.message))} style={{ width: 'auto', padding: `${space.sm}px ${space.md}px` }}>
+      <Button variant="secondary" data-download-register disabled={!rows.length} onClick={() => downloadSheet(rows, today).catch(err => setNotice(err.message))} style={{ width: 'auto', padding: `${space.sm}px ${space.md}px` }}>
         Download as spreadsheet
       </Button>
     </div>
