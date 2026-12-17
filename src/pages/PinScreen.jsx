@@ -280,7 +280,8 @@ export default function PinScreen({ onLogin }) {
         // to setup instead of claiming the PIN was wrong.
         setFirstTime(true); setStep('setup'); setPin(''); setPinInput('')
         setError('')
-      } else if (data.blocked) {
+      } else if (data.blocked || data.codeLimit) {
+        setStep('pin'); setCode('')
         setError(data.error)
         setPin(''); setPinInput('')
       } else if (data.needsCode) {

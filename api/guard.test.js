@@ -47,7 +47,7 @@ vi.mock('./_passkeys.js', () => ({
 }))
 
 const { hashPin } = await import('./_pinSecurity.js')
-const { secretMatches, isCron, IP_MAX, STEP_UP_AFTER } = await import('./_guard.js')
+const { secretMatches, isCron, IP_MAX, STEP_UP_AFTER, CODES_PER_DAY, BURST_MAX, resetGuardMemory } = await import('./_guard.js')
 const { default: handler } = await import('./auth/pin.js')
 
 function call(body, headers = { 'x-vercel-forwarded-for': '203.0.113.5' }) {
@@ -62,7 +62,7 @@ function call(body, headers = { 'x-vercel-forwarded-for': '203.0.113.5' }) {
   })
 }
 
-beforeEach(() => { store.clear(); sets.clear(); sentCodes.length = 0; removed.length = 0; alerts.length = 0 })
+beforeEach(() => { store.clear(); sets.clear(); sentCodes.length = 0; removed.length = 0; alerts.length = 0; resetGuardMemory() })
 
 const PAT = 'pat@example.test'
 const lastCode = () => sentCodes[sentCodes.length - 1].code
@@ -225,5 +225,67 @@ describe('secrets', () => {
     expect(isCron({ headers: { authorization: `Bearer ${'c'.repeat(31)}` } })).toBe(false)
     expect(isCron({ headers: {} })).toBe(false)
     delete process.env.CRON_SECRET
+  })
+})
+
+describe('a PIN cannot even be tested from a new device', () => {
+  it('answers a wrong PIN exactly as it answers the right one, and checks neither', async () => {
+    store.set(`pin:${PAT}`, hashPin('1234'))
+    const right = await call({ action: 'verify', email: PAT, pin: '1234' }, { 'x-vercel-forwarded-for': '198.51.100.1' })
+    clearResendGate()
+    const wrong = await call({ action: 'verify', email: PAT, pin: '9999' }, { 'x-vercel-forwarded-for': '198.51.100.2' })
+    const shape = r => ({ status: r.status, keys: Object.keys(r.data).sort(), newDevice: r.data.newDevice })
+    expect(shape(wrong)).toEqual(shape(right))
+    expect(store.get(`pinfail:${PAT}`)).toBeUndefined()
+    expect(store.get(`guard:day:${PAT}`)).toBeUndefined()
+  })
+
+  it('a wrong PIN with the right code is still a wrong PIN', async () => {
+    store.set(`pin:${PAT}`, hashPin('1234'))
+    await call({ action: 'verify', email: PAT, pin: '9999' })
+    const r = await call({ action: 'verify', email: PAT, pin: '9999', code: lastCode() })
+    expect(r.data.valid).toBe(false)
+    expect(r.data.codeSpent).toBe(true)
+    expect(r.data.token).toBeUndefined()
+  })
+})
+
+describe('sign-in codes', () => {
+  it(`stop after ${CODES_PER_DAY} in a day, and Brent hears`, async () => {
+    store.set(`pin:${PAT}`, hashPin('1234'))
+    for (let i = 0; i < CODES_PER_DAY; i++) {
+      clearResendGate()
+      await call({ action: 'verify', email: PAT, pin: '1234' }, { 'x-vercel-forwarded-for': `198.51.100.${i + 10}` })
+    }
+    expect(sentCodes.length).toBe(CODES_PER_DAY)
+    clearResendGate()
+    const r = await call({ action: 'verify', email: PAT, pin: '1234' }, { 'x-vercel-forwarded-for': '198.51.100.99' })
+    expect(r.status).toBe(429)
+    expect(r.data.codeLimit).toBe(true)
+    expect(sentCodes.length).toBe(CODES_PER_DAY)
+    expect(alerts.some(a => a.kind === 'codes')).toBe(true)
+  })
+})
+
+describe('a flood', () => {
+  it(`is turned away in memory after ${BURST_MAX} requests a minute`, async () => {
+    const { redis } = await import('./_redis.js')
+    const from = { 'x-vercel-forwarded-for': '192.0.2.50' }
+    for (let i = 0; i < BURST_MAX; i++) await call({ action: 'check', email: PAT }, from)
+    const before = redis.mock.calls.length
+    const r = await call({ action: 'check', email: PAT }, from)
+    expect(r.status).toBe(429)
+    expect(redis.mock.calls.length).toBe(before)
+  })
+
+  it('a token that is not a session token never reaches the database', async () => {
+    process.env.SESSION_SHAPE = 'on'
+    const { getSession } = await import('./_auth.js')
+    const { redis } = await import('./_redis.js')
+    const before = redis.mock.calls.length
+    expect(await getSession('not-a-token')).toBe(null)
+    expect(await getSession("x' OR 1=1")).toBe(null)
+    expect(redis.mock.calls.length).toBe(before)
+    delete process.env.SESSION_SHAPE
   })
 })

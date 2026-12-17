@@ -35,6 +35,10 @@ export const IP_BLOCK = 60 * 60
 export const STEP_UP_AFTER = 10
 export const DAY = 24 * 60 * 60
 export const TRUST_DAYS = 90
+export const CODES_PER_DAY = 8
+export const BURST_MAX = 30
+export const BURST_WINDOW_MS = 60 * 1000
+export const MISS_MAX = 40
 const ALERT_EVERY = 60 * 60
 
 const on = name => !process.env.VITEST || process.env[name] === 'on'
@@ -47,15 +51,66 @@ export function clientIp(req) {
     || req?.socket?.remoteAddress || 'unknown'
 }
 
+// ─── In memory first: a flood costs no database calls ───────────────────────
+// Upstash is metered (and was near its free limit), so a flood of requests
+// that each touched Redis could take the portal down without ever getting in.
+// Each instance keeps its own counts: BURST_MAX sign-in requests a minute from
+// one address, and a blocked address remembered here once Redis has said so.
+
+const burst = new Map()
+const blockedHere = new Map()
+const misses = new Map()
+
+function countIn(map, key, max) {
+  const now = Date.now()
+  if (map.size > 5000) map.clear()
+  const held = map.get(key)
+  if (!held || held.reset <= now) { map.set(key, { n: 1, reset: now + BURST_WINDOW_MS }); return false }
+  held.n += 1
+  return held.n > max
+}
+
+/** For tests: forget every in-memory count. */
+export function resetGuardMemory() { burst.clear(); blockedHere.clear(); misses.clear() }
+
+/** True when this address has sent too many sign-in requests this minute. */
+export function tooFast(ip) {
+  if (!on('GUARD')) return false
+  return countIn(burst, ip, BURST_MAX)
+}
+
+/** A request with no valid session, counted in memory; true once it is too many. */
+export function sessionMiss(ip) {
+  if (!on('GUARD')) return false
+  return countIn(misses, ip, MISS_MAX)
+}
+
+/** True while this address has had too many failed session lookups this minute. */
+export function missingTooOften(ip) {
+  if (!on('GUARD')) return false
+  const held = misses.get(ip)
+  return Boolean(held && held.reset > Date.now() && held.n > MISS_MAX)
+}
+
+export function slowDown(res) {
+  res.setHeader?.('Retry-After', '60')
+  return res.status(429).json({ error: 'Too many requests from this connection. Wait a minute and try again.', blocked: true })
+}
+
 const ipKey = ip => `guard:ip:${createHash('sha256').update(String(ip)).digest('hex').slice(0, 32)}`
 
 /** Seconds an address is still blocked for, or 0. */
 export async function ipBlockedFor(ip) {
   if (!on('GUARD')) return 0
+  const known = blockedHere.get(ip)
+  if (known && known > Date.now()) return Math.ceil((known - Date.now()) / 1000)
   const blocked = await redis('get', `${ipKey(ip)}:block`)
   if (!blocked) return 0
   const ttl = Number(await redis('ttl', `${ipKey(ip)}:block`))
-  return ttl > 0 ? ttl : IP_BLOCK
+  const wait = ttl > 0 ? ttl : IP_BLOCK
+  if (blockedHere.size > 5000) blockedHere.clear()
+  blockedHere.set(ip, Date.now() + wait * 1000)
+  return wait
 }
 
 /** One failure from this address; blocks it once IP_MAX is reached. Returns true if now blocked. */
@@ -66,6 +121,7 @@ export async function ipFailure(ip, what = 'sign-in') {
   if (n === 1) await redis('expire', key, String(IP_WINDOW))
   if (n >= IP_MAX) {
     await redis('set', `${ipKey(ip)}:block`, '1', 'EX', String(IP_BLOCK))
+    blockedHere.set(ip, Date.now() + IP_BLOCK * 1000)
     await alert('ip', { what, count: n }).catch(() => {})
     return true
   }
@@ -103,6 +159,29 @@ export async function clearDayFailures(email) {
 export async function needsStepUp(email) {
   if (!on('GUARD')) return false
   return (await dayFailures(email)) >= STEP_UP_AFTER
+}
+
+// ─── Codes a day per person ─────────────────────────────────────────────────
+// Every code is an email to the real person, so a flood of "send me a code"
+// would be a flood of email. CODES_PER_DAY is plenty for a person (a new phone,
+// a wrong PIN, a resend) and caps a guesser at 40 tries at a million codes.
+
+const codesKey = email => `guard:codes:${email}`
+
+export async function codesLeftToday(email) {
+  if (!on('GUARD')) return CODES_PER_DAY
+  return Math.max(0, CODES_PER_DAY - (Number(await redis('get', codesKey(email))) || 0))
+}
+
+export async function countCodeSent(email) {
+  if (!on('GUARD')) return
+  const n = Number(await redis('incr', codesKey(email))) || 1
+  if (n === 1) await redis('expire', codesKey(email), String(DAY))
+  if (n === CODES_PER_DAY) await alert('codes', { email }).catch(() => {})
+}
+
+export async function clearCodesToday(email) {
+  await redis('del', codesKey(email))
 }
 
 // ─── Trusted devices ─────────────────────────────────────────────────────────

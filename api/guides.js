@@ -17,7 +17,7 @@ import { temporaryLink, dropboxConnectUrl, finishDropboxConnect, dropboxStatus, 
 import { gallery, photoById } from './_eventPhotos.js'
 import { randomUUID } from 'node:crypto'
 import { redis } from './_redis.js'
-import { clientIp, ipBlockedFor, ipFailure, blockedAnswer } from './_guard.js'
+import { clientIp, ipBlockedFor, ipFailure, blockedAnswer, tooFast, slowDown } from './_guard.js'
 import { labelStore } from './_labels.js'
 import { handleLedger } from './_ledgerRoute.js'
 import { handleBilling } from './_billingRoute.js'
@@ -190,6 +190,7 @@ const sendError = (res, err) => res.status(err.status || 500).json({ error: err.
 // exist from one address counts against it like a wrong PIN (api/_guard.js).
 async function handleRsvp(req, res) {
   const ip = clientIp(req)
+  if (tooFast(ip)) return slowDown(res)
   const blocked = await ipBlockedFor(ip)
   if (blocked) return blockedAnswer(res, blocked)
   const status = res.status.bind(res)

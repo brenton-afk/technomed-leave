@@ -12,7 +12,8 @@ import {
 } from '../_pinSecurity.js'
 import {
   clientIp, ipBlockedFor, ipFailure, blockedAnswer, needsStepUp, countDayFailure,
-  clearDayFailures, isTrustedDevice, trustDevice, forgetDevices, alertLocked
+  clearDayFailures, isTrustedDevice, trustDevice, forgetDevices, alertLocked,
+  tooFast, slowDown, codesLeftToday, countCodeSent, clearCodesToday
 } from '../_guard.js'
 
 const minutes = seconds => Math.max(1, Math.ceil(seconds / 60))
@@ -21,6 +22,8 @@ export default async function handler(req, res) {
   const body = req.method === 'POST' ? req.body : req.query
   const { action, email, pin, newPin } = body
 
+  // A flood is turned away in memory, before it costs a database call.
+  if (action !== 'logout' && tooFast(clientIp(req))) return slowDown(res)
   try {
     return await route(req, res, body, { action, email, pin, newPin })
   } catch (err) {
@@ -47,7 +50,19 @@ async function route(req, res, body, { action, email, pin, newPin }) {
     const wait = await lockedFor(email)
     const stepUp = await needsStepUp(email)
     let codeUsed = false
-    if (wait || stepUp) {
+    // A phone or computer not seen before never has its PIN looked at until
+    // the emailed code is right — so without the person's inbox a PIN cannot
+    // even be tested, and the answer is the same whether the PIN was right or
+    // wrong.
+    if (!(await isTrustedDevice(email, body.device))) {
+      if (!body.code && await ipFailure(ip, 'new-device code request')) {
+        return blockedAnswer(res, await ipBlockedFor(ip))
+      }
+      const gate = await codeGate(email, staff, body, 'device', ip)
+      if (gate?.codeLimit) return res.status(429).json({ valid: false, ...gate })
+      if (gate) return res.status(200).json({ valid: false, newDevice: true, ...gate })
+      codeUsed = true
+    } else if (wait || stepUp) {
       // A locked or stepped-up PIN still counts against the address trying
       // it, so one connection cannot keep knocking on every account.
       if (!body.code && !body.sendCode && wait && !stepUp) {
@@ -61,6 +76,7 @@ async function route(req, res, body, { action, email, pin, newPin }) {
         return blockedAnswer(res, await ipBlockedFor(ip))
       }
       const gate = await codeGate(email, staff, body, 'stepup', ip)
+      if (gate?.codeLimit) return res.status(429).json({ valid: false, ...gate })
       if (gate) return res.status(200).json({ valid: false, stepUp: true, ...gate })
       codeUsed = true
     }
@@ -74,16 +90,8 @@ async function route(req, res, body, { action, email, pin, newPin }) {
       return res.status(200).json({ valid: false, triesLeft: left, locked: left === 0, codeSpent: codeUsed })
     }
 
-    // The right PIN on a phone or computer not seen before: one emailed code,
-    // then the device is remembered.
-    if (!codeUsed && !(await isTrustedDevice(email, body.device))) {
-      const gate = await codeGate(email, staff, body, 'device', ip)
-      if (gate) return res.status(200).json({ valid: false, newDevice: true, ...gate })
-      codeUsed = true
-    }
-
     await clearFailures(email)
-    if (codeUsed) await clearDayFailures(email)
+    if (codeUsed) { await clearDayFailures(email); await clearCodesToday(email) }
     // A PIN from before hashing signs in once more and is stored hashed.
     if (!isHashed(stored)) await redis('set', `pin:${email}`, hashPin(pin))
     const device = codeUsed ? await trustDevice(email, deviceLabel(req)) : undefined
@@ -112,8 +120,9 @@ async function route(req, res, body, { action, email, pin, newPin }) {
     // Proof of the inbox before the account is claimed. No code yet → one is
     // emailed and the screen asks for it; then the same call again with it.
     if (!body.code) {
+      if (!(await codesLeftToday(email))) return res.status(429).json(codeLimitAnswer())
       const code = await issueCode(email)
-      if (code) await sendSignInCodeEmail(staff, code)
+      if (code) { await sendSignInCodeEmail(staff, code); await countCodeSent(email) }
       return res.status(200).json({ needsCode: true, sentTo: maskEmail(email), resent: Boolean(code) })
     }
     const ip = clientIp(req)
@@ -180,6 +189,7 @@ async function route(req, res, body, { action, email, pin, newPin }) {
     await redis('del', `pin:${targetEmail}`)
     await clearFailures(targetEmail)
     await clearDayFailures(targetEmail)
+    await clearCodesToday(targetEmail)
     await forgetDevices(targetEmail)
     const signedOut = await endAllSessions(targetEmail)
     await removeAllPasskeys(targetEmail)
@@ -288,8 +298,9 @@ async function route(req, res, body, { action, email, pin, newPin }) {
 async function codeGate(email, staff, body, purpose, ip) {
   const sentTo = maskEmail(email)
   if (!body.code) {
+    if (!(await codesLeftToday(email))) return codeLimitAnswer()
     const code = await issueCode(email)
-    if (code) await sendSignInCodeEmail(staff, code, purpose)
+    if (code) { await sendSignInCodeEmail(staff, code, purpose); await countCodeSent(email) }
     return { needsCode: true, sentTo, resent: Boolean(code) }
   }
   const checked = await checkCode(email, body.code)
@@ -299,6 +310,13 @@ async function codeGate(email, staff, body, purpose, ip) {
     return { needsCode: true, wrongCode: true, sentTo }
   }
   return { needsCode: true, codeExpired: true, sentTo }
+}
+
+function codeLimitAnswer() {
+  return {
+    codeLimit: true,
+    error: 'Too many sign-in codes have been sent to you today. Use Face ID, or ask Brenton or Erin to reset your PIN.'
+  }
 }
 
 function deviceLabel(req) {

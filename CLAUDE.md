@@ -3432,6 +3432,23 @@ ordinary request):
   microphone for this site only) and a CSP of `frame-ancestors 'self'; base-uri
   'self'; object-src 'none'; form-action 'self'` — no `script-src`, which would
   risk the scanner engine, pdf.js and inline boot script.
+- **Tightened the same day** (Brent: "Tighten everything and make it
+  indestructible"). **A new device's PIN is never checked without the code**:
+  `verify` with no trusted device token emails a code first (`codeGate`
+  `device`) and checks the PIN only with a right code, so the answer is the
+  same for a right and a wrong PIN and a PIN cannot be tested at all without
+  the person's inbox; a wrong PIN after the code is `codeSpent` and the next
+  try emails another. **Codes are capped** at `CODES_PER_DAY` (8) per person
+  (`guard:codes:{email}`, cleared on a successful sign-in or an admin reset;
+  `codeLimit`, 429, Brent alerted 'codes'). **Floods cost no database calls**:
+  `tooFast` (`BURST_MAX` 30 a minute per address, in memory) on `auth/pin`,
+  the read key and guest links; a blocked address is remembered in memory
+  (`blockedHere`); `getSession` refuses any token that is not a UUID before
+  Redis (`TOKEN_SHAPE`, loose under vitest unless `SESSION_SHAPE=on`); and
+  `requireSession` turns an address away for the minute after `MISS_MAX` (40)
+  requests with no valid session. Not in code (Brent's to do): 2-step
+  verification on every Google Workspace account, Upstash off the free tier,
+  Vercel Firewall rate limits.
 - Off under vitest unless `GUARD`, `DEVICE_CHECK`, `GUARD_ALERT` are `on`.
   `api/guard.test.js`, `src/pages/pinNewDevice.test.jsx`.
 

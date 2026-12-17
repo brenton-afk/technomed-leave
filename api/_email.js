@@ -772,7 +772,9 @@ export async function sendSecurityAlertEmail({ kind, email, what, count }) {
     ? `A connection was blocked after ${count || 'too many'} failed ${what || 'sign-in'} attempts in an hour.`
     : kind === 'stepup'
       ? `${who}'s PIN was wrong 10 times today — it now needs a code from their email as well.`
-      : `${who}'s PIN was locked after 5 wrong tries.`
+      : kind === 'codes'
+        ? `${who} has been sent the day's limit of sign-in codes — no more go out until tomorrow.`
+        : `${who}'s PIN was locked after 5 wrong tries.`
   const advice = kind === 'ip'
     ? 'The address is blocked for an hour; staff on other connections are not affected. If this repeats, someone is trying to break in.'
     : `If ${who || 'they'} did not do this, someone is guessing their PIN. Face ID and the emailed code still let them in, and an admin PIN reset ends every device signed in.`

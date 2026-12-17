@@ -2,6 +2,7 @@ import { redis } from './_redis.js'
 import { STAFF } from '../src/staffConfig.js'
 import { trackSession } from './_pinSecurity.js'
 import { isOfficeAdmin } from '../src/officeAccess.js'
+import { clientIp, sessionMiss, missingTooOften, slowDown } from './_guard.js'
 
 // Sessions replace the shared admin password. A token is minted when a staff
 // member proves their PIN, and expires server-side via a Redis TTL so a leaked
@@ -63,8 +64,15 @@ export function forgetSessions(token) {
   if (token) { memo.delete(token); extended.delete(token) } else { memo.clear(); extended.clear() }
 }
 
+// A token is always a UUID (createSession). Anything else is refused before it
+// costs a database call — garbage tokens are how a flood would burn the
+// metered Redis allowance. Loose under vitest, whose fixtures use short names.
+const TOKEN_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const shapeOn = () => !process.env.VITEST || process.env.SESSION_SHAPE === 'on'
+
 export async function getSession(token) {
-  if (!token) return null
+  if (!token || typeof token !== 'string') return null
+  if (shapeOn() && !TOKEN_SHAPE.test(token)) return null
   const now = Date.now()
   if (memoOn()) {
     const held = memo.get(token)
@@ -107,8 +115,13 @@ function tokenFrom(req) {
 // case data — they must never be reachable without a session.
 // Returns the session on success, or null after writing the error response.
 export async function requireSession(req, res) {
+  // An address that keeps arriving with no valid session is turned away in
+  // memory for the rest of the minute (api/_guard.js).
+  const ip = clientIp(req)
+  if (missingTooOften(ip)) { slowDown(res); return null }
   const session = await getSession(tokenFrom(req))
   if (!session) {
+    sessionMiss(ip)
     res.status(401).json({ error: 'Not signed in, or your session has expired' })
     return null
   }
