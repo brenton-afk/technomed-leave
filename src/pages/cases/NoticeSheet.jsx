@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { Overlay } from '../../design/Shell.jsx'
 import { colour, text, space, radius } from '../../design/tokens.js'
-import { subscribeNotices, clearNotices } from '../../notices.js'
+import { subscribeNotices, clearNotices, offerNotices, settleFreed } from '../../notices.js'
 
 // ─── "These people will be notified" ─────────────────────────────────────────
 // Shown after a booking change that a supplier rule covers. Who it goes to and
@@ -10,7 +10,8 @@ import { subscribeNotices, clearNotices } from '../../notices.js'
 // send on its own.
 
 export default function NoticeSheet({ user }) {
-  const [state, setState] = useState({ notices: [], sent: [], failed: [], error: '' })
+  const [state, setState] = useState({ notices: [], sent: [], failed: [], error: '', freed: [] })
+  const [moving, setMoving] = useState({})
   const [status, setStatus] = useState('ready')
   const [result, setResult] = useState(null)
   const [open, setOpen] = useState(null)
@@ -26,7 +27,32 @@ export default function NoticeSheet({ user }) {
   }), [])
 
   const { notices, sent, failed, error } = state
-  if (!notices.length && !sent.length && !failed.length && !error && !result) return null
+  const freed = state.freed || []
+  if (!notices.length && !sent.length && !failed.length && !error && !result && !freed.length) return null
+
+  // The consignment set came free: move a loan case onto it (Toni, 17 Dec
+  // 2026). The answer's "loan set no longer needed" emails join this sheet.
+  async function moveToShelf(f) {
+    const key = `${f.eventId}|${f.system}`
+    setMoving(m => ({ ...m, [key]: 'busy' }))
+    try {
+      const res = await fetch('/api/calendar/today?action=shelf-move', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(user?.token ? { Authorization: `Bearer ${user.token}` } : {}) },
+        body: JSON.stringify({ eventId: f.eventId, system: f.system })
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || 'That did not go through')
+      setMoving(m => ({ ...m, [key]: 'done' }))
+      const rest = freed.filter(x => !(x.eventId === f.eventId && x.system === f.system))
+      const next = { notices: data.notices || [], noticesSent: data.noticesSent || [], noticesFailed: data.noticesFailed || [], noticeError: data.noticeError || ((data.notices || []).length || (data.noticesSent || []).length ? ''
+        : `Pt ${f.patient} is on the consignment set now. The portal has no loan request on record for it — if the loan set was asked for by email or phone, tell the supplier yourself.`) }
+      // Emails already sent from this sheet are not shown again with the new ones.
+      if (result) { clearNotices(); offerNotices({ ...next, shelfFreed: rest }) } else { settleFreed(f.eventId, f.system); offerNotices(next) }
+    } catch (err) {
+      setMoving(m => ({ ...m, [key]: err.message }))
+    }
+  }
 
   const chosen = notices.filter(n => !skip.has(n.id))
 
@@ -76,6 +102,36 @@ export default function NoticeSheet({ user }) {
             </div>
           </div>
           <div style={{ padding: space.md, overflowY: 'auto', overflowX: 'hidden', flex: 1 }}>
+            {freed.map(f => {
+              const key = `${f.eventId}|${f.system}`
+              const st = moving[key]
+              return (
+                <div key={key} data-shelf-freed style={{ background: colour.surface, border: `1px solid ${colour.accent}`,
+                  borderRadius: radius.control, padding: space.sm, marginBottom: space.sm }}>
+                  <div style={{ ...text('bodyStrong'), color: colour.ink }}>
+                    {f.place}'s consignment {f.system} set is free now
+                  </div>
+                  <div style={{ ...text('caption'), color: colour.inkMuted, marginTop: 2 }}>
+                    Pt {f.patient}{f.surgeon ? ` · ${f.surgeon}` : ''} is on a {String(f.supply).toLowerCase()}
+                    {f.reason ? ` because ${f.reason.replace(/^./, c => c.toLowerCase())}` : ''}.
+                    Move them onto the consignment set and tell the supplier the loan set isn't needed?
+                  </div>
+                  {st && st !== 'busy' && <div style={{ ...text('caption'), color: colour.danger, marginTop: 4 }}>{st}</div>}
+                  <div style={{ display: 'flex', gap: space.sm, marginTop: space.sm, flexWrap: 'wrap' }}>
+                    <button type="button" data-shelf-move disabled={st === 'busy'} onClick={() => moveToShelf(f)} style={{
+                      padding: '8px 12px', borderRadius: radius.control, border: 'none', background: colour.accent,
+                      color: 'white', ...text('caption'), fontWeight: 700, cursor: 'pointer' }}>
+                      {st === 'busy' ? 'Moving…' : `Move pt ${f.patient} to consignment`}
+                    </button>
+                    <button type="button" data-shelf-keep onClick={() => settleFreed(f.eventId, f.system)} style={{
+                      padding: '8px 12px', borderRadius: radius.control, border: `1px solid ${colour.line}`, background: colour.surface,
+                      color: colour.ink, ...text('caption'), fontWeight: 600, cursor: 'pointer' }}>
+                      Keep the loan set
+                    </button>
+                  </div>
+                </div>
+              )
+            })}
             {error && <div style={{ ...text('caption'), color: colour.danger, marginBottom: space.sm }}>{error}</div>}
             {sent.length > 0 && (
               <div style={{ ...text('caption'), color: colour.success, marginBottom: space.sm }}>

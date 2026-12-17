@@ -2206,6 +2206,34 @@ Outrigger) says "Please include the Brainlab navigation instruments and
 navigation adapters with the set." and has an "Also needed" row; another
 system's extras are another row. `clinicalPlan/traumaKits.test.js`.
 
+### Why a loan, and moving back to the shelf set (Toni, 17 Dec 2026)
+
+"Does the portal ALSO know to prompt a cancellation of the distributor loan set
+if the earlier Consignment booking gets cancelled? … include details about WHY
+a loan set has been booked." `src/clinicalPlan/loanReason.js` (pure,
+`loanReason.test.js`). **Why**: whenever a booking newly has a system on a
+loan supply — set by the portal (`writeBooking`) or chosen by a person (the
+"distributor loan or borrow the RHH kit?" question, saved through
+`handleSave`) — `loanReasonLines` writes a notes line "Why a loan: Mariner MIS
+— Calvary's consignment set is in use for pt … that day" (or "Calvary has no
+Mariner Open set of its own"); none when the shelf set was free and a person
+chose a loan anyway. One line per system (`notesWithLoanReasons`). Internal
+only — never in a supplier email (it names another patient). **The reverse**:
+a cancel, a delete, or a save that moves a case's day, hospital or kit returns
+`shelfFreed` (`shelfFreedOn` → `freedShelfOffers`: live cases left that day at
+that hospital on any loan of a system whose consigned set — variant included —
+is now free, one case per free set). The notice sheet (`notices.js` `freed`,
+`NoticeSheet` `data-shelf-freed`) asks "Calvary's consignment Mariner MIS set
+is free now … Move pt … to consignment?" (`data-shelf-move`) or **Keep the loan
+set** (`data-shelf-keep`). Yes → `action=shelf-move` (`handleShelfMove`): read
+fresh, checked free again (409 if not), the kit put on Consignment, the reason
+line replaced by "Mariner MIS: moved onto Calvary's consignment set — it came
+free (Name, date)", version-checked; then the ordinary notices — the loan's
+"Loan set no longer needed" to the distributor (and Calvary loans) when the
+portal sent the request, each shown and sent only on confirm. A loan asked for
+by email or phone has no record: the sheet says to tell the supplier.
+`pages/cases/shelfFreed.test.jsx`.
+
 ### The Mariner Outrigger on standby (Brent, 19 Nov 2026)
 
 "Extension, revision and connecting cases get an automatic allocation of

@@ -85,6 +85,7 @@ const BRAINLAB_LINE = { airo: 'AIRO', nav: 'Navigation', none: 'Not billed' }
 import { kitWithAutoOutrigger } from '../../src/clinicalPlan/outrigger.js'
 import { kitWithAutoCage } from '../../src/clinicalPlan/autoCage.js'
 import { kitWithDaySupplies } from '../../src/clinicalPlan/kitSupply.js'
+import { loanReasonLines, notesWithLoanReasons, notesWithoutLoanReason, freedShelfOffers, kitOnShelf } from '../../src/clinicalPlan/loanReason.js'
 import { cleanListPlace, withListPlace, bySession, moveWithinList, parseListPlace } from '../../src/clinicalPlan/listPlace.js'
 import { weekOf, cleanLeader, turnOf } from '../../src/clinicalPlan/teamLeader.js'
 import { leadersOn, turnLeader, leaderEmailOn } from '../_leaders.js'
@@ -226,6 +227,7 @@ export default async function handler(req, res) {
   if (req.query.action === 'notify') return handleNotify(req, res)
   // A booking's supplier emails offered again (Brent, 26 Nov 2026).
   if (req.query.action === 'renotify') return handleRenotify(req, res)
+  if (req.query.action === 'shelf-move') return handleShelfMove(req, res)
   // After a case: hold a loan kit for the next case, priority tags, or send it back.
   if (req.query.action === 'kit-after') return handleKitAfter(req, res)
   if (req.query.action === 'nousage') return handleNoUsage(req, res)
@@ -657,6 +659,7 @@ async function handleSave(req, res) {
     const current = await getCalendarEvent(eventId)
     let description = current.description || ''
     let summary = current.summary || ''
+    let loanReasons = []
 
     for (const field of EDITABLE) {
       if (!Object.prototype.hasOwnProperty.call(body.fields || {}, field)) continue
@@ -699,6 +702,9 @@ async function handleSave(req, res) {
         try { sameDay = (await bookingsOnCalendar(day, day)).filter(c => !c.cancelled && c.id !== eventId) } catch { sameDay = [] }
         const supplied = kitWithDaySupplies({ kit: after.kit, hospital: after.hospital || current.location, sameDay })
         if (supplied !== String(after.kit)) description = setLabelledValue(description, 'kit', supplied)
+        // Why a loan newly on the booking (Toni, 17 Dec 2026).
+        loanReasons = loanReasonLines({ before: parseLabelledDescription(current.description || '').kit || '',
+          after: supplied, hospital: after.hospital || current.location, sameDay })
       }
     }
 
@@ -731,6 +737,10 @@ async function handleSave(req, res) {
     // there is no label to patch and the client edited the whole block.
     if (typeof body.notes === 'string') {
       description = replaceFreeNotes(description, body.notes)
+    }
+    if (loanReasons.length) {
+      description = replaceFreeNotes(description,
+        notesWithLoanReasons(descriptionNotes(description).join('\n'), loanReasons))
     }
 
     // The title is only ever changed when the client asks explicitly, with the
@@ -837,9 +847,15 @@ async function handleSave(req, res) {
       beforeEvent: current, afterEvent: saved, eventId, session
     })
 
+    // The case left its day, hospital or kit: a shelf set it held may be free
+    // for a case on a loan that day (Toni, 17 Dec 2026).
+    const touched = nowOn !== wasOn || ['hospital', 'kit'].some(f => Object.prototype.hasOwnProperty.call(body.fields || {}, f))
+    const shelfFreed = touched ? await shelfFreedOn(wasOn, readBooking(current.summary || '', current.description || '')?.hospital || current.location) : []
+
     return res.status(200).json({
       ok: true,
       ...notices,
+      shelfFreed,
       event: {
         id: saved.id, summary: saved.summary || '', description: saved.description || '',
         etag: saved.etag || null,
@@ -962,6 +978,8 @@ async function writeBooking({ fields: given = {}, date, notes, rep, colorId, att
   // confirm (Brent, 16 Nov 2026; kitWithDaySupplies in kitSupply.js).
   if (fields.kit) {
     const kit = kitWithDaySupplies({ kit: fields.kit, hospital: fields.hospital, sameDay })
+    // Why a loan, if the case is on one (Toni, 17 Dec 2026).
+    notes = notesWithLoanReasons(notes, loanReasonLines({ before: '', after: kit, hospital: fields.hospital, sameDay }))
     if (kit !== String(fields.kit || '')) fields = { ...fields, kit }
   }
 
@@ -1298,7 +1316,9 @@ async function handleDelete(req, res) {
     const notices = doomed
       ? await prepareNotices({ kind: 'cancelled', beforeEvent: doomed, eventId, session })
       : {}
-    return res.status(200).json({ ok: true, ...notices })
+    const shelfFreed = wasOn
+      ? await shelfFreedOn(wasOn, readBooking(doomed.summary || '', doomed.description || '')?.hospital || doomed.location) : []
+    return res.status(200).json({ ok: true, ...notices, shelfFreed })
   } catch (err) {
     if (err.code === 'conflict') {
       return res.status(409).json({ error: err.message, code: 'conflict' })
@@ -1366,10 +1386,26 @@ async function bookingsOnCalendar(from, to) {
         // Where, and with what, so a new booking that day can tell whether
         // the hospital's shelf set is already taken (kitWithDaySupplies).
         hospital: read.hospital || e.location || '',
-        supplies: (read.supplies || []).map(x => ({ system: x.system, supply: x.supply || null }))
+        supplies: (read.supplies || []).map(x => ({ system: x.system, supply: x.supply || null })),
+        // For the reason a case is on a loan (loanReason.js).
+        notes: [].concat(read.notes || []).join('\n')
       }
     })
     .filter(Boolean)
+}
+
+/**
+ * The cases left on a day at a hospital that are on a loan of a system whose
+ * shelf set is now free (Toni, 17 Dec 2026). Never throws: a calendar that
+ * cannot be read offers nothing.
+ */
+async function shelfFreedOn(day, hospital) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(day || '')) || !hospital) return []
+  try {
+    return freedShelfOffers(await bookingsOnCalendar(day, day), hospital)
+  } catch {
+    return []
+  }
 }
 
 /**
@@ -2641,6 +2677,46 @@ async function handleCancel(req, res) {
   }
 }
 
+// ─── The shelf set came free: move a loan case onto it (Toni, 17 Dec 2026) ──
+// Offered after a case leaves its day (shelfFreed on cancel, delete, save);
+// a person taps yes. The booking is read fresh, the set checked free again,
+// the system put on Consignment with a note saying so, and the loan's
+// "no longer needed" email offered through the ordinary notice sheet.
+async function handleShelfMove(req, res) {
+  const session = await requireSession(req, res)
+  if (!session) return
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+  try {
+    const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {})
+    const eventId = String(body.eventId || '').trim()
+    const system = String(body.system || '').trim()
+    if (!eventId || !system) return res.status(400).json({ error: 'eventId and system are required' })
+    const current = await getCalendarEvent(eventId)
+    if (isCancelled(current.summary || '', current.description || '')) {
+      return res.status(409).json({ error: 'That case is called off.' })
+    }
+    const read = readBooking(current.summary || '', current.description || '', { knownPatient: knownPatientOf(current) }) || {}
+    const hospital = read.hospital || current.location || ''
+    const day = String(current.start?.dateTime || current.start?.date || '').slice(0, 10)
+    const free = (await shelfFreedOn(day, hospital))
+      .find(o => o.eventId === eventId && o.system.toLowerCase() === system.toLowerCase())
+    if (!free) return res.status(409).json({ error: 'The consignment set is not free any more — nothing was changed.' })
+
+    const kit = parseLabelledDescription(current.description || '').kit || ''
+    let description = setLabelledValue(current.description || '', 'kit', kitOnShelf(kit, free.system))
+    const note = `${free.system}: moved onto ${free.place}'s consignment set — it came free (${firstNameFor(session.email) || 'portal'}, ${hobartToday().split('-').reverse().join('/')})`
+    description = replaceFreeNotes(description,
+      [notesWithoutLoanReason(descriptionNotes(description).join('\n'), free.system), note].filter(s => s.trim()).join('\n'))
+    description = withDateFollowing(description, day)
+    const saved = await updateCalendarEvent(eventId, { description }, { etag: current.etag })
+    const notices = await prepareNotices({ kind: 'changed', beforeEvent: current, afterEvent: saved, eventId, session })
+    return res.status(200).json({ ok: true, ...notices, event: { id: saved.id, etag: saved.etag || null } })
+  } catch (err) {
+    if (err.code === 'conflict') return res.status(409).json({ error: 'The booking changed meanwhile — open it and try again.', code: 'conflict' })
+    return res.status(500).json({ error: err.message })
+  }
+}
+
 // ─── The booking emails, again (Brent, 26 Nov 2026) ─────────────────────────
 // "Ben booked the case but accidentally chose not to send the email." The
 // booking as it stands now is offered to its suppliers as a new booking, in
@@ -2701,7 +2777,10 @@ async function cancelEvent(eventId, session, { off = true, reason = '', etag } =
   const notices = await prepareNotices({
     kind: off ? 'cancelled' : 'new', beforeEvent: current, afterEvent: saved, eventId, session
   })
-  return { saved, notices }
+  // Called off: a shelf set it held may now be free for a case on a loan.
+  const shelfFreed = off && day
+    ? await shelfFreedOn(day, readBooking(summary, description)?.hospital || current.location) : []
+  return { saved, notices: { ...notices, shelfFreed } }
 }
 
 /** Takes off a previous cancelled/reinstated line, so they do not stack up. */
