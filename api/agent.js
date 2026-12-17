@@ -34,6 +34,7 @@
 import { payrollCheck } from './_payrollCheck.js'
 import { timingSafeEqual, createHash } from 'node:crypto'
 import { redis } from './_redis.js'
+import { clientIp, ipBlockedFor, ipFailure, blockedAnswer } from './_guard.js'
 import { usageCasesBetween, checkSalesReport } from './_salesCheck.js'
 import { listBookingEmails } from './calendar/today.js'
 import { readMessage, addressOf } from './_gmail.js'
@@ -80,9 +81,12 @@ export default async function handler(req, res) {
   if (expected.length < MIN_KEY_LENGTH) return res.status(404).json({ error: 'Not found' })
 
   const action = String(req.query.action || '')
-  const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()
+  const ip = clientIp(req)
+  const blocked = await ipBlockedFor(ip)
+  if (blocked) return blockedAnswer(res, blocked)
   const given = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '')
   if (!given || !keyMatches(given, expected)) {
+    await ipFailure(ip, 'read key')
     await log({ action, ok: false, reason: 'bad key', ip })
     return res.status(401).json({ error: 'Not authorised' })
   }

@@ -1,4 +1,5 @@
 import { advancePayRun, payPeriodNow } from '../_payRun.js'
+import { isCron } from '../_guard.js'
 import { sendPayRunEmail } from '../_email.js'
 import { periodFor as periodForDay } from '../_fortnight.js'
 import { commissionsDue } from '../_commissions.js'
@@ -97,7 +98,7 @@ export default async function handler(req, res) {
   // on the internet can send at three in the morning is a worse one.
   const secret = process.env.CRON_SECRET
   if (!secret) return res.status(503).json({ error: 'CRON_SECRET is not configured' })
-  if ((req.headers?.authorization || '') !== `Bearer ${secret}`) {
+  if (!isCron(req)) {
     return res.status(401).json({ error: 'Unauthorised' })
   }
 

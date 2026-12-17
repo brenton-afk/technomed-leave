@@ -10,6 +10,10 @@ import {
   hashPin, isHashed, pinMatches, lockedFor, recordFailure, clearFailures,
   issueCode, checkCode, maskEmail, endAllSessions
 } from '../_pinSecurity.js'
+import {
+  clientIp, ipBlockedFor, ipFailure, blockedAnswer, needsStepUp, countDayFailure,
+  clearDayFailures, isTrustedDevice, trustDevice, forgetDevices, alertLocked
+} from '../_guard.js'
 
 const minutes = seconds => Math.max(1, Math.ceil(seconds / 60))
 
@@ -29,27 +33,65 @@ async function route(req, res, body, { action, email, pin, newPin }) {
 
   if (action === 'verify') {
     if (!email || !pin) return res.status(400).json({ error: 'Email and PIN required' })
+    const ip = clientIp(req)
+    const blocked = await ipBlockedFor(ip)
+    if (blocked) return blockedAnswer(res, blocked)
     const stored = await redis('get', `pin:${email}`)
     if (!stored) return res.status(200).json({ valid: false, needsSetup: true })
+    const staff = STAFF.find(s => s.email === email)
+    if (!staff) return res.status(404).json({ error: 'Staff member not found' })
+
+    // Locked (five wrong in a row) or stepped up (ten wrong today): the PIN is
+    // not looked at until a code from their inbox is right. A lock never
+    // keeps the real person out — the code, or Face ID, still signs them in.
     const wait = await lockedFor(email)
-    if (wait) {
-      return res.status(429).json({
-        valid: false, locked: true,
-        error: `Too many wrong PINs. Try again in ${minutes(wait)} minutes, use Face ID, or tap "I don't know my PIN".`
-      })
+    const stepUp = await needsStepUp(email)
+    let codeUsed = false
+    if (wait || stepUp) {
+      // A locked or stepped-up PIN still counts against the address trying
+      // it, so one connection cannot keep knocking on every account.
+      if (!body.code && !body.sendCode && wait && !stepUp) {
+        if (await ipFailure(ip, 'locked PIN')) return blockedAnswer(res, await ipBlockedFor(ip))
+        return res.status(429).json({
+          valid: false, locked: true, codeOffered: true,
+          error: `Too many wrong PINs. Try again in ${minutes(wait)} minutes, use Face ID, or get a code by email.`
+        })
+      }
+      if (stepUp && !body.code && await ipFailure(ip, 'PIN past the day\'s limit')) {
+        return blockedAnswer(res, await ipBlockedFor(ip))
+      }
+      const gate = await codeGate(email, staff, body, 'stepup', ip)
+      if (gate) return res.status(200).json({ valid: false, stepUp: true, ...gate })
+      codeUsed = true
     }
+
     if (!pinMatches(stored, pin)) {
       const left = await recordFailure(email)
-      return res.status(200).json({ valid: false, triesLeft: left, locked: left === 0 })
+      await countDayFailure(email)
+      const nowBlocked = await ipFailure(ip, 'PIN')
+      if (left === 0) await alertLocked(email)
+      if (nowBlocked) return blockedAnswer(res, await ipBlockedFor(ip))
+      return res.status(200).json({ valid: false, triesLeft: left, locked: left === 0, codeSpent: codeUsed })
     }
+
+    // The right PIN on a phone or computer not seen before: one emailed code,
+    // then the device is remembered.
+    if (!codeUsed && !(await isTrustedDevice(email, body.device))) {
+      const gate = await codeGate(email, staff, body, 'device', ip)
+      if (gate) return res.status(200).json({ valid: false, newDevice: true, ...gate })
+      codeUsed = true
+    }
+
     await clearFailures(email)
+    if (codeUsed) await clearDayFailures(email)
     // A PIN from before hashing signs in once more and is stored hashed.
     if (!isHashed(stored)) await redis('set', `pin:${email}`, hashPin(pin))
+    const device = codeUsed ? await trustDevice(email, deviceLabel(req)) : undefined
     const { token, session } = await createSession(email)
-    const staff = STAFF.find(s => s.email === email)
     return res.status(200).json({
       valid: true,
       token,
+      device,
       expiresIn: SESSION_TTL_SECONDS,
       isAdmin: session.isAdmin,
       name: session.name,
@@ -74,17 +116,26 @@ async function route(req, res, body, { action, email, pin, newPin }) {
       if (code) await sendSignInCodeEmail(staff, code)
       return res.status(200).json({ needsCode: true, sentTo: maskEmail(email), resent: Boolean(code) })
     }
+    const ip = clientIp(req)
+    const blocked = await ipBlockedFor(ip)
+    if (blocked) return blockedAnswer(res, blocked)
     const checked = await checkCode(email, body.code)
-    if (checked === 'wrong') return res.status(200).json({ needsCode: true, wrongCode: true, sentTo: maskEmail(email) })
+    if (checked === 'wrong') {
+      await ipFailure(ip, 'sign-in code')
+      return res.status(200).json({ needsCode: true, wrongCode: true, sentTo: maskEmail(email) })
+    }
     if (checked === 'expired') {
       return res.status(200).json({ needsCode: true, codeExpired: true, sentTo: maskEmail(email) })
     }
     await redis('set', `pin:${email}`, hashPin(newPin))
     await clearFailures(email)
+    await clearDayFailures(email)
+    const device = await trustDevice(email, deviceLabel(req))
     const { token, session } = await createSession(email)
     return res.status(200).json({
       success: true,
       token,
+      device,
       expiresIn: SESSION_TTL_SECONDS,
       name: session.name,
       isAdmin: session.isAdmin,
@@ -128,6 +179,8 @@ async function route(req, res, body, { action, email, pin, newPin }) {
     // opened is shut too: every signed-in device and every Face ID passkey.
     await redis('del', `pin:${targetEmail}`)
     await clearFailures(targetEmail)
+    await clearDayFailures(targetEmail)
+    await forgetDevices(targetEmail)
     const signedOut = await endAllSessions(targetEmail)
     await removeAllPasskeys(targetEmail)
     return res.status(200).json({ success: true, targetEmail, signedOut })
@@ -202,12 +255,22 @@ async function route(req, res, body, { action, email, pin, newPin }) {
     const staff = STAFF.find(s => s.email === email)
     if (!staff) return res.status(404).json({ error: 'Staff member not found' })
 
+    const ip = clientIp(req)
+    const blocked = await ipBlockedFor(ip)
+    if (blocked) return blockedAnswer(res, blocked)
     // A passkey proves the device and the person; it does not depend on the PIN
     // still being set, so it stands on its own as an authentication factor.
-    await finishAuthentication(req, email, body.response)
+    try {
+      await finishAuthentication(req, email, body.response)
+    } catch (err) {
+      await ipFailure(ip, 'Face ID')
+      throw err
+    }
+    // Face ID is the device: it is trusted for the PIN too.
+    const device = (await isTrustedDevice(email, body.device)) ? undefined : await trustDevice(email, deviceLabel(req))
     const { token, session } = await createSession(email)
     return res.status(200).json({
-      valid: true, token, expiresIn: SESSION_TTL_SECONDS,
+      valid: true, token, device, expiresIn: SESSION_TTL_SECONDS,
       name: session.name, isAdmin: session.isAdmin, staff
     })
   }
@@ -218,4 +281,32 @@ async function route(req, res, body, { action, email, pin, newPin }) {
   }
 
   return res.status(400).json({ error: 'Invalid action' })
+}
+
+// The code step shared by a lock, a step-up and a new device. Returns nothing
+// when the code given is right, else what the screen needs to ask for it.
+async function codeGate(email, staff, body, purpose, ip) {
+  const sentTo = maskEmail(email)
+  if (!body.code) {
+    const code = await issueCode(email)
+    if (code) await sendSignInCodeEmail(staff, code, purpose)
+    return { needsCode: true, sentTo, resent: Boolean(code) }
+  }
+  const checked = await checkCode(email, body.code)
+  if (checked === 'ok') return null
+  if (checked === 'wrong') {
+    await ipFailure(ip, 'sign-in code')
+    return { needsCode: true, wrongCode: true, sentTo }
+  }
+  return { needsCode: true, codeExpired: true, sentTo }
+}
+
+function deviceLabel(req) {
+  const ua = String(req?.headers?.['user-agent'] || '')
+  if (/iPhone/.test(ua)) return 'iPhone'
+  if (/iPad/.test(ua)) return 'iPad'
+  if (/Android/.test(ua)) return 'Android'
+  if (/Mac OS X/.test(ua)) return 'Mac'
+  if (/Windows/.test(ua)) return 'Windows'
+  return 'Device'
 }

@@ -29,6 +29,17 @@ const QUOTES = [
 
 // Which build is actually running. Tapping it forces a reload that bypasses
 // the cache, which is the fix when a phone is holding on to an older version.
+// The device token (api/_guard.js): given once this phone or computer has
+// passed an emailed code, sent with every PIN sign-in so it is not asked again.
+const deviceKey = email => `tm_device:${email}`
+function deviceToken(email) {
+  try { return localStorage.getItem(deviceKey(email)) || undefined } catch { return undefined }
+}
+function keepDevice(email, token) {
+  if (!token) return
+  try { localStorage.setItem(deviceKey(email), token) } catch { /* private window: asked again next time */ }
+}
+
 function BuildStamp() {
   const built = new Date(__APP_BUILT_AT__)
   const when = built.toLocaleString('en-AU', {
@@ -65,6 +76,11 @@ export default function PinScreen({ onLogin }) {
   // First sign-in: the code emailed to the staff address (api/_pinSecurity.js).
   const [code, setCode] = useState('')
   const [codeSentTo, setCodeSentTo] = useState('')
+  // 'setup' — a first PIN; 'device' / 'stepup' / 'locked' — signing in.
+  const [codeFor, setCodeFor] = useState('setup')
+  const [heldPin, setHeldPin] = useState('')
+  const [codeRoute, setCodeRoute] = useState(false)
+  const [lockedOffer, setLockedOffer] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [quote] = useState(() => QUOTES[Math.floor(Math.random() * QUOTES.length)])
@@ -115,10 +131,11 @@ export default function PinScreen({ onLogin }) {
 
       const res = await fetch('/api/auth/pin', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'passkey-login', email: selectedEmail, response: assertion })
+        body: JSON.stringify({ action: 'passkey-login', email: selectedEmail, response: assertion, device: deviceToken(selectedEmail) })
       })
       const data = await res.json()
       if (data.error) throw new Error(data.error)
+      keepDevice(selectedEmail, data.device)
       onLogin({ name: data.name, email: selectedEmail, isAdmin: data.isAdmin, staff: data.staff, token: data.token })
     } catch (err) {
       // A cancelled prompt, or a browser declining an ungestured call, is not
@@ -241,24 +258,52 @@ export default function PinScreen({ onLogin }) {
     }
   })
 
-  async function verifyPin(pinToCheck) {
+  async function verifyPin(pinToCheck, { withCode = '', sendCode = false } = {}) {
     setLoading(true)
+    const wantCode = sendCode || (codeRoute && !withCode)
     try {
       const res = await fetch('/api/auth/pin', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'verify', email: selectedEmail, pin: pinToCheck })
+        body: JSON.stringify({
+          action: 'verify', email: selectedEmail, pin: pinToCheck, device: deviceToken(selectedEmail),
+          ...(withCode ? { code: withCode } : {}), ...(wantCode ? { sendCode: true } : {})
+        })
       })
       const data = await res.json()
       if (data.valid) {
+        keepDevice(selectedEmail, data.device)
+        setCodeRoute(false); setLockedOffer(false); setHeldPin('')
         onLogin({ name: data.name, email: selectedEmail, isAdmin: data.isAdmin, staff: data.staff, token: data.token })
       } else if (data.needsSetup) {
         // The PIN was cleared between selecting a name and typing — send them
         // to setup instead of claiming the PIN was wrong.
         setFirstTime(true); setStep('setup'); setPin(''); setPinInput('')
         setError('')
+      } else if (data.blocked) {
+        setError(data.error)
+        setPin(''); setPinInput('')
+      } else if (data.needsCode) {
+        // A new phone or computer, or a PIN entered wrongly too often: the
+        // emailed code, then the PIN typed is checked with it.
+        setHeldPin(pinToCheck)
+        setCodeFor(data.newDevice ? 'device' : codeRoute || lockedOffer ? 'locked' : 'stepup')
+        setCodeSentTo(data.sentTo || '')
+        if (!withCode) setCode('')
+        setStep('code')
+        setError(data.wrongCode ? 'That code is not right. Check the email and try again.'
+          : data.codeExpired ? 'That code has expired. Tap "Send a new code".'
+          : '')
+      } else if (data.locked && data.codeOffered) {
+        setLockedOffer(true)
+        setError(data.error)
+        setPin(''); setPinInput('')
       } else if (data.locked) {
         setError(data.error || "Too many wrong PINs. Wait 15 minutes, use Face ID, or tap \"I don't know my PIN\".")
+        setPin(''); setPinInput('')
+      } else if (data.codeSpent) {
+        setStep('pin'); setCode(''); setCodeRoute(true)
+        setError('The code was right but that PIN is not. Type your PIN again — another code will be emailed.')
         setPin(''); setPinInput('')
       } else {
         const left = data.triesLeft
@@ -288,6 +333,7 @@ export default function PinScreen({ onLogin }) {
     if (confirmValue.length !== 4) return
     if (chosen !== confirmValue) { setError('PINs do not match. Try again.'); setConfirmPin(''); return }
     setCode('')
+    setCodeFor('setup')
     sendSetPin({})
   }
 
@@ -302,6 +348,7 @@ export default function PinScreen({ onLogin }) {
     }).then(r => r.json()).then(data => {
       setLoading(false)
       if (data.success) {
+        keepDevice(selectedEmail, data.device)
         onLogin({ name: data.name, email: selectedEmail, isAdmin: data.isAdmin, staff: data.staff, token: data.token })
       } else if (data.needsCode) {
         setCodeSentTo(data.sentTo || '')
@@ -471,6 +518,12 @@ export default function PinScreen({ onLogin }) {
   // ─── First sign-in: the code from the email ───
   if (step === 'code') {
     const ready = code.length === 6 && !loading
+    const signingIn = codeFor !== 'setup'
+    const submitCode = () => signingIn ? verifyPin(heldPin, { withCode: code }) : sendSetPin({ withCode: code })
+    const resend = () => { setError(''); signingIn ? verifyPin(heldPin, { sendCode: true }) : sendSetPin({}) }
+    const why = codeFor === 'device' ? 'This is the first time this phone or computer has been used to sign in. Enter the code once and it will be remembered.'
+      : codeFor === 'setup' ? 'Enter it to finish setting your PIN.'
+      : 'Your PIN has been entered wrongly too many times, so a code is needed as well.'
     return (
       <div style={page}>
         <div style={top}>
@@ -478,20 +531,20 @@ export default function PinScreen({ onLogin }) {
           <div style={{ fontSize:'10px', color:'rgba(255,255,255,0.4)', letterSpacing:'1.5px', textTransform:'uppercase', marginBottom:'32px' }}>Staff Portal</div>
           <div style={{ fontSize:'22px', fontWeight:'700', color:'white', marginBottom:'8px', textAlign:'center' }}>Check your email</div>
           <div style={{ fontSize:'14px', color:'rgba(255,255,255,0.55)', marginBottom:'24px', textAlign:'center', lineHeight:1.6 }}>
-            We've sent a 6-digit code to {codeSentTo || 'your work email'}.<br />Enter it to finish setting your PIN.
+            We've sent a 6-digit code to {codeSentTo || 'your work email'}.<br /><span data-code-why={codeFor}>{why}</span>
           </div>
           <input data-signin-code type="text" inputMode="numeric" pattern="[0-9]*" autoComplete="one-time-code" maxLength={6}
             placeholder="000000" value={code} autoFocus
             onChange={e => { setCode(e.target.value.replace(/\D/g, '').slice(0, 6)); setError('') }}
-            onKeyDown={e => { if (e.key === 'Enter' && ready) sendSetPin({ withCode: code }) }}
+            onKeyDown={e => { if (e.key === 'Enter' && ready) submitCode() }}
             style={{ ...desktopInputStyle, WebkitTextSecurity: 'none', letterSpacing: '10px', fontSize: 28 }} />
           {error && <div style={{ fontSize:'13px', color:'#ff6b6b', marginTop:10, textAlign:'center' }}>{error}</div>}
           <button style={{ ...btnStyle, marginTop:16, opacity: ready ? 1 : 0.5 }} disabled={!ready}
-            onClick={() => sendSetPin({ withCode: code })}>
-            {loading ? 'Please wait…' : 'Finish'}
+            onClick={submitCode}>
+            {loading ? 'Please wait…' : signingIn ? 'Sign in' : 'Finish'}
           </button>
           <button style={{ marginTop:14, background:'transparent', border:'none', color:'#2ab5a0', fontSize:14, cursor:'pointer', padding:10 }}
-            disabled={loading} onClick={() => { setError(''); sendSetPin({}) }}>
+            disabled={loading} onClick={resend}>
             Send a new code
           </button>
           <div style={{ fontSize:11.5, color:'rgba(255,255,255,0.35)', textAlign:'center', lineHeight:1.6, marginTop:8 }}>
@@ -500,7 +553,11 @@ export default function PinScreen({ onLogin }) {
         </div>
         <div style={{ display:'flex', justifyContent:'center', paddingBottom:'32px' }}>
           <button style={{ background:'transparent', border:'none', color:'rgba(255,255,255,0.4)', fontSize:'14px', cursor:'pointer', padding:'12px' }}
-            onClick={() => { setStep('setup'); setPin(''); setConfirmPin(''); setCode(''); setError('') }}>
+            onClick={() => {
+              setCode(''); setError('')
+              if (signingIn) { setStep('pin'); setPin(''); setPinInput('') }
+              else { setStep('setup'); setPin(''); setConfirmPin('') }
+            }}>
             ← Back
           </button>
         </div>
@@ -636,6 +693,15 @@ export default function PinScreen({ onLogin }) {
         </div>
       )}
 
+      {step === 'pin' && lockedOffer && !codeRoute && (
+        <div style={{ padding:'0 28px 10px' }}>
+          <button data-locked-code onClick={() => { setCodeRoute(true); setError('Type your PIN — a code will be emailed to you to go with it.') }}
+            style={{ width:'100%', padding:'13px', background:'rgba(42,181,160,0.16)', border:'1px solid rgba(42,181,160,0.45)', borderRadius:12, color:'white', fontSize:13.5, cursor:'pointer', lineHeight:1.4 }}>
+            Email me a code to sign in
+          </button>
+        </div>
+      )}
+
       {step === 'pin' && (
         <div style={{ padding:'0 28px 10px' }}>
           {resetRequested ? (
@@ -656,7 +722,7 @@ export default function PinScreen({ onLogin }) {
 
       <div style={{ display:'flex', justifyContent:'center', paddingBottom:'32px' }}>
         <button style={{ background:'transparent', border:'none', color:'rgba(255,255,255,0.4)', fontSize:'14px', cursor:'pointer', padding:'12px' }}
-          onClick={() => { forgetUser(); abandonSelection(); setStep('select'); setSelectedEmail(''); setPin(''); setConfirmPin(''); setError(''); setPinInput(''); setFirstTime(false); setResetRequested(false); setPasskeyAuto('idle') }}>
+          onClick={() => { forgetUser(); abandonSelection(); setStep('select'); setSelectedEmail(''); setPin(''); setConfirmPin(''); setError(''); setPinInput(''); setFirstTime(false); setResetRequested(false); setPasskeyAuto('idle'); setCodeRoute(false); setLockedOffer(false); setHeldPin('') }}>
           {resumed ? `Not ${staff?.firstName || 'you'}?` : '← Back'}
         </button>
       </div>

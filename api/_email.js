@@ -424,13 +424,23 @@ export async function sendPinResetRequestEmail(staff) {
 // The one-time code for a first sign-in (api/_pinSecurity.js). Goes only to
 // the staff member's own address, which is the whole point: whoever reads that
 // inbox is the person the account belongs to.
-export async function sendSignInCodeEmail(staff, code) {
+// purpose: 'setup' (a first PIN), 'device' (a PIN on a phone or computer
+// not used before) or 'stepup' (the PIN was wrong too often today) —
+// api/_guard.js. The code is the same; the words say why it was sent.
+const CODE_WHY = {
+  setup: ['to finish setting your PIN', 'somebody tried to set up your account'],
+  device: ['to sign in on this phone or computer — it is the first time it has been used, and it will be remembered after this', 'somebody who knows your PIN tried to sign in on another device'],
+  stepup: ['to sign in — your PIN was entered wrongly several times today, so a code is needed as well', 'somebody may be guessing your PIN']
+}
+
+export async function sendSignInCodeEmail(staff, code, purpose = 'setup') {
+  const [why, warn] = CODE_WHY[purpose] || CODE_WHY.setup
   const html = emailShell({
     label: 'Sign-in code',
     body: [
-      para(`Hi ${staff.firstName || staff.name.split(' ')[0]}, enter this code in the portal to finish setting your PIN:`),
+      para(`Hi ${staff.firstName || staff.name.split(' ')[0]}, enter this code in the portal ${why}:`),
       `<div style="margin:6px 0 18px;font-size:30px;font-weight:700;letter-spacing:8px;color:#042746">${escapeHtml(code)}</div>`,
-      aside('It works for 15 minutes. If you did not ask for it, tell Brenton — somebody tried to set up your account.'),
+      aside(`It works for 15 minutes. If you did not ask for it, tell Brenton — ${warn}.`),
       signoff()
     ].join('\n')
   })
@@ -750,6 +760,33 @@ export async function sendServiceAlertEmail({ feature, fault, detail }) {
     }),
     text: `${line}\n\n${action}\n\n${detail ? String(detail).slice(0, 300) + '\n\n' : ''}`
       + 'Staff are being asked to do it by hand instead. One alert per feature per day.'
+  })
+}
+
+// Brute-force guard (api/_guard.js): an account locked, a PIN put behind the
+// emailed code, or an internet address blocked. At most one of each an hour.
+export async function sendSecurityAlertEmail({ kind, email, what, count }) {
+  const to = String(process.env.ALERT_EMAIL || 'brenton@technomed.com.au').trim()
+  const who = email ? (STAFF.find(s => s.email === email)?.name || email) : ''
+  const line = kind === 'ip'
+    ? `A connection was blocked after ${count || 'too many'} failed ${what || 'sign-in'} attempts in an hour.`
+    : kind === 'stepup'
+      ? `${who}'s PIN was wrong 10 times today — it now needs a code from their email as well.`
+      : `${who}'s PIN was locked after 5 wrong tries.`
+  const advice = kind === 'ip'
+    ? 'The address is blocked for an hour; staff on other connections are not affected. If this repeats, someone is trying to break in.'
+    : `If ${who || 'they'} did not do this, someone is guessing their PIN. Face ID and the emailed code still let them in, and an admin PIN reset ends every device signed in.`
+  return send({
+    to: [to],
+    kind: 'notification',
+    label: kind === 'ip' ? 'Alert: connection blocked' : `Alert: PIN guard · ${who}`,
+    subject: kind === 'ip' ? 'Portal security: a connection was blocked' : `Portal security: ${who}'s PIN`,
+    html: emailShell({
+      label: 'Security alert',
+      banner: { tone: 'danger', title: line },
+      body: [para(advice), aside('At most one alert of each kind an hour.'), signoff()].join('\n')
+    }),
+    text: `${line}\n\n${advice}`
   })
 }
 

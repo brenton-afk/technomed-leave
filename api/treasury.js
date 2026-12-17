@@ -1,4 +1,5 @@
 import { redis } from './_redis.js'
+import { isCron } from './_guard.js'
 import { treasuryGate, unlockTreasury, lockTreasury, notFound } from './_treasuryAccess.js'
 import { tokenHash, treasuryKey, TreasuryKeyMissing } from './_treasuryCrypto.js'
 import { tget, tset, audit, readAudit } from './_treasuryStore.js'
@@ -820,8 +821,7 @@ async function xeroCallback(req, res) {
 }
 
 async function cron(req, res) {
-  const secret = process.env.CRON_SECRET
-  if (!secret || (req.headers?.authorization || '') !== `Bearer ${secret}`) return notFound(res)
+  if (!isCron(req)) return notFound(res)
   const out = {}
   try { out.onchain = await syncOnchain() } catch { out.onchain = 'failed' }
   try { out.price = Boolean(await getPrice({ force: true })) } catch { out.price = false }

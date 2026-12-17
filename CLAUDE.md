@@ -3400,6 +3400,41 @@ One mechanism, in two parts:
 
 `isAdmin` is re-read from `staffConfig.js` on every request rather than trusted from the stored session, so revoking admin takes effect immediately. There is no shared admin password — the previous `ADMIN_PASSWORD` secret (and its `'Technoadmin2026'` fallback, which was shipped in the client bundle) is gone; do not reintroduce a secret into `src/`.
 
+### Brute-force guard (Brent, 17 Dec 2026)
+
+"Absolute brute force hack resistant … not offensive to use." `api/_guard.js`
+on the sign-in paths only (a couple of Redis commands each — nothing on an
+ordinary request):
+- **A new device needs the emailed code once.** The right PIN on a phone or
+  computer with no device token answers `needsCode` / `newDevice`; with the
+  code it signs in and returns `device` — a random token the phone keeps in
+  `localStorage` (`tm_device:{email}`, PinScreen `deviceToken` / `keepDevice`)
+  and sends with every `verify`; only its SHA-256 is in Redis
+  (`device:{email}:{hash}`, sliding 90 days, listed in `devices:{email}`). A
+  first PIN (`set`) and Face ID (`passkey-login`) also hand one out. An admin
+  reset forgets every device (`forgetDevices`).
+- **Ten wrong PINs in a day** (`guard:day:{email}`, `STEP_UP_AFTER`) put the PIN
+  behind a code: it is not checked until the emailed code is right (`stepUp`),
+  so guessing learns nothing. The five-wrong 15-minute lock stays, and a locked
+  person is offered **Email me a code to sign in** (`codeOffered`, `sendCode`)
+  — a lock never keeps the real person out; Face ID works throughout.
+- **One address**: any wrong PIN, code, Face ID, read key (`api/agent.js`), guest
+  link that does not exist (`handleRsvp` in `guides.js`), or knock on a locked /
+  stepped-up PIN counts against it (`guard:ip:{hash}`); `IP_MAX` 20 in an hour
+  blocks that address for an hour (429, `blocked`). Only that address.
+- **Brent is emailed** (`sendSecurityAlertEmail`, label Security alert, to
+  `ALERT_EMAIL` else brenton@) when an account locks, a day's limit is reached
+  or an address is blocked — at most one an hour of each kind.
+- The code email says why (`sendSignInCodeEmail(staff, code, purpose)`: setup /
+  device / stepup). `CRON_SECRET` is compared in constant time (`isCron`).
+- **Security headers** on every response (`vercel.json`): HSTS, nosniff,
+  `X-Frame-Options: SAMEORIGIN`, Referrer-Policy, Permissions-Policy (camera and
+  microphone for this site only) and a CSP of `frame-ancestors 'self'; base-uri
+  'self'; object-src 'none'; form-action 'self'` — no `script-src`, which would
+  risk the scanner engine, pdf.js and inline boot script.
+- Off under vitest unless `GUARD`, `DEVICE_CHECK`, `GUARD_ALERT` are `on`.
+  `api/guard.test.js`, `src/pages/pinNewDevice.test.jsx`.
+
 ### Xero integration (the fragile part)
 
 `api/_xeroClient.js` handles OAuth token refresh and leave submission. Notes:
