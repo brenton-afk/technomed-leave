@@ -17,7 +17,7 @@ vi.mock('./_redis.js', () => ({
   getProjects: vi.fn(async () => [...projects.values()])
 }))
 
-const { applyProjectSeeds, resetSeedMemo, INSTRUMENT_REGISTER, INSTRUMENT_UPDATE, ENGINEERING_COLUMNS } = await import('./_projectSeeds.js')
+const { applyProjectSeeds, resetSeedMemo, INSTRUMENT_REGISTER, INSTRUMENT_UPDATE, INSTRUMENT_UPDATE_2, ENGINEERING_COLUMNS } = await import('./_projectSeeds.js')
 const { divisionOf, DIVISIONS, normaliseProject, isAssignedTo } = await import('../src/projects/model.js')
 const { STAFF } = await import('../src/staffConfig.js')
 
@@ -46,7 +46,7 @@ describe('the instrument projects board', () => {
   })
 
   it('carries no prices and no outside contact details (the repo is public)', () => {
-    const all = JSON.stringify([INSTRUMENT_REGISTER, INSTRUMENT_UPDATE])
+    const all = JSON.stringify([INSTRUMENT_REGISTER, INSTRUMENT_UPDATE, INSTRUMENT_UPDATE_2])
     expect(all).not.toMatch(/\$\s?\d|AUD|\+ ?GST|\binc\b/i)
     expect(all).not.toMatch(/@(?!technomed)[a-z0-9.-]+\.[a-z]/i)
     expect(all).not.toMatch(/\+61|\b04\d{2}\s?\d{3}\s?\d{3}\b/)
@@ -55,7 +55,7 @@ describe('the instrument projects board', () => {
   it('names only staff, and Ben is on almost all of it', () => {
     const names = new Set(STAFF.map(s => s.name))
     const ben = STAFF.find(s => s.firstName === 'Ben')
-    for (const t of [...INSTRUMENT_REGISTER.tasks, ...INSTRUMENT_UPDATE.tasks]) {
+    for (const t of [...INSTRUMENT_REGISTER.tasks, ...INSTRUMENT_UPDATE.tasks, ...INSTRUMENT_UPDATE_2.tasks]) {
       expect(names.has(t.assignee), t.task).toBe(true)
       for (const n of t.alsoAssigned || []) expect(names.has(n), t.task).toBe(true)
     }
@@ -73,15 +73,30 @@ describe('the instrument projects board', () => {
   // Brought up to date from projects@ (Brent, 10 Dec 2026).
   describe('the projects@ update', () => {
     it('runs after the register, once, adding the new projects and the sheet fields', async () => {
-      expect(await applyProjectSeeds()).toEqual(['instrument-register-2026-11-20', 'instrument-update-2026-12-10'])
+      expect(await applyProjectSeeds({ seeds: [INSTRUMENT_REGISTER, INSTRUMENT_UPDATE] })).toEqual(['instrument-register-2026-11-20', 'instrument-update-2026-12-10'])
       expect(items.size).toBe(33)
       expect(items.get('instr-02').column).toBe('production')
       expect(items.get('instr-02').instrument).toMatchObject({ maker: 'MAC Surgical' })
       expect(items.get('instr-02').comments).toHaveLength(1)
       expect(items.get('instr-29').instrument.theirQuote).toBe('QUOTE0012712')
       resetSeedMemo()
-      expect(await applyProjectSeeds()).toEqual([])
+      expect(await applyProjectSeeds({ seeds: [INSTRUMENT_REGISTER, INSTRUMENT_UPDATE] })).toEqual([])
       expect(items.get('instr-02').comments).toHaveLength(1)
+    })
+
+    // 17 Dec: the bed arm repair and the bone funnel, and fields brought up to date.
+    it('the 17 Dec update adds two projects and refreshes what the last update said', async () => {
+      await applyProjectSeeds({ seeds: [INSTRUMENT_REGISTER, INSTRUMENT_UPDATE] })
+      items.set('instr-11', { ...items.get('instr-11'), instrument: { ...items.get('instr-11').instrument, nextAction: 'Typed by Ben' } })
+      resetSeedMemo()
+      expect(await applyProjectSeeds()).toEqual(['instrument-update-2026-12-17'])
+      expect(items.size).toBe(35)
+      expect(items.get('instr-34').instrument.maker).toMatch(/MAC/)
+      expect(items.get('instr-03').column).toBe('maker')
+      expect(items.get('instr-03').instrument.nextAction).toMatch(/22 Dec/)
+      expect(items.get('instr-08').instrument.leadTime).toMatch(/Christmas/)
+      expect(items.get('instr-11').instrument.nextAction).toBe('Typed by Ben')
+      expect(items.get('instr-11').comments).toHaveLength(2)
     })
 
     it('never writes over what someone changed in the portal', async () => {

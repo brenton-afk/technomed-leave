@@ -4240,7 +4240,14 @@ brenton@, ben@); everyone else a plain 404 and no link.
   in `api/_projectSeeds.js` (`kind: 'update'`, once under `projects:seeded`):
   next actions, quote / PO / ARTG numbers and lead times only where a field is
   empty, a status moved only while the task is still in the register's column,
-  a dated comment, and five new rows (instr-29 … 33). **No prices and no
+  a dated comment, and five new rows (instr-29 … 33). **17 Dec 2026** (Brent: "find the most
+  recent … MAC surgical projects list and ensure all projects are on it" — the
+  20 Nov register is still the newest; the sheet is its live copy):
+  `instrument-update-2026-12-17` adds instr-34 (RHH bed arm repair at MAC) and
+  instr-35 (Ankush's slimmer bone funnel, E4) and brings CYLOX, the elevators
+  and the spinous process clamps up to date. An update seed's `after` lists the
+  earlier updates: a field still holding what they wrote may be refreshed, a
+  column still where they put it may move — anything typed in the portal stays. **No prices and no
   outside contact details** (`api/projectSeeds.test.js`).
 - **From then on, suggestions** (`api/_instrumentSheet.js`,
   `checkProjectsInbox`): projects@ (`PROJECTS_MAILBOX`) read with the read-only

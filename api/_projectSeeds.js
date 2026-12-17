@@ -208,7 +208,42 @@ export const INSTRUMENT_UPDATE = {
   }
 }
 
-export const PROJECT_SEEDS = [INSTRUMENT_REGISTER, INSTRUMENT_UPDATE]
+// ─── projects@ and brenton@ again, 10–17 Dec 2026 (Brent, 17 Dec 2026) ──────
+// "Find the most recent and fully up to date MAC Surgical projects list and
+// ensure all projects are on it." The 20 Nov register is still the newest
+// list; the sheet is its live copy. Since the 10 Dec update: the RHH bed arm
+// repair going to MAC, the slimmer bone funnel for Ankush (E4), and news on
+// CYLOX, the elevators and the spinous process clamps. A field the 10 Dec
+// update wrote is brought up to date only while it still says what that
+// update said (`after`) — a value typed in the portal is never replaced.
+
+export const INSTRUMENT_UPDATE_2 = {
+  id: 'instrument-update-2026-12-17',
+  kind: 'update',
+  projectId: 'prj-instruments',
+  at: '2026-12-17T06:00:00.000Z',
+  after: [INSTRUMENT_UPDATE],
+  updates: {
+    'instr-03': upd('maker', { customer: 'Dr Nova Thani / SIGNUS', maker: 'SIGNUS (Germany), else in-house', nextAction: 'SIGNUS Germany to commit a date for each of the four CYLOX ST changes by Tue 22 Dec; otherwise we make them in-house from January (and Nova goes back to Shoreline).', lastUpdate: '2026-12-17' },
+      '28 Nov – 17 Dec (email): Brenton asked SIGNUS Germany for timelines on four CYLOX ST changes — awl sheath with a stepped tip that sits in the plate opening, hand-held variable-angle drill guide (40–50 mm cylindrical section), self-retaining screwdriver, modified locking cam driver. No reply, so on 17 Dec he asked for a committed date for each by 22 Dec, or TechnoMed makes them in-house from January.'),
+    'instr-08': upd('production', { nextAction: 'Elevators with MAC this week, then the handles — send Michael the laser-marking wording. Delivery after the Christmas break.', leadTime: 'After the Christmas break', lastUpdate: '2026-12-13' },
+      '13 Dec (email): Michael — the elevators are due with MAC this week, then the handles; he needs our laser-marking instructions. Delivery after the break.'),
+    'instr-11': upd('', { nextAction: 'Ewan printed both designs on 14 Dec — check the prints, then go through them with Mitch to settle the brief.', lastUpdate: '2026-12-14' },
+      '14 Dec (email): Ben chased; Mat said Ewan was printing them that night.')
+  },
+  tasks: [
+    task(34, { task: 'RHH bed arm tray – lost locking dowel, repair at MAC', lead: MAT, also: [BRENT], priority: 'high', column: 'maker',
+      notes: 'For RHH CSD (one arm is KT Medical\'s). Maker: MAC (Cody), as our preferred repairer.\nHistory: 15–17 Dec — both arms found fully dismantled and the small metal locking dowel lost; the Dakota bed arm may still be usable meanwhile. KT are happy for it to go to MAC but want to know why it was taken apart and a plan so it does not happen again. 16 Dec — Brenton gave RHH CSD (Kirsty) MAC\'s address; RHH sending it that day. We liaise with MAC on the repair.' }),
+    task(35, { task: 'Slimmer bone funnel for Dr Gupta (E4)', lead: BEN, priority: 'low', column: 'maker',
+      notes: 'For Dr Ankush Gupta. Supplier: E4 Surgical — not a MAC job.\nHistory: Ben asked E4 (Kian) 25 Nov; Ankush chose the black-handle funnel 2 Dec; Roy (E4) is sending it with the next consignment replenishment. Ben had sketched a custom one if needed: 8 mm OD, 6 mm ID, 200 mm, plunger finishing flush.' })
+  ],
+  newInstrument: {
+    'instr-34': { customer: 'RHH CSD / KT Medical', maker: 'MAC Surgical (Cody)', nextAction: 'Confirm MAC has the arms; get a repair quote and time; answer KT on why it was taken apart and how we stop it.', lastUpdate: '2026-12-17' },
+    'instr-35': { customer: 'Dr Ankush Gupta (Calvary)', maker: 'E4 Surgical', nextAction: 'Check the black-handle funnel arrives with E4\'s next replenishment and get it to Ankush; custom version only if it does not suit.', lastUpdate: '2026-12-02' }
+  }
+}
+
+export const PROJECT_SEEDS = [INSTRUMENT_REGISTER, INSTRUMENT_UPDATE, INSTRUMENT_UPDATE_2]
 
 /**
  * One update seed onto tasks already there. Never over a field somebody
@@ -217,7 +252,20 @@ export const PROJECT_SEEDS = [INSTRUMENT_REGISTER, INSTRUMENT_UPDATE]
  * update goes on as a comment, which only ever adds.
  */
 export async function applyUpdateSeed(seed, { getItem, saveItem, original = INSTRUMENT_REGISTER } = {}) {
-  const was = new Map(original.tasks.map(t => [t.id, t]))
+  const was = new Map(original.tasks.map(t => [t.id, { column: t.column }]))
+  // What earlier update seeds put there: still that value means nobody changed it.
+  const earlier = new Map()
+  for (const e of seed.after || []) {
+    for (const [id, eu] of Object.entries(e.updates || {})) {
+      const prev = earlier.get(id) || {}
+      earlier.set(id, { ...prev, ...(eu.instrument || {}) })
+      if (eu.column) was.set(id, { column: eu.column })
+    }
+    for (const t of e.tasks || []) {
+      was.set(t.id, { column: t.column })
+      earlier.set(t.id, { ...(e.newInstrument?.[t.id] || {}) })
+    }
+  }
   const project = normaliseProject({ id: seed.projectId, columns: ENGINEERING_COLUMNS })
   let changed = 0
   for (const [id, u] of Object.entries(seed.updates || {})) {
@@ -225,7 +273,10 @@ export async function applyUpdateSeed(seed, { getItem, saveItem, original = INST
     if (!item || item.archived) continue
     let next = { ...item }
     const instrument = { ...(item.instrument || {}) }
-    for (const [k, v] of Object.entries(u.instrument || {})) if (!instrument[k] && v) instrument[k] = v
+    const before = earlier.get(id) || {}
+    for (const [k, v] of Object.entries(u.instrument || {})) {
+      if (v && (!instrument[k] || (before[k] && instrument[k] === before[k]))) instrument[k] = v
+    }
     next.instrument = instrument
     const seeded = was.get(id)
     if (u.column && seeded && (item.column || '') === seeded.column && item.status !== 'done') {
