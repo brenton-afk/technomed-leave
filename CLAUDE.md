@@ -22,7 +22,7 @@ calendar events.
 
 ## Architecture
 
-A mobile-first PWA staff portal for TechnoMed (a Tasmanian surgical device distributor). React 18 + Vite SPA, with Vercel serverless functions under `api/`. **Functions run in Sydney** (`"regions": ["syd1"]` in `vercel.json`, Brent 11 Nov 2026 — they had defaulted to Washington, so every tap crossed the Pacific); Upstash is in Sydney too (ap-southeast-2, Global). It was on the **free tier, 500K commands/month, 425K used by 11 Nov** — over the limit Upstash refuses every request, so keep Redis calls per request low. No database — **Upstash Redis (REST API) is the only persistence layer**, accessed by hand-rolled `fetch` calls to the REST endpoint rather than a client library.
+A mobile-first PWA staff portal for TechnoMed (a Tasmanian surgical device distributor). React 18 + Vite SPA, with Vercel serverless functions under `api/`. **Functions run in Sydney** (`"regions": ["syd1"]` in `vercel.json`, Brent 11 Nov 2026 — they had defaulted to Washington, so every tap crossed the Pacific); Upstash is in Sydney too (ap-southeast-2, Global). It is on **Pay as You Go** (confirmed by Brent 17 Dec 2026, both databases; ~927K commands, $1.86 for November) — there is no monthly command cap to run into, but every command is billed, so still keep Redis calls per request low. (It was on the free tier's 500K/month until November.) No database — **Upstash Redis (REST API) is the only persistence layer**, accessed by hand-rolled `fetch` calls to the REST endpoint rather than a client library.
 
 ### Navigation is state, not routes
 
@@ -3447,8 +3447,7 @@ ordinary request):
   Redis (`TOKEN_SHAPE`, loose under vitest unless `SESSION_SHAPE=on`); and
   `requireSession` turns an address away for the minute after `MISS_MAX` (40)
   requests with no valid session. Not in code (Brent's to do): 2-step
-  verification on every Google Workspace account, Upstash off the free tier,
-  Vercel Firewall rate limits.
+  verification on every Google Workspace account, Vercel Firewall rate limits.
 - Off under vitest unless `GUARD`, `DEVICE_CHECK`, `GUARD_ALERT` are `on`.
   `api/guard.test.js`, `src/pages/pinNewDevice.test.jsx`.
 
