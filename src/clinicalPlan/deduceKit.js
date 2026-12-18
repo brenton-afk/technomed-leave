@@ -28,6 +28,7 @@
 // — was the app being confident instead of being useful.
 
 import { isCranialCase } from './cranial.js'
+import { systemsInKit, isNotAKit } from './systems.js'
 import { systemsToSupply } from './kitSupply.js'
 import { findImplantProcedures } from './procedureImplants.js'
 import { preferenceFor, hasRecordedPreferences } from './surgeonPreferences.js'
@@ -150,15 +151,21 @@ function questionFor(acronyms, needs, preference, surgeon) {
  *
  * @returns {null | { kit: string, system: string, supply: string|null, why: string }}
  */
-export function assumedKit({ surgeon, procedure, hospital, kit, fromRules = true, nth = 1 } = {}) {
+export function assumedKit({ surgeon, procedure, hospital, kit, note = '', fromRules = true, nth = 1 } = {}) {
   if (systemsToSupply({ kit }).length) return null
   // Never a spinal kit on a cranial booking (Brent, 27 Nov 2026).
   if (isCranialCase(procedure)) return null
   const found = findImplantProcedures(String(procedure || '')).filter(e => e.needs)
   // One operation, one preference. "ACDF and PLIF" is two kits and asks.
   const site = siteCode(hospital)
-  let preference = found.length === 1 ? preferenceFor(surgeon, found[0].acronym, hospital) : null
-  let what = preference ? found[0].acronym : ''
+  // A system written in the booking beats the surgeon's usual one (Brent,
+  // 18 Dec 2026: "Trauma ACDF Shoreline" for JPW was booked as Lonestar —
+  // "override the preferences if it is clearly written as a different
+  // system"). Only when the words name exactly one system.
+  const written = writtenSystems(`${procedure || ''}\n${note || ''}`)
+  let preference = written.length === 1 ? { system: written[0], written: true }
+    : found.length === 1 ? preferenceFor(surgeon, found[0].acronym, hospital) : null
+  let what = preference && found.length ? found[0].acronym : preference?.written ? 'case' : ''
   // Otherwise the surgeon rules in systemSuggestions.js (Brent, 6 Nov 2026:
   // "when Mat asks the portal to book cases make sure these preferences are
   // stored") — but only one operation and one system, so a booking that
@@ -171,6 +178,9 @@ export function assumedKit({ surgeon, procedure, hospital, kit, fromRules = true
     what = SYSTEM_GROUPS[s.groups[0]].label.replace(/^([A-Z])(?=[a-z])/, c => c.toLowerCase())
   }
 
+  const because = preference.written
+    ? 'written in the booking, so it is used instead of the surgeon\'s usual kit.'
+    : `${surgeon ? `${surgeon}'s kit` : 'the kit'} for ${/^[AEIOUaeiou]/.test(what) ? 'an' : 'a'} ${what}.`
   const held = site ? consignedAt(inventoryFor(preference.system), site, preference.system) : 0
   // Booked to us, so it is a case we are covering: a set on the shelf there is
   // the answer even for a distributor's kit we do not usually attend with.
@@ -183,7 +193,7 @@ export function assumedKit({ surgeon, procedure, hospital, kit, fromRules = true
       system: preference.system,
       supply: daySupply,
       kit: `${preference.system} (${daySupply})`,
-      why: `${preference.system} — ${surgeon ? `${surgeon}'s kit` : 'the kit'} for ${/^[AEIOUaeiou]/.test(what) ? 'an' : 'a'} ${what}. Case ${nth} with it at ${site === 'CLV' ? 'Calvary' : site} that day, so ${daySupply === 'TM Loan' ? 'the TM loan kit' : `the ${daySupply.replace(' Loan', '')} kit, moved the day before`}.`
+      why: `${preference.system} — ${because} Case ${nth} with it at ${site === 'CLV' ? 'Calvary' : site} that day, so ${daySupply === 'TM Loan' ? 'the TM loan kit' : `the ${daySupply.replace(' Loan', '')} kit, moved the day before`}.`
     }
   }
   // Past the shelf with only another hospital's trauma kit within reach: no
@@ -195,7 +205,7 @@ export function assumedKit({ surgeon, procedure, hospital, kit, fromRules = true
       supply: null,
       ask,
       kit: preference.system,
-      why: `${preference.system} — ${surgeon ? `${surgeon}'s kit` : 'the kit'} for ${/^[AEIOUaeiou]/.test(what) ? 'an' : 'a'} ${what}. ${ask.reason} ${ask.question}`
+      why: `${preference.system} — ${because} ${ask.reason} ${ask.question}`
     }
   }
   const supply = held > 0 ? 'Consignment' : suggestSupply(preference.system, hospital)
@@ -206,6 +216,16 @@ export function assumedKit({ surgeon, procedure, hospital, kit, fromRules = true
     system: preference.system,
     supply: supply || null,
     kit: supply ? `${preference.system} (${supply})` : preference.system,
-    why: `${preference.system} — ${surgeon ? `${surgeon}'s kit` : 'the kit'} for ${/^[AEIOUaeiou]/.test(what) ? 'an' : 'a'} ${what}.${where}`
+    why: `${preference.system} — ${because}${where}`
   }
+}
+
+/** The implant systems named in free text — navigation and booked services left out. */
+export function writtenSystems(text) {
+  // What is already in the patient is not what we bring: "Everest insitu",
+  // "existing Diplomat", "removal of Mariner" are left out.
+  const bring = String(text || '').split(/\n|[;,.]\s+|\s+-\s+/)
+    .filter(part => !/\b(?:in\s*-?\s*situ|existing|previous|prior|old|removal|remove|r\/o)\b/i.test(part))
+    .join('\n')
+  return [...new Set(systemsInKit(bring).filter(name => !isNotAKit(name)))]
 }

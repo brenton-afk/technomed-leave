@@ -1107,7 +1107,7 @@ async function handleBookMessage(req, res) {
     // No kit named: the surgeon's usual for that operation (systemSuggestions);
     // its supply is left to writeBooking, which knows the day.
     if (!fields.kit) {
-      const assumed = assumedKit({ surgeon: fields.surgeon, procedure: fields.procedure, hospital: fields.hospital })
+      const assumed = assumedKit({ surgeon: fields.surgeon, procedure: fields.procedure, hospital: fields.hospital, note: fields.notes || fields.note || '' })
       if (assumed?.system) fields.kit = assumed.system
     }
     const notes = fields.note || ''

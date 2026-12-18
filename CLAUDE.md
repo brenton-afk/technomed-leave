@@ -1121,6 +1121,15 @@ row — one operation and one pick only, otherwise it asks. Fowler and Atallah
 at RHH: Dakota for ACDF, Reform Cervical for posterior cervical. A cervical
 range with posterior screws/fusion and nothing anterior is posterior cervical,
 not pedicle screws. `NewBooking` passes `fromRules: false` (its own picks).
+**A system written in the booking beats the surgeon's usual** (Brent, 18 Dec
+2026: Toby's RHH list wrote "Trauma ACDF Shoreline" for JPW and the portal
+booked Lonestar). The RHH list's UR number had sat between the kit cell and
+the patient and was read as the kit: `parseTheatreList` now never takes a
+number-only cell, prefers a cell naming a system, and failing the left takes a
+system written elsewhere on the row (the procedure). And `assumedKit` takes
+one system written in the operation or notes (`writtenSystems` in
+`deduceKit.js` — what is in situ, existing or being removed left out) over the
+surgeon's preference, "written in the booking". `clinicalPlan/writtenKit.test.js`.
 **KT is the distributor, never a system** (Brent, 6 Nov 2026): `resolveKit`
 drops "KT"/"KT Medical" from a kit line, so "KT Lonestar" is Lonestar and a
 kit of only "KT" is empty — and a JPW ACDF then assumes Lonestar.

@@ -166,7 +166,7 @@ export function kitOrderOnDay(candidates = []) {
     const kit = kitWithoutNavigation(resolveKit(c.kit || '', c.procedure || ''))
     const system = kit
       ? systemsInKit(kit)[0]
-      : assumedKit({ surgeon: c.surgeon, procedure: c.procedure, hospital: c.hospital, kit: '' })?.system
+      : assumedKit({ surgeon: c.surgeon, procedure: c.procedure, hospital: c.hospital, note: c.note, kit: '' })?.system
     if (!system || !c.date) continue
     const key = `${c.date}|${siteCode(c.hospital) || c.hospital}|${system}`
     const n = (seen.get(key) || 0) + 1
@@ -181,7 +181,7 @@ function Candidate({ candidate, user, onDone, nth = 1 }) {
   // preference settles (JPW's ACDFs are Lonestar), arrives filled in — marked
   // as assumed, and one tap to change. See assumedKit.
   const [assumed] = useState(() => assumedKit({
-    surgeon: candidate.surgeon, procedure: candidate.procedure, hospital: candidate.hospital,
+    surgeon: candidate.surgeon, procedure: candidate.procedure, hospital: candidate.hospital, note: candidate.note,
     kit: kitWithoutNavigation(resolveKit(candidate.kit || '', candidate.procedure || '')),
     nth
   }))

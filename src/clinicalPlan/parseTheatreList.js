@@ -3,6 +3,17 @@ import {
 } from './parse.js'
 import { brainlabFromKit } from './attendance.js'
 import { toDateStr } from './week.js'
+import { systemsInKit } from './systems.js'
+
+/** A cell that is a UR number, a date of birth or a bare count — never a kit. */
+function isIdentifierCell(cell) {
+  return /^[\d\s\/.\-:]+$/.test(String(cell || '').trim())
+}
+
+/** Whether a cell names an implant system. */
+function namesSystem(cell) {
+  return systemsInKit(String(cell || '')).length > 0
+}
 
 // ─── Reading an RHH theatre list out of an email ─────────────────────────────
 // One email, a whole week: seven cases across four days is a normal Monday
@@ -150,8 +161,15 @@ export function parseTheatreList({ html, text } = {}) {
 
     // The kit sits to the left of the patient and the procedure to the right,
     // which is the column order every one of these lists uses.
-    const kit = cells.slice(0, patientIndex).reverse()
-      .find(cell => cell && !NOISE.test(cell) && !readSurgeonCell(cell)) || ''
+    // A cell that names a system wins; a UR number or a date of birth is never
+    // the kit (Brent, 18 Dec 2026: Toby put the UR between "Trauma ACDF
+    // Shoreline" and the patient, the UR was read as the kit, and the case was
+    // booked on JPW's usual Lonestar). Failing the left, a system written
+    // anywhere else on the row — the procedure included — is the kit.
+    const left = cells.slice(0, patientIndex).reverse()
+      .filter(cell => cell && !NOISE.test(cell) && !readSurgeonCell(cell) && !isIdentifierCell(cell))
+    const rest = cells.slice(patientIndex + 1).filter(cell => cell && !NOISE.test(cell))
+    const kit = left.find(namesSystem) || rest.find(namesSystem) || left[0] || ''
     const after = cells.slice(patientIndex + 1)
       .map(cell => stripIdentifiers(cell))
       .filter(cell => cell && !NOISE.test(cell) && !/^\d+$/.test(cell))
