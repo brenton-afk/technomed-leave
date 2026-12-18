@@ -450,6 +450,9 @@ describe('the board on a desktop', () => {
     await openBoard()
     // Everything at once: no chips to tap, and both columns' tasks on screen.
     expect(screen.getByText('Book the first case')).toBeInTheDocument()
+    // Done is folded to a strip with its count until it is opened.
+    expect(screen.queryByText('Get Mat credentialled')).toBeNull()
+    fireEvent.click(document.querySelector('[data-done-folded]'))
     expect(screen.getByText('Get Mat credentialled')).toBeInTheDocument()
     expect(screen.queryByText('Open · 1')).not.toBeInTheDocument()
   })
@@ -512,5 +515,23 @@ describe('filters and ticking on the projects page', () => {
     fireEvent.click(screen.getAllByLabelText('Tick off Book the first case')[0])
     await waitFor(() => expect(screen.getAllByLabelText('Reopen Book the first case').length).toBeGreaterThan(0))
     expect(screen.getAllByText('Book the first case').length).toBeGreaterThan(0)
+  })
+})
+
+// Brent, 18 Dec 2026: "this layout is no good. It's disorganised and hard to
+// navigate" — seven columns squeezed in read one word a line.
+describe('a board that reads on a computer', () => {
+  it('gives every column a readable width, scrolling sideways when they do not fit', async () => {
+    widthOf(1680)
+    await openBoard()
+    const col = document.querySelector('[data-column="open"]')
+    expect(col.style.flex).toContain('250px')
+    expect(document.querySelector('[data-board-columns]').style.overflowX).toBe('auto')
+  })
+  it('puts who has it and the arrows on one line under the words', async () => {
+    widthOf(1680)
+    await openBoard()
+    const card = screen.getByText('Book the first case').closest('[data-task-card]')
+    expect(card.querySelector('[data-move-arrows]').parentElement.textContent).toMatch(/Unassigned|[A-Z][a-z]+/)
   })
 })

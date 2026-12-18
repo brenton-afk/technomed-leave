@@ -1925,6 +1925,8 @@ Division / Make private / Archive controls in one even row under it
 (`data-board-head`, `BOARD_CONTROL`), and each card's ‹ › beside its words
 (`data-move-arrows`), not a row of their own.
 
+**A board reads on a computer** (Brent, 18 Dec 2026: "this layout is no good. It's disorganised and hard to navigate" — the instrument board's seven columns were squeezed into the screen, one word a line, the arrows in the middle of the text). In `projects/ProjectBoard.jsx` each column is at least `COLUMN_WIDTH` (250px, at most 340) and the columns scroll sideways in their own box (`data-board-columns`); a card's words take its whole width, with who has it (first names) and the ‹ › arrows on one line under them; the Done column is a slim strip with its count (`data-done-folded`) until opened (Hide folds it again). A phone is unchanged.
+
 **Suggested emails have "✓ Already done"** (Brent, 12 Nov 2026: "we need a
 'done' option or already sorted") — `done`, reason "already sorted", and
 **done is shared** (`decisions:state:shared` in `api/_decisions.js`): an email

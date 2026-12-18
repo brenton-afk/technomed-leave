@@ -71,31 +71,31 @@ function TaskCard({ task, project, column, onOpen, onMove, dragging, onDragStart
   const due = dueState(task.due_date, dragging?.today)
   const updates = commentCount(task)
 
+  // First names keep the footer to one line ("Ben, Brent"), so the task's own
+  // words get the card's whole width (Brent, 18 Dec 2026: the board read one
+  // word a line, with the arrows in the middle of the text).
+  const who = peopleOn(task).map(firstNameOf).join(', ') || 'Unassigned'
+
   return (
     <div
       draggable={Boolean(onDragStart)}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
+      data-task-card
       style={{
         background: colour.surface, borderRadius: radius.control,
         border: `1px solid ${colour.line}`,
         borderLeft: `3px solid ${PRIORITY_COLOURS[task.priority] || colour.inkFainter}`,
         marginBottom: space.sm, overflow: 'hidden',
-        display: 'flex', alignItems: 'center',
         opacity: dragging?.id === task.id ? 0.4 : 1
       }}>
       <button type="button" onClick={() => onOpen(task)}
         style={{
-          display: 'block', flex: 1, minWidth: 0, textAlign: 'left', border: 'none',
-          background: 'none', padding: `${space.sm}px ${space.md}px`, cursor: 'pointer'
+          display: 'block', width: '100%', textAlign: 'left', border: 'none',
+          background: 'none', padding: `${space.sm}px ${space.md}px 2px`, cursor: 'pointer'
         }}>
         <span style={{ ...text('bodyStrong'), color: colour.ink, display: 'block' }}>
           {task.task}
-        </span>
-        <span style={{
-          ...text('caption'), color: colour.inkFaint, display: 'block', marginTop: 2
-        }}>
-          {peopleOn(task).join(', ') || 'Unassigned'}
         </span>
         {(due || updates > 0) && (
           <span style={{ display: 'flex', gap: 6, marginTop: 5, flexWrap: 'wrap' }}>
@@ -119,35 +119,53 @@ function TaskCard({ task, project, column, onOpen, onMove, dragging, onDragStart
         )}
       </button>
 
-      {/* The one-handed move. Quiet, because they are pressed often and read
-          never, and disabled rather than hidden at each end so the row does
-          not change width as a task travels across the board. Beside the
-          words, not a row of their own (Brent, 10 Dec 2026: the empty row
-          under every card made the board look messy). */}
-      <div data-move-arrows style={{
-        display: 'flex', gap: 2, flexShrink: 0,
-        padding: `0 ${space.sm}px 0 0`
+      {/* Who has it, then the one-handed move, on one line under the words.
+          The arrows are quiet, because they are pressed often and read never,
+          and disabled rather than hidden at each end so the row does not
+          change as a task travels across the board. */}
+      <div style={{
+        display: 'flex', alignItems: 'center', gap: space.sm,
+        padding: `0 ${space.sm}px ${space.xs}px ${space.md}px`
       }}>
-        {[[-1, '‹', 'back'], [1, '›', 'on']].map(([by, glyph, way]) => {
-          const to = columns[at + by]
-          return (
-            <button key={way} type="button"
-              disabled={!to}
-              onClick={() => to && onMove(task, to.key)}
-              aria-label={to ? `Move ${task.task} ${way} to ${to.label}` : `No column ${way}`}
-              style={{
-                ...text('caption'), fontWeight: 700, minWidth: 30, minHeight: 28,
-                border: `1px solid ${to ? colour.line : 'transparent'}`,
-                borderRadius: radius.control, background: 'none',
-                color: to ? colour.inkFaint : colour.lineSoft,
-                cursor: to ? 'pointer' : 'default'
-              }}>{glyph}</button>
-          )
-        })}
+        <span style={{
+          ...text('caption'), color: colour.inkFaint, flex: 1, minWidth: 0,
+          overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
+        }}>{who}</span>
+        <div data-move-arrows style={{ display: 'flex', gap: 2, flexShrink: 0 }}>
+          {[[-1, '‹', 'back'], [1, '›', 'on']].map(([by, glyph, way]) => {
+            const to = columns[at + by]
+            return (
+              <button key={way} type="button"
+                disabled={!to}
+                onClick={() => to && onMove(task, to.key)}
+                aria-label={to ? `Move ${task.task} ${way} to ${to.label}` : `No column ${way}`}
+                style={{
+                  ...text('caption'), fontWeight: 700, minWidth: 30, minHeight: 26,
+                  border: `1px solid ${to ? colour.line : 'transparent'}`,
+                  borderRadius: radius.control, background: 'none',
+                  color: to ? colour.inkFaint : colour.lineSoft,
+                  cursor: to ? 'pointer' : 'default'
+                }}>{glyph}</button>
+            )
+          })}
+        </div>
       </div>
     </div>
   )
 }
+
+function firstNameOf(name) {
+  const s = STAFF.find(p => p.name === name)
+  return s?.firstName || String(name).split(' ')[0]
+}
+
+/** The column a finished task lands in — folded away on a computer. */
+function isDoneColumn(column, project) {
+  const last = project.columns[project.columns.length - 1]
+  return column.key === 'done' || (last && last.key === column.key && /^done$/i.test(column.label))
+}
+
+const COLUMN_WIDTH = 250
 
 /** One column, with whatever is in it. */
 function Column({
@@ -156,12 +174,36 @@ function Column({
 }) {
   const [renaming, setRenaming] = useState(false)
   const [label, setLabel] = useState(column.label)
+  const [unfolded, setUnfolded] = useState(false)
   const tint = tintOf(project.colour)
+  // Finished work is the longest column and the least looked at, so on a
+  // computer it is a slim strip with its count until someone opens it.
+  const folded = wide && !unfolded && tasks.length > 0 && isDoneColumn(column, project)
 
   const drop = e => {
     e.preventDefault()
     if (dragging?.id) onMove({ id: dragging.id, task: dragging.task }, column.key)
     setDragging(null)
+  }
+
+  if (folded) {
+    return (
+      <button type="button" data-done-folded data-column={column.key}
+        onClick={() => setUnfolded(true)}
+        onDragOver={e => { if (dragging) e.preventDefault() }}
+        onDrop={drop}
+        aria-label={`Show the ${tasks.length} in ${column.label}`}
+        style={{
+          flex: '0 0 auto', width: 64, alignSelf: 'stretch', minHeight: 160,
+          background: colour.canvas, border: `1px dashed ${colour.line}`,
+          borderRadius: radius.card, cursor: 'pointer', padding: `${space.sm}px 0`,
+          display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6
+        }}>
+        <span style={{ ...text('micro'), color: tint.ink }}>{column.label}</span>
+        <span style={{ ...text('heading'), color: colour.inkFaint }}>{tasks.length}</span>
+        <span style={{ ...text('caption'), color: colour.inkFainter }}>Show</span>
+      </button>
+    )
   }
 
   return (
@@ -174,7 +216,10 @@ function Column({
         borderRadius: radius.card,
         padding: wide ? space.sm : 0,
         minWidth: 0,
-        ...(wide ? { flexGrow: 1, flexShrink: 1, flexBasis: 0 } : {})
+        // Never narrower than a card can be read at (Brent, 18 Dec 2026: seven
+        // columns squeezed into the screen read one word a line). When they do
+        // not fit, the board scrolls sideways in its own box.
+        ...(wide ? { flex: `1 0 ${COLUMN_WIDTH}px`, maxWidth: 340 } : {})
       }}>
 
       {wide && (
@@ -207,6 +252,13 @@ function Column({
           <span style={{ ...text('caption'), color: colour.inkFainter, marginLeft: 'auto' }}>
             {tasks.length}
           </span>
+          {wide && unfolded && isDoneColumn(column, project) && (
+            <button type="button" onClick={() => setUnfolded(false)} data-done-fold
+              style={{
+                ...text('caption'), background: 'none', border: 'none',
+                color: colour.inkFaint, cursor: 'pointer', padding: '0 2px'
+              }}>Hide</button>
+          )}
           {!project.fixed && !renaming && (
             <button type="button" onClick={() => onRemove(column.key)}
               aria-label={`Remove the ${column.label} column`}
@@ -293,7 +345,10 @@ export default function ProjectBoard({
       )}
 
       {wide ? (
-        <div style={{ display: 'flex', gap: space.sm, alignItems: 'flex-start' }}>
+        <div data-board-columns style={{
+          display: 'flex', gap: space.sm, alignItems: 'flex-start',
+          overflowX: 'auto', paddingBottom: space.sm
+        }}>
           {project.columns.map(c => (
             <Column key={c.key} column={c} project={project} tasks={inColumn(c.key)}
               wide today={today}
