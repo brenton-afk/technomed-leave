@@ -298,6 +298,9 @@ export async function saveNoticeSettings({ contacts, rules, loanRequests = DEFAU
   return settings
 }
 
+/** How a loan of implants only is named in a request (Brent, 18 Dec 2026). */
+export const IMPLANTS_ONLY = 'implants only (no instruments)'
+
 /** The booking, as the notice describes it. */
 export function describeBooking(event) {
   if (!event) return null
@@ -313,13 +316,19 @@ export function describeBooking(event) {
   // the hospital holds, even one there on long-term loan: that is on the shelf.
   const hospital = read.hospital || detectHospital(event.location, event.description, { caseEvent: true }) || ''
   const loans = {}
-  for (const { system, supply } of (read.supplies?.length ? read.supplies : parseKitSupplies(kit))) {
+  for (const { system, supply, loanImplants } of (read.supplies?.length ? read.supplies : parseKitSupplies(kit))) {
     const item = inventoryFor(system)
     const site = hospital === 'CLV' || hospital === 'RHH' ? hospital : ''
+    const d = item?.distributor
+    // Loan implants on top of instruments from elsewhere (Brent, 18 Dec 2026):
+    // the distributor sends the implant bank only.
+    if (loanImplants && supply !== 'Distributor Loan') {
+      if (d) (loans[d] ||= []).push(`${system} ${IMPLANTS_ONLY}`)
+      continue
+    }
     const inferred = !supply && item && site && !(consignedAt(item, site, system) > 0)
       && suggestSupply(system, site) === 'Distributor Loan'
     if (supply !== 'Distributor Loan' && !inferred) continue
-    const d = item?.distributor
     if (d) (loans[d] ||= []).push(system)
   }
   return {
@@ -695,7 +704,7 @@ export const LOAN_EXTRAS = [
   {
     distributor: 'device',
     // Mariner MIS or Open — never the Outrigger on its own.
-    systems: /\bmariner\b(?!\s*outrigger)/i,
+    systems: /\bmariner\b(?!\s*outrigger)(?!.*implants only)/i,
     label: 'Also needed',
     line: 'Brainlab navigation instruments and navigation adapters'
   }
@@ -734,7 +743,9 @@ export function loanRequestsFor({ kind, before, after, eventId, settings, sent =
     const subject = `${LOAN_WORD[status]} — ${systems.join(' + ')} — ${b?.hospital || ''} ${shortDate(b?.date)}`
       + ` — ${b?.surgeon || ''} — Pt ${b?.patient || 'TBC'}`
     const ask = status === 'request'
-      ? `Please send the following loan set${systems.length > 1 ? 's' : ''}: ${systems.join(' + ')}.`
+      ? (systems.every(x => x.endsWith(IMPLANTS_ONLY))
+        ? `Please send a loan bank of implants only — no instruments, we have those: ${systems.join(' + ')}.`
+        : `Please send the following loan set${systems.length > 1 ? 's' : ''}: ${systems.join(' + ')}.`)
       : status === 'update'
         ? `This case has changed — please redirect the loan set (${systems.join(' + ')}).`
           + `${had.date !== b.date ? ` Date: ${shortDate(had.date)} → ${shortDate(b.date)}.` : ''}`

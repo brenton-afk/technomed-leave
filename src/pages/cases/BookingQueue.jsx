@@ -7,7 +7,7 @@ import { colour, text, space, radius } from '../../design/tokens.js'
 import { SURGEON_SERVICES } from '../../clinicalPlan/colours.js'
 import { withoutPreOpNoise } from '../../clinicalPlan/preOpNoise.js'
 import { resolveKit, systemsInKit } from '../../clinicalPlan/systems.js'
-import { navigationChoice, kitWithoutNavigation } from '../../clinicalPlan/brainlab.js'
+import { kitWithoutNavigation } from '../../clinicalPlan/brainlab.js'
 import { loanNeed, siteCode } from '../../clinicalPlan/inventory.js'
 import { assumedKit } from '../../clinicalPlan/deduceKit.js'
 import { distributorNameOf } from '../../clinicalPlan/bookingSources.js'
@@ -197,11 +197,6 @@ function Candidate({ candidate, user, onDone, nth = 1 }) {
     kit: kitWithoutNavigation(resolveKit(candidate.kit || '', candidate.procedure || '')) || assumed?.kit || '',
     hospital: candidate.hospital || ''
   })
-  // AIRO is a label, not a system or a button (Brent, 20 Nov 2026). What the
-  // email wrote about navigation is kept as a note, so the label still shows
-  // on a case the rules would not otherwise label ("or where it is otherwise
-  // written in the booking").
-  const navigationWritten = navigationChoice(candidate.kit || '')
   const [status, setStatus] = useState('ready')
   const [error, setError] = useState(null)
 
@@ -251,7 +246,10 @@ function Candidate({ candidate, user, onDone, nth = 1 }) {
       kit: kitWithoutNavigation(fields.kit),
       hospital: fields.hospital.trim()
     },
-    notes: [candidate.note, navigationWritten ? `Navigation: ${navigationWritten === 'Other' ? 'Brainlab' : navigationWritten}` : ''].filter(Boolean).join('\n')
+    // No "Navigation: …" line any more (Brent, 18 Dec 2026: Brainlab "is not
+    // needed when adding bookings. The only purpose of it is to inform the
+    // billing") — the billing rules read the operation.
+    notes: candidate.note || ''
   })
 
   const busy = status !== 'ready'

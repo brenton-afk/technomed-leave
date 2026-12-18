@@ -463,7 +463,8 @@ describe('saying a case is already booked', () => {
 // Brent, 20 Nov 2026: AIRO is a label, never a system or a button. What an
 // email wrote about it becomes a note, so the label shows on the booking.
 describe('navigation in an email', () => {
-  it('stays off the kit line, has no buttons, and is kept as a note', async () => {
+  // Not written on the booking at all (Brent, 18 Dec 2026).
+  it('stays off the kit line, has no buttons, and is not written as a note', async () => {
     const AIRO_CASE = { ...PENDING[0], id: 'bk_airo', kit: 'Mariner MIS / AIRO' }
     global.fetch = vi.fn(async (url, init) => {
       const text = String(url)
@@ -478,7 +479,7 @@ describe('navigation in an email', () => {
     await waitFor(() => expect(calls.some(c => c.url.includes('action=accept'))).toBe(true))
     const body = calls.find(c => c.url.includes('action=accept')).body
     expect(body.fields.kit).toBe('Mariner MIS')
-    expect(body.notes).toMatch(/Navigation: AIRO \+ Curve/)
+    expect(body.notes).not.toMatch(/Navigation|AIRO/)
   })
 })
 

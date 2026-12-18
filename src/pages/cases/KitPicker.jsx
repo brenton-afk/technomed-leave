@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react'
 import { colour, text, space, radius } from '../../design/tokens.js'
 import { SYSTEM_BUTTONS, variantOf, inventoryFor, askBeforeBorrowing } from '../../clinicalPlan/inventory.js'
-import { SUPPLY_OPTIONS, parseKitSupplies, formatKitSupplies } from '../../clinicalPlan/kitSupply.js'
+import { SUPPLY_OPTIONS, parseKitSupplies, formatKitSupplies, setLoanImplants } from '../../clinicalPlan/kitSupply.js'
+import LoanImplantsToggle from './LoanImplants.jsx'
 import { suggestSystems, SYSTEM_GROUPS } from '../../clinicalPlan/systemSuggestions.js'
 import { hospitalCode } from '../../clinicalPlan/labelledFields.js'
 import { noImplantSystem } from '../../clinicalPlan/brainlabBilling.js'
@@ -144,6 +145,10 @@ export default function KitPicker({ kit, onChange, systemsOnly = false, operatio
               </button>
             ))}
           </div>
+          {e.supply !== 'Distributor Loan' && (
+            <LoanImplantsToggle system={e.system} on={e.loanImplants}
+              onChange={on => onChange(setLoanImplants(formatKitSupplies(entries), e.system, on))} />
+          )}
         </div>
       ))}
     </div>

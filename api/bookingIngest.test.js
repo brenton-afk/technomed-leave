@@ -138,18 +138,20 @@ describe('a distributor asking us to cover a case', () => {
 })
 
 describe('a Brainlab no-F2F case from Toby', () => {
-  it('is queued as Brainlab, No F2F', async () => {
+  // Brainlab itself is left off the booking (Brent, 18 Dec 2026).
+  it('is queued as No F2F, Brainlab left off', async () => {
     await call('ingest', {})
     const c = [...queue.values()].find(x => x.patient === 'Testa')
-    expect(c).toMatchObject({ kit: 'BRAINLAB', attendance: 'No F2F', surgeon: 'Dubey' })
+    expect(c).toMatchObject({ kit: '', attendance: 'No F2F', surgeon: 'Dubey' })
   })
 
   it('accepted, it is booked with (No F2F) in the title', async () => {
     await call('ingest', {})
     const c = [...queue.values()].find(x => x.patient === 'Testa')
     await call('accept', { id: c.id, date: c.date,
-      fields: { patient: 'Testa', surgeon: 'Dubey', kit: 'BRAINLAB', hospital: 'RHH' }, notes: c.note })
-    expect(created.summary).toMatch(/^Testa BRAINLAB \(No F2F\) - Dubey/)
+      fields: { patient: 'Testa', surgeon: 'Dubey', kit: '', hospital: 'RHH' }, notes: c.note })
+    expect(created.summary).toMatch(/^Testa \(No F2F\) - Dubey/)
+    expect(created.summary).not.toMatch(/BRAINLAB/i)
     expect(created.description).toMatch(/No F2F required/)
   })
 })

@@ -60,8 +60,8 @@ export const NOT_REQUIRED_LABEL = 'We are not needed'
  * Toby's RHH lists write "BLabs no F2F required" where the kit goes: a
  * navigation-only case, and nobody from here is wanted in the room. Read
  * here so an email accepted into the calendar comes out exactly as if it had
- * been entered with the Brainlab and No F2F buttons — kit BRAINLAB, the
- * "No F2F required" line, "(No F2F)" in the title.
+ * been entered with the No F2F button — the "No F2F required" line and
+ * "(No F2F)" in the title. Brainlab itself is left off the kit.
  *
  * Anything else in the cell is kept: "Mariner + BLabs" is still a Mariner.
  */
@@ -77,8 +77,11 @@ export function brainlabFromKit(kit) {
     .replace(/^[\s,+/&-]+|[\s,+/&-]+$/g, '')
     .replace(/\s{2,}/g, ' ')
     .trim()
+  // Brainlab itself is no longer written onto the booking (Brent, 18 Dec 2026:
+  // "stop including spinal Brainlab in bookings … The only purpose of it is
+  // to inform the billing") — the billing rules read the operation.
   return {
-    kit: [rest, 'BRAINLAB'].filter(Boolean).join(' + '),
+    kit: rest,
     attendance: noF2F ? 'No F2F' : null
   }
 }

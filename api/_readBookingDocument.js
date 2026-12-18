@@ -1,6 +1,6 @@
 import { askClaude } from './_anthropic.js'
 import { stripIdentifiers, normaliseSurgeon, surnameFromField } from '../src/clinicalPlan/parse.js'
-import { systemsInKit, resolveKit, kitNamesOnly } from '../src/clinicalPlan/systems.js'
+import { systemsInKit, resolveKit, kitNamesOnly, onlyAboutNavigation } from '../src/clinicalPlan/systems.js'
 import { withoutPreOpNoise } from '../src/clinicalPlan/preOpNoise.js'
 import { sniffMediaType } from './_gmail.js'
 import { brainlabFromKit } from '../src/clinicalPlan/attendance.js'
@@ -65,9 +65,13 @@ somebody needed to read.
 
 Two things the surgeons write that mean something specific:
   · "Implanet" on a pedicle screw case means Diplomat. Return "Diplomat".
-  · "BLabs" or "Brainlab" means Brainlab navigation — keep it in kit as written,
-    including any "no F2F required", which means nobody from the distributor is
-    needed in theatre.
+  · "BLabs", "Brainlab", "Spinal Brainlab", AIRO or navigation are not kit and
+    not wanted in any field, the note included — leave them out. Keep any "no
+    F2F required" in kit, which means nobody from the distributor is needed in
+    theatre. Varioguide is the one exception: keep it in kit.
+  · A loan bank of implants only ("loan implants", "implant bank", "loan bank
+    of cages") is written after its system in kit as "(loan implants)" —
+    "Global BMD PLIF (loan implants)".
   · "Catenary" is the E4 Catenary ALIF cage. Keep it in kit as written.
   · "E4 cages" on a PLIF means the E4 Global BMD PLIF cage. Return that in full.
     On any other procedure, "E4" alone is ambiguous — return it as written and
@@ -122,6 +126,8 @@ function cleanCase(raw) {
     // the note is exactly where it ends up when the model is being helpful.
     note: [withoutPreOpNoise(
       stripIdentifiers(String(raw?.note || '')).split(/\n|;\s*|(?<=\.)\s+(?=[A-Z])/)
+        // Brainlab is not written on a booking (Brent, 18 Dec 2026).
+        .filter(line => !onlyAboutNavigation(line))
     ).join(' ').trim(), named.note ? `Kit as written: ${named.note}` : '',
     brainlab.attendance ? 'No F2F required' : ''].filter(Boolean).join('\n'),
     ...(brainlab.attendance ? { attendance: brainlab.attendance } : {}),

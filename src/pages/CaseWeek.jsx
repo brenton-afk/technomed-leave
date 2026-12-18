@@ -731,7 +731,11 @@ const CaseCard = React.memo(function CaseCard({ surgicalCase, date, onOpen, busy
                   }}>
                     {' · '}{cardSupply(entry.supply)}{entry.inferred ? '?' : ''}
                   </span>
-                ) : (
+                ) : null}
+                {!entry.navigation && entry.loanImplants ? (
+                  <span data-loan-implants style={{ fontWeight: 700, color: ink.ink }}> + loan implants</span>
+                ) : null}
+                {entry.navigation || entry.supply ? null : entry.loanImplants ? null : (
                   <span style={{ color: ink.ink, fontWeight: 700 }}> (supply?)</span>
                 )}
                 {entry.note && <span style={{ color: ink.muted }}> ({entry.note})</span>}
@@ -1139,7 +1143,11 @@ const WeekCase = React.memo(function WeekCase({ surgicalCase, date, onOpen, onSe
               }}>
                 {' '}{shortSupply(entry.supply)}{entry.inferred ? '?' : ''}
               </span>
-            ) : (
+            ) : null}
+            {!entry.navigation && entry.loanImplants ? (
+              <span data-loan-implants style={{ fontWeight: 700 }}> + loan implants</span>
+            ) : null}
+            {entry.navigation || entry.supply ? null : entry.loanImplants ? null : (
               <span style={{ color: ink.ink, fontWeight: 700 }}> supply?</span>
             )}
             {entry.note && <span style={{ color: ink.muted }}> · {entry.note}</span>}

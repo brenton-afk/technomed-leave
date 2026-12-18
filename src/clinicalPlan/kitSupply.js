@@ -26,7 +26,7 @@
 // which is the whole reason the field could not just be a single choice.
 
 /** The three, in the order they appear on the buttons. */
-import { isNotAKit } from './systems.js'
+import { isNotAKit, saysLoanImplants, LOAN_IMPLANTS_SOURCE } from './systems.js'
 import { inventoryFor, siteCode, suggestSupplyOnDay } from './inventory.js'
 
 // Calvary Loan added 1 Nov 2026 at Brent's request: Calvary's consigned kit
@@ -36,6 +36,17 @@ export const SUPPLY_OPTIONS = [
 ]
 
 const SPLIT = /\s*[/,]\s*|\s+\+\s+/
+
+// ─── Loan implants: an implant bank on top of the instruments ───────────────
+// "Occasionally we require an implant bank of implants only (without
+// instruments) … Some cases we might use consignment instruments and loan
+// implants" (Brent, 18 Dec 2026). Not a sixth supply — the instruments still
+// come from somewhere (usually the shelf) — but an add-on beside it, written in
+// the same bracket: "Global BMD PLIF (Consignment + loan implants)". The
+// distributor is asked for the implants only.
+export const LOAN_IMPLANTS_WORDS = 'loan implants'
+const LOAN_IMPLANTS = new RegExp(LOAN_IMPLANTS_SOURCE, 'i')
+export { saysLoanImplants }
 
 /**
  * Reads "Mariner (DT Loan) E4 Global PLIF (Consignment)" into its parts.
@@ -64,9 +75,13 @@ export function parseKitSupplies(kit) {
     const name = match[1]
     const inside = match[2]
     const supply = matchSupply(inside)
-    if (supply) {
+    const implants = saysLoanImplants(inside)
+    if (supply || implants) {
       pushSystem(out, name)
-      if (out.length) out[out.length - 1].supply = supply
+      if (out.length) {
+        out[out.length - 1].supply = supply
+        if (implants) out[out.length - 1].loanImplants = true
+      }
     } else if (!name.replace(/[\s,/+&-]+/g, '') && out.length) {
       // "Diplomat (Consignment) / (open screws)": a note with no system of its
       // own is about the system before it. It used to become a system called
@@ -107,7 +122,11 @@ function pushSystem(list, raw) {
 export function formatKitSupplies(entries) {
   return (entries || [])
     .filter(e => e && e.system)
-    .map(e => `${e.system}${e.supply ? ` (${e.supply})` : ''}${e.note ? ` (${e.note})` : ''}`)
+    .map(e => {
+      const bracket = e.supply && e.loanImplants ? `${e.supply} + ${LOAN_IMPLANTS_WORDS}`
+        : e.supply || (e.loanImplants ? 'Loan implants' : '')
+      return `${e.system}${bracket ? ` (${bracket})` : ''}${e.note ? ` (${e.note})` : ''}`
+    })
     .join(' / ')
 }
 
@@ -118,7 +137,10 @@ export function formatKitSupplies(entries) {
  * come last or it swallows both of the specific ones.
  */
 export function matchSupply(text) {
-  const said = String(text || '').trim()
+  // "Consignment + loan implants" is the instruments' supply plus the add-on;
+  // the add-on is read by saysLoanImplants, never as a bare "Loan".
+  const said = String(text || '').replace(new RegExp(LOAN_IMPLANTS.source, 'gi'), ' ')
+    .replace(/^[\s+,&/-]+|[\s+,&/-]+$/g, '').trim()
   if (!said) return null
   if (/consign|^\s*cons\s*$/i.test(said)) return 'Consignment'
   if (/\brhh\b[\s-]*loan|loan[\s-]*(?:from[\s-]*)?\brhh\b/i.test(said)) return 'RHH Loan'
@@ -166,6 +188,18 @@ export function setSupply(kit, system, supply) {
     ...next[at],
     supply: next[at].supply === supply ? null : supply
   }
+  return formatKitSupplies(next)
+}
+
+/** Turns the loan implants add-on on or off for one system. */
+export function setLoanImplants(kit, system, on) {
+  const entries = parseKitSupplies(kit)
+  const at = entries.findIndex(e =>
+    e.system.toLowerCase() === String(system || '').toLowerCase())
+  if (at < 0) return formatKitSupplies([...entries, { system, supply: null, loanImplants: Boolean(on) }])
+  const next = entries.slice()
+  const { loanImplants, ...rest } = next[at]
+  next[at] = on ? { ...rest, loanImplants: true } : rest
   return formatKitSupplies(next)
 }
 

@@ -14,6 +14,7 @@ import { colour, text, space, radius } from '../../design/tokens.js'
 import { SURGEON_SERVICES, GOOGLE_COLOR_HEX, guideColorIdFor } from '../../clinicalPlan/colours.js'
 import { INVENTORY, loanNeed, kitArrivalBy, dayShortfall, SYSTEM_BUTTONS, askBeforeBorrowing, inventoryFor } from '../../clinicalPlan/inventory.js'
 import { drawsOnLocalStock, SUPPLY_OPTIONS } from '../../clinicalPlan/kitSupply.js'
+import LoanImplantsToggle from './LoanImplants.jsx'
 import { systemsInKit } from '../../clinicalPlan/systems.js'
 import BorrowChoice from './BorrowChoice.jsx'
 import { todayStr, parseDateStr, toDateStr, addCivilDays, civilWeekday, weekdayName } from '../../clinicalPlan/week.js'
@@ -405,7 +406,12 @@ export default function NewBooking({ user, date: openOn, alreadyBooked = [], spo
       // supply that actually applies to it, and Brainlab last.
       const noF2F = Boolean(use.noF2F)
       const kit = [
-        ...use.systems.map(s => [s.name, s.supply ? `(${s.supply})` : ''].filter(Boolean).join(' ')),
+        ...use.systems.map(s => {
+          // Loan implants beside the instruments' supply (Brent, 18 Dec 2026).
+          const bracket = s.supply && s.loanImplants ? `${s.supply} + loan implants`
+            : s.supply || (s.loanImplants ? 'Loan implants' : '')
+          return [s.name, bracket ? `(${bracket})` : ''].filter(Boolean).join(' ')
+        }),
       ].filter(Boolean).join(' + ')
       const res = await fetch('/api/calendar/today?action=create', {
         method: 'POST',
@@ -567,6 +573,11 @@ export default function NewBooking({ user, date: openOn, alreadyBooked = [], spo
                         <Choice options={SUPPLY} value={chosen.supply}
                           onChange={value => setSystems(list => list.map(
                             s => s.name === chosen.name ? { ...s, supply: value } : s))} />
+                        {chosen.supply !== 'Distributor Loan' && (
+                          <LoanImplantsToggle system={chosen.name} on={chosen.loanImplants}
+                            onChange={on => setSystems(list => list.map(
+                              s => s.name === chosen.name ? { ...s, loanImplants: on } : s))} />
+                        )}
                       </div>
                     </div>
                   ))}

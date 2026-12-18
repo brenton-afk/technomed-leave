@@ -20,9 +20,10 @@ ${row('Mariner + E4', 'BIANCA Lou', 'L4/5 PLIF')}
 describe('a Brainlab no-F2F case on the list', () => {
   const cases = parseTheatreList({ html: HTML })
 
-  it('is read as Brainlab, nobody needed', () => {
+  // Brainlab itself is not written onto a booking (Brent, 18 Dec 2026).
+  it('is read as nobody needed, Brainlab left off', () => {
     const c = cases.find(x => x.patient === 'Testa')
-    expect(c).toMatchObject({ date: '2026-11-04', surgeon: 'Dubey', kit: 'BRAINLAB', attendance: 'No F2F' })
+    expect(c).toMatchObject({ date: '2026-11-04', surgeon: 'Dubey', kit: '', attendance: 'No F2F' })
     expect(c.note).toBe('No F2F required')
   })
 
@@ -39,9 +40,9 @@ describe('a Brainlab no-F2F case on the list', () => {
 
 describe('reading a kit cell', () => {
   it.each([
-    ['BLabs no F2F required', 'BRAINLAB', 'No F2F'],
-    ['Brainlab', 'BRAINLAB', null],
-    ['Mariner + BLabs', 'Mariner + BRAINLAB', null],
+    ['BLabs no F2F required', '', 'No F2F'],
+    ['Brainlab', '', null],
+    ['Mariner + BLabs', 'Mariner', null],
     ['Lonestar', 'Lonestar', null]
   ])('%s', (kit, out, attendance) => {
     expect(brainlabFromKit(kit)).toEqual({ kit: out, attendance })

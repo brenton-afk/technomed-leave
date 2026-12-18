@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import LoanTrail from './LoanTrail.jsx'
 import KitAfterCase from './KitAfterCase.jsx'
+import LoanImplantsToggle from './LoanImplants.jsx'
 import KitPicker from './KitPicker.jsx'
 import OutriggerOptOut from './OutriggerOptOut.jsx'
 import CageOptOut from './CageOptOut.jsx'
@@ -26,7 +27,7 @@ import { fetchDayCases } from '../../clinicalPlan/provider.js'
 import { dayShortfall } from '../../clinicalPlan/inventory.js'
 import { systemsInKit, findNavigation, findSystems, LOAN_SETS, navigationNotUsed, notesWithNavigationNotUsed, notesWithNoImplants, noImplantsUsed } from '../../clinicalPlan/systems.js'
 import {
-  SUPPLY_OPTIONS, parseKitSupplies, setSupply, systemsToSupply, drawsOnLocalStock
+  SUPPLY_OPTIONS, parseKitSupplies, setSupply, setLoanImplants, systemsToSupply, drawsOnLocalStock
 } from '../../clinicalPlan/kitSupply.js'
 import { ATTENDING_REPS, ALLOCATABLE_REPS } from '../../staffConfig.js'
 import { queueBookingSave, isNetworkFailure } from '../../offlineQueue.js'
@@ -430,6 +431,7 @@ function KitSupply({ kit, system, onChange }) {
   const systems = systemsToSupply({ kit, system })
   if (!systems.length) return null
   const chosen = new Map(parseKitSupplies(kit).map(e => [e.system.toLowerCase(), e.supply]))
+  const implants = new Set(parseKitSupplies(kit).filter(e => e.loanImplants).map(e => e.system.toLowerCase()))
 
   return (
     <div style={{ marginBottom: space.md }}>
@@ -470,6 +472,10 @@ function KitSupply({ kit, system, onChange }) {
               )
             })}
           </div>
+          {chosen.get(name.toLowerCase()) !== 'Distributor Loan' && (
+            <LoanImplantsToggle system={name} on={implants.has(name.toLowerCase())}
+              onChange={on => onChange(setLoanImplants(kit || system, name, on))} />
+          )}
         </div>
       ))}
 

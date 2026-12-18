@@ -367,7 +367,7 @@ export function isNotAKit(name) {
 }
 
 /** Words that name a navigation platform rather than something implanted. */
-const NAVIGATION_WORDS =
+const NAV_WRITTEN =
   /\b(?:airo|brain\s*lab|curve|vario\s*guide|navigation|nav|stealth|o-?arm)\b/gi
 
 const LEFTOVER_ONLY = /^(?:(?:spinal|spine|cranial)\s*)+$/i
@@ -394,13 +394,13 @@ export function isNavigationOnly(name) {
   // system (Brent, 11 Nov 2026: Edit booking offered supply buttons for it).
   if (LEFTOVER_ONLY.test(text)) return true
 
-  NAVIGATION_WORDS.lastIndex = 0
-  if (!NAVIGATION_WORDS.test(text)) return false
+  NAV_WRITTEN.lastIndex = 0
+  if (!NAV_WRITTEN.test(text)) return false
   // Something implanted is named here too, so the entry stands.
   if (findSystems(text).length) return false
 
   const rest = text
-    .replace(NAVIGATION_WORDS, ' ')
+    .replace(NAV_WRITTEN, ' ')
     .replace(NAVIGATION_FILLER, ' ')
   // Anything left with a letter or a digit in it is a word this does not
   // recognise, and an unrecognised word on a kit line is not something to
@@ -627,25 +627,66 @@ export function systemsInKit(kit) {
 // "Trauma ACDF Shoreline") becomes the systems it names; the cell as written
 // goes to the note, so nothing said is lost. A cell that names no system and
 // no navigation is no kit at all — it is all note.
-const KIT_FILLER = /\b(?:open|mis|loan|consignment|kits?|sets?|and|plus|with|the|tm|kt)\b|[+/&,;()\-]/gi
-// Navigation only where it is written — never what the rules would infer.
-const WRITTEN_NAVIGATION = /\b(?:airo(?:\s*\+\s*curve)?|brain\s*labs?|blabs|curve|vario\s*guide(?:\s*[12](?:\.0)?)?|stealth|o-?arm|navigation)\b/gi
+const KIT_FILLER = /\b(?:open|mis|loan|consignment|distributor|kits?|sets?|cages?|and|plus|with|the|tm|kt|lhc|dno)\b|[+/&,;()\-]/gi
+// Navigation is never put on a booking from an email (Brent, 18 Dec 2026: "stop
+// including spinal Brainlab in bookings … It's not needed when adding
+// bookings. The only purpose of it is to inform the billing") — the billing
+// rules read the operation (brainlabBilling.js). Varioguide stays: it is listed
+// like a system (Brent, 23 Nov 2026).
+const NAV_WORDS_ON_KIT = /\b(?:airo(?:\s*\+\s*curve)?|brain\s*-?\s*labs?|blabs|curve|stealth|o-?arm|navigation|nav)\b/gi
+const NAV_FILLER_WORDS = /\b(?:spinal|cranial|ent|intra\s*-?\s*op(?:erative)?|ct|scan|spin|requested|request|ticked|booked|by|rooms?|with|and|for|use|used|required|please)\b/gi
+const VARIOGUIDE_WORD = /\bvario\s*guide(?:\s*[12](?:\.0)?)?\b/i
+
+/** Text with the navigation words taken out and the separators left tidy. */
+export function withoutNavigationWords(text) {
+  const said = String(text || '')
+  const loneCategory = /(?:^|[;/,]|\s\+)\s*(?:spinal|cranial)\s*(?:$|[;/,]|\+\s)/i.test(said)
+  if (!said.match(NAV_WORDS_ON_KIT) && !loneCategory) return said.replace(/\s{2,}/g, ' ').trim()
+  const joiner = /\s\/\s|\s*;\s*/.test(said) || !/\s\+\s/.test(said) ? ' / ' : ' + '
+  return said.replace(NAV_WORDS_ON_KIT, ' ')
+    .replace(/\b(?:spinal|cranial)\b/gi, ' ')
+    .split(/\s*(?:[/;,]|\s\+\s|^\+|\+$)\s*/)
+    .map(p => p.replace(/\s{2,}/g, ' ').replace(/^[\s&+-]+|[\s&+-]+$/g, '').trim())
+    .filter(p => p && p.replace(/\([^)]*\)/g, '').replace(NAV_FILLER_WORDS, '').replace(/[\s()&+-]/g, ''))
+    .join(joiner)
+}
+
+/** Whether a sentence is only about navigation ("Spinal Brainlab navigation ticked"). */
+export function onlyAboutNavigation(text) {
+  const said = String(text || '')
+  if (!said.match(NAV_WORDS_ON_KIT) || VARIOGUIDE_WORD.test(said)) return false
+  return !said.replace(NAV_WORDS_ON_KIT, ' ').replace(NAV_FILLER_WORDS, ' ')
+    .replace(/[^a-z0-9]+/gi, '')
+}
+
+// Loan implants, the implant bank add-on (Brent, 18 Dec 2026) — read here and
+// in kitSupply.js, which imports these.
+export const LOAN_IMPLANTS_SOURCE = String.raw`\b(?:loan\s+implants?|implants?\s+(?:on\s+)?loan|(?:loan\s+)?implant\s+bank|loan\s+bank|implants?\s+only)\b`
+export function saysLoanImplants(text) {
+  return new RegExp(LOAN_IMPLANTS_SOURCE, 'i').test(String(text || ''))
+}
 
 export function kitNamesOnly(text) {
-  const written = String(text || '').replace(/\s{2,}/g, ' ').trim()
+  const written = withoutNavigationWords(String(text || '').replace(/\s{2,}/g, ' ').trim())
   if (!written) return { kit: '', note: '' }
-  const systems = findSystems(written).map(s => {
+  const found = findSystems(written)
+  const systems = found.map((s, i) => {
     // "Mariner open", "Mariner MIS": the variant said after the name is part of it.
     const after = written.slice(s.index + s.matched.length).match(/^\s+(open|mis)\b/i)
-    return after ? written.slice(s.index, s.index + s.matched.length + after[0].length) : s.matched
+    const name = after ? written.slice(s.index, s.index + s.matched.length + after[0].length) : s.matched
+    // "Global BMD loan implants" — the implant bank add-on (Brent, 18 Dec 2026).
+    const segment = written.slice(s.index + s.matched.length, found[i + 1]?.index ?? written.length)
+    return { name, loanImplants: saysLoanImplants(segment) }
   })
-  const navigation = written.match(WRITTEN_NAVIGATION) || []
+  const vario = written.match(VARIOGUIDE_WORD) || []
   if (!systems.length) {
-    return navigation.length ? { kit: written, note: '' } : { kit: '', note: written }
+    return vario.length ? { kit: written, note: '' } : { kit: '', note: written }
   }
-  let rest = written
-  for (const s of [...systems, ...navigation]) rest = rest.replace(s, ' ')
+  const implants = systems.some(s => s.loanImplants)
+  let rest = written.replace(new RegExp(LOAN_IMPLANTS_SOURCE, 'gi'), ' ')
+  for (const s of [...systems.map(x => x.name), ...vario]) rest = rest.replace(s, ' ')
   rest = rest.replace(KIT_FILLER, ' ').replace(/\s+/g, ' ').trim()
-  if (!rest) return { kit: written, note: '' }
-  return { kit: [...systems, ...navigation].map(x => x.trim()).join(' + '), note: written }
+  const named = [...systems.map(s => s.loanImplants ? `${s.name.trim()} (Loan implants)` : s.name.trim()), ...vario]
+  if (!rest && !implants) return { kit: written, note: '' }
+  return { kit: named.join(' + '), note: rest ? written : '' }
 }
