@@ -5142,8 +5142,8 @@ told 21.1.27) from E4 to complete this resupply", "… — all back" — with a
 `resupplyOwed` and Resupply outstanding follow it; typed text wins. Real time:
 every usage or resupply save and every notice bumps `ledger:scans:v`
 (`SCANS_VERSION`), and the tracker's two-minute copy of the scans is keyed by
-it (one GET). **Spreadsheet view** on a computer (`ledger/SheetGrid.jsx`,
-`data-view="sheet"`, remembered in `tm_tracker_view`): every column of Toni's
+it (one GET). **Spreadsheet view** on a computer, the default there since 18 Dec 2026 (`ledger/SheetGrid.jsx`,
+`data-view="sheet"`, Summary remembered in `tm_tracker_view`): every column of Toni's
 sheet the viewer may see; click a cell and type, Enter saves and goes down,
 Tab right (Shift+Tab left), Esc puts it back; the portal's words in grey
 italics until typed over, clearing brings them back; each cell through

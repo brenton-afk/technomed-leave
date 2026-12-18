@@ -78,7 +78,8 @@ export default function CaseTracker({ user, onBack, startTab = 'cases' }) {
   const [order, setOrderState] = useState(() => { try { return localStorage.getItem('tm_tracker_order') === 'oldest' ? 'oldest' : 'newest' } catch { return 'newest' } })
   const setOrder = o => { setOrderState(o); try { localStorage.setItem('tm_tracker_order', o) } catch { /* private window */ } }
   // Every column, editable like her spreadsheet (Brent, 18 Dec 2026) — on a computer.
-  const [view, setViewState] = useState(() => { try { return localStorage.getItem('tm_tracker_view') === 'sheet' ? 'sheet' : 'table' } catch { return 'table' } })
+  // The spreadsheet is the default (Brent: "I like those versions"); Summary is one tap.
+  const [view, setViewState] = useState(() => { try { return localStorage.getItem('tm_tracker_view') === 'table' ? 'table' : 'sheet' } catch { return 'sheet' } })
   const setView = v => { setViewState(v); try { localStorage.setItem('tm_tracker_view', v) } catch { /* private window */ } }
 
   const load = useCallback(async () => {
