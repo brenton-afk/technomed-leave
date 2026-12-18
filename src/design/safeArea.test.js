@@ -117,6 +117,8 @@ describe('no screen is left out', () => {
   // Drawn inside another screen's frame, so the frame's insets already apply.
   const INSIDE_ANOTHER = new Set([
     'PromptBanner.jsx', 'Success.jsx', 'FaceIdSetup.jsx', 'clinical/PlanBlocks.jsx',
+    // The case tracker's spreadsheet view, drawn inside CaseTracker.jsx.
+    'ledger/SheetGrid.jsx',
     // The project screens. All three are drawn inside Projects.jsx, which has
     // the Header and the page ground — the board and the list are sections of
     // it, and the task sheet is handed a fixed, inset backdrop by its caller.

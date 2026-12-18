@@ -5105,6 +5105,49 @@ Hobart date, initials from the session; an uploaded PDF is stamped too).
 *Nothing matched*: the review warns when no line on the paper matches that
 supplier's items on the usage (`data-nothing-matched`) — an E4 photo of the
 usage page had been filed as the E4 resupply.
+**What came, not received, and the tracker (Brent, 18 Dec 2026)** — "If
+the rep flags something as missing … the portal needs to … flag them in the
+case tracker"; "Reps can write the words not received … the email should be
+drafted and then the rep should be able to adjust. It's from the rep … admin
+must be cc'd"; "treat a wrong item as such but also ask … to arrange a
+collection of the incorrect implant"; "mark the resupply as incomplete until
+EVERYTHING is resupplied"; "Toni should be able to edit the cells … as easily
+as … excel". **From 1 January 2027 only** (`RESUPPLY_TRACK_FROM` in
+`src/ledger/model.js` and `api/_resupplyNotice.js`); older cases as before; no
+reminder emails. The reader also returns `notReceived` ("not received", "NR")
+and `wrongItem` per line (`RESUPPLY_PROMPT`); `lineStatus` / `receivedQty` /
+`lineFlags` in `api/_resupply.js`. The review has **What came**
+(`LineStatuses` in `ResupplyScan.jsx`, `data-line-status`): Received / Not
+received / Back order / Wrong item per line, one tap, the rep's choice final;
+Wrong item picks which used item it should have been (`data-wrong-for` →
+`wrongFor` / `wrongForName`); only received lines count towards the usage.
+`resupply-save` stores each line's status and `awaiting` (`awaitingFrom`: each
+usage item of that supplier still to come, `why` backorder / not-received /
+wrong / not-sent), stamps page 1 "RECEIVED & CHECKED {date} / BY {initials}"
+plus "N ITEMS NOT RECEIVED" / "N WRONG ITEMS" (`stampLines({ checked })`), and
+for a not-received or wrong line returns a draft (`resupplyNoticeDraft`, pure):
+to the supplier's usage contacts (`noticeRecipients`, from `_distributors.js`,
+never the phone), cc admin@ always, the case and each line, collection of a
+wrong implant asked for. The done screen (`NotReceivedEmail`,
+`data-not-received-email`) lets the rep change subject and words, then
+**Send** (`action=resupply-notify` → `sendResupplyNotice`, from the rep so it
+is in their Sent, label "Resupply not received", once —
+`resupply:notified:{id}`) or **Send a test to me**. **The tracker**:
+`withScans` gives each 2027 distributor's resupply cell `awaitingCell` — "Waiting
+on E4 resupply", "Still awaiting the BMD cage (BMD-…) (not received — distributor
+told 21.1.27) from E4 to complete this resupply", "… — all back" — with a
+`state` read by `cellState` → `distributorStatus`, so `isComplete`,
+`resupplyOwed` and Resupply outstanding follow it; typed text wins. Real time:
+every usage or resupply save and every notice bumps `ledger:scans:v`
+(`SCANS_VERSION`), and the tracker's two-minute copy of the scans is keyed by
+it (one GET). **Spreadsheet view** on a computer (`ledger/SheetGrid.jsx`,
+`data-view="sheet"`, remembered in `tm_tracker_view`): every column of Toni's
+sheet the viewer may see; click a cell and type, Enter saves and goes down,
+Tab right (Shift+Tab left), Esc puts it back; the portal's words in grey
+italics until typed over, clearing brings them back; each cell through
+`ledger=save` against the value shown (409 → Use theirs / Keep mine).
+`api/resupplyNotReceived.test.js`, `src/ledger/resupplyTracking.test.js`,
+`src/pages/resupplyLineStatus.test.jsx`, `src/pages/ledger/sheetGrid.test.jsx`.
 **Past resupplies** (Brent, 16 Dec 2026: "a tracker in the resupply scanner
 … look at resupply documents that were scanned into the portal … a bit like
 the usage scanner"). **Past resupplies** under the Resupply scanner's start and

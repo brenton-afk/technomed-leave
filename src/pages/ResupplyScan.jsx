@@ -108,6 +108,122 @@ function Comparison({ comparison }) {
   )
 }
 
+
+// ─── What came, line by line (Brent, 18 Dec 2026) ───────────────────────────
+// Each line on the paper has a status the rep sets with one tap: Received,
+// Not received, Back order or Wrong item (and which used item it should have
+// been). The rep's choice is final; only what was received counts.
+const STATUS_CHOICES = [
+  ['received', 'Received'], ['notReceived', 'Not received'], ['backorder', 'Back order'], ['wrong', 'Wrong item']
+]
+export function statusOf(l = {}) {
+  if (STATUS_CHOICES.some(([k]) => k === l.status)) return l.status
+  if (l.notReceived) return 'notReceived'
+  if (l.wrongItem) return 'wrong'
+  const q = Number(l.quantity) || 0
+  const bo = Number(l.backordered) || 0
+  return bo > 0 && bo >= q ? 'backorder' : 'received'
+}
+
+export function LineStatuses({ lines, usageItems = [], onChange }) {
+  if (!lines?.length) return null
+  const tone = { received: colour.accentDeep, notReceived: colour.danger, backorder: colour.warning, wrong: colour.danger }
+  return (
+    <div style={panel} data-line-statuses>
+      <div style={{ ...text('heading'), color: colour.ink, marginBottom: space.xs }}>What came</div>
+      <div style={{ ...text('caption'), color: colour.inkFaint, marginBottom: space.sm }}>
+        Tap what really happened to each line. Only what was received counts.
+      </div>
+      {lines.map(l => {
+        const st = statusOf(l)
+        const partBo = st === 'received' && Number(l.backordered) > 0
+        return (
+          <div key={l.id} data-line={l.id} style={{ padding: '8px 0', borderTop: `1px solid ${colour.lineSoft}` }}>
+            <div style={{ ...text('caption'), color: colour.ink, fontWeight: 700 }}>
+              {l.quantity} × {l.description || l.referenceCode}
+            </div>
+            <div style={{ ...text('micro'), textTransform: 'none', letterSpacing: 0, color: colour.inkFaint }}>
+              {l.referenceCode || 'no code'}{partBo ? ` · ${l.backordered} on back order` : ''}
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+              {STATUS_CHOICES.map(([k, name]) => (
+                <button key={k} type="button" data-line-status={k} aria-pressed={st === k}
+                  onClick={() => onChange(l.id, { status: k, ...(k === 'wrong' ? {} : { wrongFor: '', wrongForName: '' }) })}
+                  style={{ ...text('caption'), minHeight: 34, padding: '0 10px', borderRadius: 999, cursor: 'pointer',
+                    border: `1px solid ${st === k ? tone[k] : colour.line}`,
+                    background: st === k ? tone[k] : colour.surface, color: st === k ? '#fff' : colour.ink, fontWeight: st === k ? 700 : 400 }}>
+                  {name}
+                </button>
+              ))}
+            </div>
+            {st === 'wrong' && (
+              <select aria-label="It should have been" data-wrong-for value={l.wrongFor || ''}
+                onChange={e => {
+                  const it = usageItems.find(u => (u.referenceCode || u.product) === e.target.value)
+                  onChange(l.id, { status: 'wrong', wrongFor: it?.referenceCode || '', wrongForName: it?.product || '' })
+                }}
+                style={{ ...text('caption'), fontSize: 16, width: '100%', minHeight: 38, marginTop: 6, border: `1px solid ${colour.line}`, borderRadius: radius.control, background: colour.surface, color: colour.ink }}>
+                <option value="">It should have been…</option>
+                {usageItems.map(u => (
+                  <option key={u.key || u.referenceCode} value={u.referenceCode || u.product}>
+                    {u.product}{u.referenceCode ? ` (${u.referenceCode})` : ''}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+/**
+ * The email to the supplier when something did not come, drafted by the
+ * portal; the rep edits it and sends it as themselves, admin@ copied.
+ */
+export function NotReceivedEmail({ notice, entryId, headers }) {
+  const [subject, setSubject] = useState(notice.subject)
+  const [body, setBody] = useState(notice.text)
+  const [state, setState] = useState({ busy: false, sent: false, test: false, error: '' })
+  async function send(testOnly) {
+    setState(s => ({ ...s, busy: true, error: '' }))
+    try {
+      const res = await fetch('/api/usage/agent?action=resupply-notify', {
+        method: 'POST', headers, body: JSON.stringify({ id: entryId, subject, text: body, testOnly })
+      })
+      const data = await readJson(res)
+      if (data.error) throw new Error(data.error)
+      setState({ busy: false, sent: !testOnly, test: testOnly, error: '' })
+    } catch (err) { setState(s => ({ ...s, busy: false, error: err.message })) }
+  }
+  const box = { ...text('body'), fontSize: 16, width: '100%', boxSizing: 'border-box', border: `1px solid ${colour.line}`, borderRadius: radius.control, padding: 8, color: colour.ink, background: colour.surface }
+  return (
+    <div style={{ ...panel, borderColor: colour.danger }} data-not-received-email>
+      <div style={{ ...text('heading'), color: colour.ink }}>Tell the supplier</div>
+      <div style={{ ...text('caption'), color: colour.inkFaint, margin: `${space.xs}px 0 ${space.sm}px` }}>
+        Something was not received. Check the email, change anything you like, then send it — it goes from you.
+      </div>
+      <div style={{ ...text('caption'), color: colour.ink }}>To: {notice.to.join(', ')}</div>
+      <div style={{ ...text('caption'), color: colour.ink, marginBottom: space.sm }}>Cc: {notice.cc.join(', ')}</div>
+      <input aria-label="Subject" value={subject} onChange={e => setSubject(e.target.value)} disabled={state.sent} style={{ ...box, marginBottom: space.sm }} />
+      <textarea aria-label="Email" value={body} onChange={e => setBody(e.target.value)} disabled={state.sent} rows={12} style={box} />
+      {state.error && <Banner tone="danger">{state.error}</Banner>}
+      {state.sent
+        ? <Banner data-resupply-notified>Sent to the supplier, admin copied. It is in your Sent mail.</Banner>
+        : (
+          <>
+            {state.test && <Banner>Test sent to you.</Banner>}
+            <div style={{ height: space.sm }} />
+            <Button data-resupply-notify onClick={() => send(false)} disabled={state.busy}>{state.busy ? 'Sending…' : 'Send'}</Button>
+            <div style={{ height: space.xs }} />
+            <Button variant="quiet" data-resupply-notify-test onClick={() => send(true)} disabled={state.busy}>Send a test to me</Button>
+          </>
+        )}
+    </div>
+  )
+}
+
 /**
  * The paper's codes against the distributor price lists the portal keeps
  * (Brent, 19 Nov 2026). Lines that check out are counted; a code on another
@@ -288,8 +404,10 @@ export default function ResupplyScan({ user, kind, onKind, initialPages, onReadA
   // With a case: the comparison and the codes checked again. Without one
   // (`recheck`): the codes only — after a code is corrected or the
   // distributor changed.
-  async function compareWith(id, resupply = read.resupply, { recheck = false } = {}) {
-    setUsageId(id); setComparison(null); setNaming(null)
+  async function compareWith(id, resupply = read.resupply, { recheck = false, keep = false } = {}) {
+    setUsageId(id)
+    // A line's status changed: the old comparison stays up while the new one comes.
+    if (!keep) { setComparison(null); setNaming(null) }
     if (!id && !recheck) return
     try {
       const res = await fetch('/api/usage/agent?action=resupply-compare', {
@@ -317,6 +435,12 @@ export default function ResupplyScan({ user, kind, onKind, initialPages, onReadA
     const resupply = { ...read.resupply, lines: read.resupply.lines.map(l => (l.id === lineId ? { ...l, referenceCode: code } : l)) }
     setRead({ ...read, resupply })
     compareWith(usageId, resupply, { recheck: true })
+  }
+
+  function setLine(lineId, change) {
+    const resupply = { ...read.resupply, lines: read.resupply.lines.map(l => (l.id === lineId ? { ...l, ...change } : l)) }
+    setRead({ ...read, resupply })
+    if (usageId) compareWith(usageId, resupply, { keep: true })
   }
 
   async function save() {
@@ -424,16 +548,7 @@ export default function ResupplyScan({ user, kind, onKind, initialPages, onReadA
           )}
           {usageId && !comparison && <div style={{ ...text('caption'), color: colour.inkFaint }}>Comparing…</div>}
           {chosen && <Comparison comparison={comparison} />}
-
-          {!usageId && resupply.lines.length > 0 && (
-            <div style={panel}>
-              {resupply.lines.map(l => (
-                <div key={l.id} style={{ ...text('caption'), color: colour.ink }}>
-                  {l.quantity} × {l.description || l.referenceCode} {l.referenceCode && `(${l.referenceCode})`}
-                </div>
-              ))}
-            </div>
-          )}
+          <LineStatuses lines={resupply.lines} usageItems={chosen ? comparison?.rows || [] : []} onChange={setLine} />
 
           <Button onClick={save} disabled={busy || !resupply.lines.length || (usageId && !comparison)}>
             {busy ? 'Saving…' : chosen ? 'Record and file in the case folder' : 'Record it'}
@@ -454,6 +569,7 @@ export default function ResupplyScan({ user, kind, onKind, initialPages, onReadA
         <div style={{ padding: space.md }}>
           {saved.entry?.filed && <Banner>Filed in the case folder as “{saved.entry.filed}”.</Banner>}
           {saved.fileError && <Banner tone="warning">Recorded, but not filed in Dropbox ({saved.fileError}). File the paper by hand.</Banner>}
+          {saved.notice && saved.entry?.id && <NotReceivedEmail notice={saved.notice} entryId={saved.entry.id} headers={headers} />}
           <Comparison comparison={saved.comparison} />
           <NewScanButton label="Scan another resupply" onClick={startNew} />
           <button type="button" data-open-past-resupplies onClick={() => setStep('history')}

@@ -393,6 +393,45 @@ export function shown(row, field) {
 }
 
 // ── Usage and resupply scans ────────────────────────────────────────────────
+/** Cases from this day are tracked item by item by the resupply scanner (Brent, 18 Dec 2026). */
+export const RESUPPLY_TRACK_FROM = '2027-01-01'
+
+const WHY_WORDS = {
+  backorder: () => 'on back order',
+  'not-received': told => `not received${told ? ` — distributor told ${shortDate(told)}` : ''}`,
+  wrong: told => `wrong item sent${told ? ` — distributor asked to collect it ${shortDate(told)}` : ''}`,
+  'not-sent': () => ''
+}
+/** "the cage (BMD2409…)", "2 × rod (AB0955-00450)". */
+const itemWords = a => `${a.qty > 1 ? `${a.qty} × ` : 'the '}${a.product || a.referenceCode || 'item'}${a.referenceCode && a.product ? ` (${a.referenceCode})` : ''}`
+
+/**
+ * The resupply cell, as the portal writes it for a tracked case: nothing
+ * back yet, everything back, or what is still awaited and why. Pure.
+ */
+export function awaitingCell(dist, scan = {}) {
+  const name = DIST[dist]?.name || dist
+  const list = [...(scan.resupplies || [])].sort((a, b) => String(a.at || a.day).localeCompare(String(b.at || b.day)))
+  if (!list.length) return scan.sent || scan.used ? { value: `Waiting on ${name} resupply`, from: 'resupply', state: 'owed' } : null
+  const latest = [...list].reverse().find(x => Array.isArray(x.awaiting)) || list[list.length - 1]
+  const told = list.map(x => x.told).filter(Boolean).pop() || ''
+  const dates = list.map(x => (/^\d{4}-\d{2}-\d{2}$/.test(x.day) ? shortDate(x.day) : '')).filter(Boolean)
+  const items = Array.isArray(latest.awaiting) ? latest.awaiting : null
+  if (items && !items.length) {
+    return { value: `${dates.length > 1 ? `partial ${dates.slice(0, -1).join(', ')}, remaining ${dates[dates.length - 1]}` : dates[0] || 'received'} — all back`, from: 'resupply', state: 'done', date: list[list.length - 1].day }
+  }
+  if (!items) return null
+  const parts = items.map(a => {
+    const why = (WHY_WORDS[a.why] || WHY_WORDS['not-sent'])(told)
+    return `${itemWords(a)}${why ? ` (${why})` : ''}`
+  })
+  const allBack = items.every(a => a.why === 'backorder')
+  return {
+    value: `Still awaiting ${parts.join(', ')} from ${name} to complete this resupply${dates.length ? ` · received ${dates.join(', ')}` : ''}`,
+    from: 'resupply', state: allBack ? 'backorder' : 'partial', date: list[list.length - 1].day, items
+  }
+}
+
 /**
  * The usage records for this case — same surname, within two days, and the
  * same hospital where both say — and what they say per distributor: the
@@ -427,8 +466,24 @@ export function withScans(row, usageRecords = [], resupplies = []) {
       const day = String(x.documentDate || x.at || '').slice(0, 10)
       const back = (x.lines || []).some(l => l?.backordered)
       const stage = x.stage || (x.owingAfter > 0 ? 'partial' : 'complete')
-      ;(s.resupplies = s.resupplies || []).push({ day, stage, back })
+      ;(s.resupplies = s.resupplies || []).push({ day, stage, back, at: x.at || '', awaiting: Array.isArray(x.awaiting) ? x.awaiting : null,
+        told: x.notice?.status === 'sent' ? String(x.notice.sentAt || '').slice(0, 10) : '' })
     }
+  }
+  // From 1 Jan 2027 the scanner says item by item what is still to come
+  // (Brent, 18 Dec 2026): "Still awaiting the E4 cage to complete this
+  // resupply", the case incomplete until every distributor has everything back.
+  if (row.date >= RESUPPLY_TRACK_FROM) {
+    out.awaiting = {}
+    for (const [d, s] of Object.entries(out.scans)) {
+      const field = fieldFor(d, 'resupply')
+      if (!field || row.f?.[field]) continue
+      const auto = awaitingCell(d, s)
+      if (!auto) continue
+      out.auto[field] = auto
+      if (auto.items?.length) out.awaiting[d] = auto.items
+    }
+    return out
   }
   for (const [d, s] of Object.entries(out.scans)) {
     const field = fieldFor(d, 'resupply')
@@ -508,12 +563,28 @@ export function distributorsOn(row) {
  * One distributor on one case, in a few words: done / partial / backorder /
  * owed / sent / booked / na. `today` decides whether a case is past.
  */
+/**
+ * Where one resupply cell stands: what Toni typed, read from its words; else
+ * the portal's own state for it (the resupply scanner says exactly, from
+ * 1 Jan 2027 — words like "to complete this resupply" must not be misread);
+ * else the portal's words. Pure.
+ */
+export function cellState(row, field) {
+  if (!field) return { state: 'none' }
+  const typed = row.f?.[field]
+  if (typed) return resupplyState(typed)
+  const auto = row.auto?.[field]
+  if (auto?.state) return { state: auto.state, date: auto.date || '' }
+  return resupplyState(auto?.value || '')
+}
+
 export function distributorStatus(row, dist, { today = '' } = {}) {
   const name = DIST[dist]?.name || dist
   const field = fieldFor(dist, 'resupply')
   const value = field ? shown(row, field) : ''
   const from = field && !row.f?.[field] && row.auto?.[field] ? row.auto[field].from : ''
-  const st = field ? resupplyState(value) : { state: 'none' }
+  const st = cellState(row, field)
+  if (st.state === 'owed') return { dist, name, state: 'owed', label: `Waiting on ${name}`, from }
   const sent = row.scans?.[dist]?.sent
   const future = row.date && today && row.date > today
   if (st.state === 'done') return { dist, name, state: 'done', label: `${name} ✓${st.date ? ` ${dayMonth(st.date)}` : ''}`, from }
@@ -544,7 +615,7 @@ export function backOrders(rows) {
     for (const d of distributorsOn(row)) {
       const field = fieldFor(d, 'resupply')
       if (!field) continue
-      const st = resupplyState(shown(row, field))
+      const st = cellState(row, field)
       if (st.state !== 'partial' && st.state !== 'backorder') continue
       out.push({ row, dist: d, field, text: shown(row, field), state: st.state, chased: row.f?.[CHASED(d)] || '' })
     }

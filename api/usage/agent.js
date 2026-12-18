@@ -17,8 +17,10 @@ import { readScrewCard } from '../_screwCard.js'
 import { filesToDelete } from '../_usageRemoveFiles.js'
 import {
   RESUPPLY_PROMPT, normaliseResupply, documentKindOf, documentKindOfPages, candidateCases, compareResupply, findCases,
-  resupplyNaming, itemsFor
+  resupplyNaming, itemsFor, awaitingFrom, linesToReport, lineFlags, lineStatus
 } from '../_resupply.js'
+import { resupplyNoticeDraft, noticeRecipients, tracked, NOTICE_LABEL } from '../_resupplyNotice.js'
+import { redis as rawRedis, redisSetBody } from '../_redis.js'
 import { loadPriceBook } from '../_priceStore.js'
 import { priceCheckCase, priceCheckResupply, withListedCodes, splitNotOurs, codesToConfirm } from '../../src/usagePriceCheck.js'
 import { normaliseCase, recomputeCase, normaliseItem, nameForDistributor, usageSubject, attendeesFor, looksSwapped, knownSurgeon, fillFromBooking } from '../_usageCase.js'
@@ -40,7 +42,7 @@ import {
 import { amendItems, changesByDistributor, amendGaps } from '../_usageAmend.js'
 import { earlierSends } from '../_usageRepeat.js'
 import { findDuplicate, freeFolderName, unsentDistributors } from '../_usageDuplicate.js'
-import { sendUsageEmail, sendBoostTrackingEmail, sendDtbvFormEmail } from '../_email.js'
+import { sendUsageEmail, sendBoostTrackingEmail, sendDtbvFormEmail, sendResupplyNotice } from '../_email.js'
 import { getNoticeSettings, usageGreetingsFrom, DEFAULT_CONTACTS } from '../_bookingNotices.js'
 import { calvarySupplyDue, calvarySupplyItems, CALVARY_SUPPLY } from '../_calvarySupply.js'
 import { listIncidents, getIncident, saveIncident, sendIncident, mayEdit } from '../_incidents.js'
@@ -142,6 +144,7 @@ export default async function handler(req, res) {
     if (action === 'resupply-save') return await handleResupplySave(req, res, session)
     if (action === 'resupply-list') return await handleResupplyList(req, res)
     if (action === 'resupply-open') return await handleResupplyOpen(req, res)
+    if (action === 'resupply-notify') return await handleResupplyNotify(req, res, session)
     // Incident reports (Brent, 1 Dec 2026): api/_incidents.js.
     if (action === 'incidents') return await handleIncidents(req, res, session)
     return res.status(400).json({ error: 'Unknown or missing action' })
@@ -602,6 +605,7 @@ async function handleSave(req, res, session) {
   }
   delete record.partFeedback
   await saveUsageRecord(record)
+  await bumpScans()
   // Each "it's right" teaches the check (Brent, 8 Dec 2026) — once per case.
   if (partsMissing.length && !stored?.partsDismissed) await recordDismissed(partsMissing)
 
@@ -1004,7 +1008,7 @@ async function handleEmail(req, res, session) {
         updatedAt: new Date().toISOString()
       }
     })()
-  if (!test) await saveUsageRecord(updated)
+  if (!test) { await saveUsageRecord(updated); await bumpScans() }
 
   // Ben's stock-take copy of a Signus usage, until 7pm Fri 4 Dec 2026
   // (api/_stocktakeCopy.js). Its own email; never stops this one.
@@ -1741,7 +1745,12 @@ async function saveClaimedResupply(req, res, session, { id, usageId, resupply: g
   let fileError = ''
   if (record?.dropboxPath && dropboxConfigured() && Array.isArray(req.body?.pages) && req.body.pages.length) {
     try {
-      const pdf = await buildScanPdf(validatePages(req.body.pages), { stamp: stampLines({ name: session.name }) })
+      const report = linesToReport(resupply.lines)
+      const pdf = await buildScanPdf(validatePages(req.body.pages), { stamp: stampLines({
+        name: session.name, checked: Boolean(record),
+        notReceived: report.filter(l => lineStatus(l) === 'notReceived').length,
+        wrong: report.filter(l => lineStatus(l) === 'wrong').length
+      }) })
       const name = naming.fileName
       // Kept, never overwritten: a second document of the same name (a
       // partial resupply scanned twice, or a count that missed one) is added
@@ -1762,10 +1771,13 @@ async function saveClaimedResupply(req, res, session, { id, usageId, resupply: g
     documentDate: resupply.documentDate,
     // The price-list verdict per line is kept (status and rebate code, never
     // a price) for the stock processes to come.
-    lines: resupply.lines.map(({ referenceCode, description, lotNumber, quantity, backordered, priceCheck }) =>
-      ({ referenceCode, description, lotNumber, quantity, backordered,
+    lines: resupply.lines.map(({ referenceCode, description, lotNumber, quantity, backordered, priceCheck, ...rest }) =>
+      ({ referenceCode, description, lotNumber, quantity, backordered, ...lineFlags(rest),
         ...(priceCheck ? { listed: priceCheck.status, ...(priceCheck.rebate ? { rebate: priceCheck.rebate } : {}) } : {}) })),
     owingAfter: comparison ? comparison.totals.owing : null,
+    // Item by item, what is still to come from this supplier after this paper
+    // (Brent, 18 Dec 2026) — the case tracker reads it.
+    ...(comparison ? { awaiting: awaitingFrom(comparison) } : {}),
     ...(naming ? { stage: naming.stage } : {}),
     filed,
     ...(filed && record?.dropboxPath ? { filedPath: `${String(record.dropboxPath).replace(/\/+$/, '')}/${filed}` } : {}),
@@ -1773,10 +1785,64 @@ async function saveClaimedResupply(req, res, session, { id, usageId, resupply: g
     scannedByEmail: session.email,
     at: new Date().toISOString()
   }
+  // What did not arrive is drafted for the supplier, to send from the done
+  // screen (cases from RESUPPLY_TRACK_FROM). Recipients are the server's.
+  const draft = record && tracked(record.date) ? resupplyNoticeDraft({ record, entry }) : null
+  if (draft) entry.notice = { status: 'draft', to: draft.to, cc: draft.cc, missing: draft.missing, wrong: draft.wrong }
   await saveResupply(entry)
+  await bumpScans()
   // Stock on hand: back into that hospital's trays below par, then its restock box.
   await stockAfterResupply(entry, record?.hospital || req.body?.resupply?.hospital, session)
-  return res.status(200).json({ entry, comparison, fileError, naming, case: record ? caseSummary(record) : null })
+  return res.status(200).json({ entry, comparison, fileError, naming, case: record ? caseSummary(record) : null,
+    ...(draft ? { notice: { to: draft.to, cc: draft.cc, subject: draft.subject, text: draft.text } } : {}) })
+}
+
+/** The case tracker reads the scans again at once (api/_ledger.js checks this key). */
+async function bumpScans() {
+  try { await rawRedis('incr', 'ledger:scans:v') } catch { /* the tracker catches up within two minutes */ }
+}
+
+// ─── Telling the supplier (Brent, 18 Dec 2026) ───────────────────────────────
+// The draft from the save, as the rep left it: sent from them, admin@
+// copied, to the supplier's usage contacts — worked out again here, never
+// taken from the phone. Once (resupply:notified:{id}); a test goes to the
+// rep alone and is not recorded.
+async function handleResupplyNotify(req, res, session) {
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
+  const { id, subject, text, testOnly } = req.body || {}
+  const entry = id ? await getResupply(String(id)) : null
+  if (!entry) return res.status(404).json({ error: 'That resupply could not be found' })
+  const record = entry.usageId ? await getUsageRecord(entry.usageId) : null
+  const draft = record && tracked(record.date) ? resupplyNoticeDraft({ record, entry }) : null
+  if (!draft) return res.status(400).json({ error: 'Nothing on this resupply was marked not received or wrong' })
+  const body = String(text || '').trim().slice(0, 8000) || draft.text
+  const title = String(subject || '').replace(/\s+/g, ' ').trim().slice(0, 200) || draft.subject
+  const sender = { name: session.name, email: session.email }
+  if (testOnly) {
+    await sendResupplyNotice({ to: [session.email], cc: [], subject: `[TEST] ${title}`,
+      text: `TEST — this would go to ${draft.to.join(', ')}, copied to ${draft.cc.join(', ')}.\n\n${body}`, sender, caseId: entry.usageId, label: `${NOTICE_LABEL} (test)` })
+    return res.status(200).json({ ok: true, test: true })
+  }
+  if (entry.notice?.status === 'sent') return res.status(409).json({ error: 'The supplier has already been told about this resupply', notice: entry.notice })
+  const claimed = await rawRedis('set', `resupply:notified:${entry.id}`, '1', 'NX', 'EX', '2592000')
+  if (claimed !== 'OK') return res.status(409).json({ error: 'This email is already being sent — check Sent in a moment' })
+  try {
+    const recipients = noticeRecipients(entry.distributorKey)
+    await sendResupplyNotice({ ...recipients, subject: title, text: body, sender, caseId: entry.usageId,
+      label: `${NOTICE_LABEL} · ${distributorName(entry.distributorKey) || entry.distributor || ''}`.trim() })
+    const notice = { ...(entry.notice || {}), ...recipients, status: 'sent', sentAt: new Date().toISOString(), sentBy: session.name }
+    await saveResupplyOnly({ ...entry, notice })
+    await bumpScans()
+    return res.status(200).json({ ok: true, notice })
+  } catch (err) {
+    await rawRedis('del', `resupply:notified:${entry.id}`).catch(() => {})
+    return res.status(502).json({ error: err.message || 'The email could not be sent' })
+  }
+}
+
+/** Rewrites one resupply's own key (its lists are untouched). */
+async function saveResupplyOnly(entry) {
+  await redisSetBody(`resupply:${entry.id}`, JSON.stringify(entry))
 }
 
 // ─── Removing a duplicate case (Brent, 6 Nov 2026) ─────────────────────────

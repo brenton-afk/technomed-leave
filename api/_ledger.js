@@ -60,6 +60,9 @@ function hobartToday() {
 
 // ── What the portal already knows, kept a minute per instance ──
 const memo = new Map()
+/** Bumped by the resupply scanner (api/usage/agent.js bumpScans). */
+export const SCANS_VERSION = 'ledger:scans:v'
+
 async function remembered(key, ms, load) {
   const held = memo.get(key)
   if (held && Date.now() - held.at < ms) return held.value
@@ -118,7 +121,13 @@ export function ledgerStore(deps = {}) {
   const redis = deps.redis || realRedis
   const setBody = deps.setBody || realSetBody
   const readCalendar = deps.readCalendar || (m => remembered(`cal:${m}`, 60000, () => realReadCalendar(m)))
-  const readScans = deps.readScans || (() => remembered('scans', 120000, () => realReadScans(redis)))
+  // Real time (Brent, 18 Dec 2026: "flawless and real time"): every resupply
+  // save or notice bumps ledger:scans:v, so one GET says whether the copy held
+  // here is still current; the two minutes only cover a missing key.
+  const readScans = deps.readScans || (async () => {
+    const v = await redis('get', SCANS_VERSION).catch(() => null)
+    return remembered(`scans:${v || 0}`, 120000, () => realReadScans(redis))
+  })
   const download = deps.download || downloadFile
   const list = deps.listFolder || listFolder
   const today = deps.today || hobartToday

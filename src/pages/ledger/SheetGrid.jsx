@@ -1,0 +1,146 @@
+// ─── The case tracker as a sheet (Brent, 18 Dec 2026) ───────────────────────
+// "Toni should be able to edit the cells … as easily as she could in an excel
+// spreadsheet." Every column of her booking spreadsheet the viewer may see,
+// one row per case. Click a cell and type: Enter saves and goes down, Tab
+// saves and goes right (Shift+Tab left), Esc puts it back. What the portal
+// worked out (a scan, the booking) shows in grey italics until something is
+// typed; clearing the typed text brings the portal's back. Each cell saves
+// alone through ledger=save, against the value that was showing — someone
+// else's change meanwhile is asked about (Use theirs / Keep mine).
+
+import React, { useEffect, useRef, useState } from 'react'
+import { COLUMNS, shown, monthOf } from '../../ledger/model.js'
+import { colour, text, space, radius, border } from '../../design/tokens.js'
+
+const READ_ONLY = new Set(['date'])
+
+/** The columns a viewer sees, in the sheet's order. Pure. */
+export function sheetColumns(isAdmin) {
+  return COLUMNS.filter(c => isAdmin || !c.admin)
+}
+
+/** Where a key press moves to, or null to stay. Pure. */
+export function nextCell({ row, col }, key, shift, rows, cols) {
+  if (key === 'Enter') return row + 1 < rows ? { row: row + 1, col } : null
+  if (key === 'Tab') {
+    let r = row
+    let c = col + (shift ? -1 : 1)
+    if (c >= cols) { c = 0; r += 1 }
+    if (c < 0) { c = cols - 1; r -= 1 }
+    return r >= 0 && r < rows ? { row: r, col: c } : null
+  }
+  return null
+}
+
+const seedOf = row => ({ eventId: row.eventId, date: row.date, ...Object.fromEntries(['patient', 'procedure', 'system', 'supply', 'hospital', 'surgeon'].map(k => [k, shown(row, k)])) })
+
+export default function SheetGrid({ rows, isAdmin, call, onSaved, onOpen }) {
+  const cols = sheetColumns(isAdmin)
+  const [edit, setEdit] = useState(null)       // { row, col, draft }
+  const [conflict, setConflict] = useState(null) // { row, field, mine, theirs }
+  const [error, setError] = useState('')
+  const inputRef = useRef(null)
+  // A key that saves and moves also blurs the box it leaves; that blur must not save again.
+  const moved = useRef(false)
+  useEffect(() => { if (edit) inputRef.current?.focus() }, [edit?.row, edit?.col]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  function begin(r, c) {
+    const field = cols[c].key
+    if (READ_ONLY.has(field)) return
+    setEdit({ row: r, col: c, draft: rows[r]?.f?.[field] || '' })
+  }
+
+  async function save(row, field, value, expect) {
+    if (value === (row.f?.[field] || '') && expect === (row.f?.[field] || '')) return
+    const body = { month: monthOf(row.date), id: row.id, field, value, expect }
+    if (row.virtual) body.seed = seedOf(row)
+    try {
+      const out = await call('save', { method: 'POST', body })
+      setError('')
+      onSaved(out.row, row.id, out.month)
+    } catch (err) {
+      if (err.status === 409 && err.json && 'current' in err.json) setConflict({ row, field, mine: value, theirs: err.json.current })
+      else setError(err.message)
+    }
+  }
+
+  function commit(move) {
+    if (!edit) return
+    const row = rows[edit.row]
+    const field = cols[edit.col].key
+    const value = edit.draft.trim()
+    if (row && value !== (row.f?.[field] || '')) save(row, field, value, row.f?.[field] || '')
+    if (move) begin(move.row, move.col)
+    else setEdit(null)
+  }
+
+  function onKey(e) {
+    if (e.key === 'Escape') { e.preventDefault(); moved.current = true; setTimeout(() => { moved.current = false }, 0); setEdit(null); return }
+    if (e.key === 'Enter' || e.key === 'Tab') {
+      e.preventDefault()
+      moved.current = true
+      setTimeout(() => { moved.current = false }, 0)
+      let to = nextCell(edit, e.key, e.shiftKey, rows.length, cols.length)
+      // Skip a column that cannot be typed in.
+      while (to && READ_ONLY.has(cols[to.col].key)) to = nextCell(to, 'Tab', e.shiftKey, rows.length, cols.length)
+      commit(to)
+    }
+  }
+
+  const th = { ...text('micro'), color: colour.inkFaint, textTransform: 'uppercase', textAlign: 'left', padding: '6px 8px', borderBottom: border.hairline, borderRight: border.hairlineSoft, position: 'sticky', top: 0, background: colour.surface, minWidth: 120, maxWidth: 220, verticalAlign: 'bottom', zIndex: 1 }
+  const td = { padding: 0, borderBottom: border.hairlineSoft, borderRight: border.hairlineSoft, verticalAlign: 'top', minWidth: 120, maxWidth: 260 }
+  const cellText = { ...text('caption'), display: 'block', padding: '6px 8px', minHeight: 30, whiteSpace: 'pre-wrap', wordBreak: 'break-word', cursor: 'text' }
+
+  return (
+    <div data-ledger-sheet>
+      {error && <div style={{ ...text('caption'), color: colour.danger, marginBottom: space.xs }}>{error}</div>}
+      {conflict && (
+        <div data-sheet-conflict style={{ ...text('caption'), color: colour.ink, background: colour.warningSoft, border: `1px solid ${colour.warningLine}`, borderRadius: radius.control, padding: space.sm, marginBottom: space.sm }}>
+          Someone changed this cell meanwhile. It now says “{conflict.theirs || '(blank)'}”; you typed “{conflict.mine || '(blank)'}”.{' '}
+          <button type="button" data-sheet-theirs onClick={() => setConflict(null)}>Use theirs</button>{' '}
+          <button type="button" data-sheet-mine onClick={() => { const c = conflict; setConflict(null); save(c.row, c.field, c.mine, c.theirs) }}>Keep mine</button>
+        </div>
+      )}
+      <div style={{ background: colour.surface, border: border.hairline, borderRadius: radius.card, overflow: 'auto', maxHeight: '75dvh' }}>
+        <table style={{ borderCollapse: 'collapse', minWidth: cols.length * 120 }}>
+          <thead><tr>
+            <th style={{ ...th, minWidth: 40 }} />
+            {cols.map(c => <th key={c.key} style={th}>{c.header.trim()}</th>)}
+          </tr></thead>
+          <tbody>
+            {rows.map((r, ri) => (
+              <tr key={r.id} data-sheet-row={r.id}>
+                <td style={{ ...td, minWidth: 40 }}>
+                  <button type="button" aria-label="Open the case" data-sheet-open onClick={() => onOpen(r)}
+                    style={{ border: 'none', background: 'transparent', color: colour.accentDeep, cursor: 'pointer', padding: '6px 8px', ...text('caption') }}>Open</button>
+                </td>
+                {cols.map((c, ci) => {
+                  const editing = edit && edit.row === ri && edit.col === ci
+                  const typed = r.f?.[c.key] || ''
+                  const auto = !typed && r.auto?.[c.key]?.value
+                  return (
+                    <td key={c.key} data-sheet-cell={c.key} style={{ ...td, outline: editing ? `2px solid ${colour.accent}` : 'none', outlineOffset: -2 }}
+                      onClick={() => !editing && begin(ri, ci)}>
+                      {editing
+                        ? <textarea ref={inputRef} aria-label={c.header.trim()} value={edit.draft} placeholder={r.auto?.[c.key]?.value || ''}
+                          onChange={e => setEdit({ ...edit, draft: e.target.value })} onKeyDown={onKey} onBlur={() => { if (!moved.current) commit(null) }} rows={2}
+                          style={{ ...text('caption'), fontSize: 16, width: '100%', boxSizing: 'border-box', border: 'none', outline: 'none', padding: '6px 8px', resize: 'vertical', background: colour.surface, color: colour.ink }} />
+                        : (
+                          <span data-auto={auto ? 'yes' : undefined} style={{ ...cellText, color: auto ? colour.inkMuted : colour.ink, fontStyle: auto ? 'italic' : 'normal', cursor: READ_ONLY.has(c.key) ? 'default' : 'text' }}>
+                            {c.key === 'date' ? (r.date || r.f?.dateText || '') : (typed || auto || '')}
+                          </span>
+                        )}
+                    </td>
+                  )
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div style={{ ...text('caption'), color: colour.inkFaint, marginTop: space.xs }}>
+        Click a cell and type. Enter saves and goes down, Tab goes right, Esc puts it back. Grey italics are the portal's — type over them; clear your text to bring them back.
+      </div>
+    </div>
+  )
+}

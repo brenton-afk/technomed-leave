@@ -839,6 +839,23 @@ export function bookingSignature(sender) {
   return { text, html }
 }
 
+/**
+ * A resupply that did not all arrive, told to the supplier (Brent, 18 Dec
+ * 2026): from the rep who scanned it (so the copy lands in their Gmail Sent),
+ * replies to them, admin@ copied — the draft from api/_resupplyNotice.js,
+ * as the rep left it.
+ */
+export async function sendResupplyNotice({ to, cc, subject, text, sender, caseId, label = 'Resupply not received' }) {
+  const sig = bookingSignature(sender)
+  return send({
+    kind: 'notification',
+    to, cc, subject, caseId, sender, label,
+    replyTo: sender?.email || undefined,
+    html: shellFromText({ label: 'Resupply not received', text, signature: sig.html }),
+    text: `${text}\n${sig.text}`
+  })
+}
+
 export async function sendBookingNotice({ to, cc, subject, html, text, sender, caseId, attachments = [], label = '', badge = '', headers }) {
   const sig = bookingSignature(sender)
   const lower = a => String(a).toLowerCase()

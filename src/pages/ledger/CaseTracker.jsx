@@ -18,6 +18,7 @@ import {
 } from '../../ledger/model.js'
 import CaseSheet from './CaseSheet.jsx'
 import SalesReports from './SalesReports.jsx'
+import SheetGrid from './SheetGrid.jsx'
 import { Chip, CompleteBadge, COMPLETE_GREEN } from '../../ledger/Chip.jsx'
 import { accentForCase, accentTextForCase, washFor } from '../../clinicalPlan/theme.js'
 
@@ -76,6 +77,9 @@ export default function CaseTracker({ user, onBack, startTab = 'cases' }) {
   const [hideComplete, setHideComplete] = useState(false)
   const [order, setOrderState] = useState(() => { try { return localStorage.getItem('tm_tracker_order') === 'oldest' ? 'oldest' : 'newest' } catch { return 'newest' } })
   const setOrder = o => { setOrderState(o); try { localStorage.setItem('tm_tracker_order', o) } catch { /* private window */ } }
+  // Every column, editable like her spreadsheet (Brent, 18 Dec 2026) — on a computer.
+  const [view, setViewState] = useState(() => { try { return localStorage.getItem('tm_tracker_view') === 'sheet' ? 'sheet' : 'table' } catch { return 'table' } })
+  const setView = v => { setViewState(v); try { localStorage.setItem('tm_tracker_view', v) } catch { /* private window */ } }
 
   const load = useCallback(async () => {
     try {
@@ -199,7 +203,16 @@ export default function CaseTracker({ user, onBack, startTab = 'cases' }) {
             )}
 
             {data && rows.length > 0 && (desktop
-              ? <><SurgeonKey rows={others} chosen={surgeon} onChoose={setSurgeon} /><CaseTable rows={rows} today={today} isAdmin={isAdmin} onOpen={openCase} /></>
+              ? <>
+                <SurgeonKey rows={others} chosen={surgeon} onChoose={setSurgeon} />
+                <div data-view-switch style={{ display: 'flex', gap: 6, marginBottom: space.sm }}>
+                  <FilterButton on={view === 'table'} onClick={() => setView('table')} data-view="table">Summary</FilterButton>
+                  <FilterButton on={view === 'sheet'} onClick={() => setView('sheet')} data-view="sheet">Spreadsheet — edit cells</FilterButton>
+                </div>
+                {view === 'sheet'
+                  ? <SheetGrid rows={rows} isAdmin={isAdmin} call={call} onSaved={saved} onOpen={openCase} />
+                  : <CaseTable rows={rows} today={today} isAdmin={isAdmin} onOpen={openCase} />}
+              </>
               : <><SurgeonKey rows={others} chosen={surgeon} onChoose={setSurgeon} /><CaseCards rows={rows} today={today} isAdmin={isAdmin} onOpen={openCase} /></>)}
 
             {data && (

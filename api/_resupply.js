@@ -23,7 +23,8 @@ Extract:
 - the supplier (company) as printed;
 - the document number (docket, delivery, sales order, consignment or invoice number) and the document date;
 - the case it replaces, from any reference on it: the patient's SURNAME only, the surgeon, the hospital (CLV for Calvary, RHH for Royal Hobart), the surgery date, any reference in the form "Surname_DDMMYYYY_Surgeon_Procedure_Hospital", and any PO or customer reference;
-- every line supplied: catalogue / reference code, description, lot or serial number, quantity supplied, and any quantity marked back-ordered or to follow.
+- every line supplied: catalogue / reference code, description, lot or serial number, quantity supplied, and any quantity marked back-ordered or to follow;
+- what TechnoMed's own team wrote by hand beside a line when they checked the stock in: "not received" / "NR" / "not here" (the line is on the paper but the item did not arrive) → "notReceived": true; "wrong item" / "wrong size" / "incorrect" → "wrongItem": true. Only handwriting beside that line counts — never the supplier's printed text.
 
 Also say what the document is, as "documentKind": "resupply" for anything a supplier sends with or about stock (docket, packing slip, replenishment note, sales order, invoice, a photo of supplied items); "usage" if it is instead the hospital's own record of implantable / rebatable / chargeable items used in an operation — a form with implant stickers stuck on it, filled in in theatre — or a Boost allograft patient tracking form; "other" for anything else. E4 Surgical send a reprint or copy of the hospital's chargeable-items form back as their resupply record: when an E4 form is printed or photocopied rather than an original with the stickers stuck on, or anything on it shows it came back from E4 with stock, say "resupply". People sometimes scan an original usage form here by mistake, so say "usage" when it is one.
 
@@ -42,7 +43,7 @@ Return ONLY a JSON object (no markdown fences, no commentary) of exactly this sh
   "caseReference": "",
   "poReference": "",
   "lines": [
-    { "referenceCode": "", "description": "", "lotNumber": "", "quantity": "1", "backordered": "0", "confidence": "high | medium | low" }
+    { "referenceCode": "", "description": "", "lotNumber": "", "quantity": "1", "backordered": "0", "notReceived": false, "wrongItem": false, "confidence": "high | medium | low" }
   ]
 }`
 
@@ -96,7 +97,8 @@ export function normaliseResupply(raw = {}) {
       lotNumber: str(l.lotNumber || l.lot || l.serial),
       quantity: count(l.quantity, 1),
       backordered: count(l.backordered, 0),
-      unsure: str(l.confidence).toLowerCase() === 'low'
+      unsure: str(l.confidence).toLowerCase() === 'low',
+      ...lineFlags(l)
     }))
     .filter(l => l.referenceCode || l.description)
     // Haemostats are nothing to do with us (Brent, 25 Nov 2026): off the paper.
@@ -124,6 +126,48 @@ export function normaliseResupply(raw = {}) {
     poReference: str(raw.poReference),
     lines
   }
+}
+
+// ─── What came, line by line (Brent, 18 Dec 2026) ──────────────────────────
+// "If the rep flags something as missing, or if the paperwork shows something
+// on back order, the portal needs to read back orders and flag them"; "Reps
+// can write the words not received"; "treat a wrong item as such". Each line
+// has a status the rep can change with one tap on the review — their choice
+// is final. Only what was received counts towards the usage.
+export const LINE_STATUSES = ['received', 'notReceived', 'backorder', 'wrong']
+const truthy = v => v === true || /^(?:true|yes|y|1)$/i.test(str(v))
+
+/** The status and wrong-item link a line carries, from the reader or the rep. Pure. */
+export function lineFlags(l = {}) {
+  const out = {}
+  if (LINE_STATUSES.includes(l.status)) out.status = l.status
+  if (truthy(l.notReceived)) out.notReceived = true
+  if (truthy(l.wrongItem)) out.wrongItem = true
+  if (str(l.wrongFor)) out.wrongFor = str(l.wrongFor).slice(0, 80)
+  if (str(l.wrongForName)) out.wrongForName = str(l.wrongForName).slice(0, 160)
+  return out
+}
+
+/** A line's status: the rep's, else what the paper said. Pure. */
+export function lineStatus(l = {}) {
+  if (LINE_STATUSES.includes(l.status)) return l.status
+  if (l.notReceived) return 'notReceived'
+  if (l.wrongItem) return 'wrong'
+  const q = Number(l.quantity) || 0
+  const bo = Number(l.backordered) || 0
+  if (bo > 0 && bo >= q) return 'backorder'
+  return 'received'
+}
+
+/** How many of a line actually arrived. Not received and wrong items count for nothing. Pure. */
+export function receivedQty(l = {}) {
+  const st = lineStatus(l)
+  const q = Number(l.quantity) || 0
+  if (st === 'notReceived' || st === 'wrong') return 0
+  // A line on back order has not come. A received line's quantity is what
+  // was supplied (the reader reads the back-ordered count apart from it).
+  if (st === 'backorder') return 0
+  return q
 }
 
 const DAY = 86400000
@@ -296,11 +340,18 @@ export function compareResupply(record, distributorKey, lines, earlier = [], { s
     const unmatched = []
     docLines.forEach((l, li) => {
       const ii = pairs.get(li)
-      if (ii === undefined) { unmatched.push(l); return }
-      rowOf[ii][field] += Number(l.quantity) || 0
+      const st = lineStatus(l)
+      // A wrong item is set against the item it should have been, when the rep said.
+      const meant = st === 'wrong' && l.wrongFor ? rows.find(r => r.codeKey && codeMatch(r.referenceCode, l.wrongFor) >= 2) : null
+      if (meant) { meant.wrong.push(l); if (ii === undefined) return }
+      if (ii === undefined) { if (!meant) unmatched.push(l); return }
+      rowOf[ii][field] += receivedQty(l)
+      if (st !== 'received') rowOf[ii].statuses.push(st)
+      else if (Number(l.backordered) > 0) rowOf[ii].statuses.push('backorder')
     })
     return unmatched
   }
+  rows.forEach(r => { r.statuses = []; r.wrong = [] })
   tally(earlier.flatMap(e => e.lines || []), 'before')
   const extras = tally(lines, 'now')
 
@@ -311,6 +362,32 @@ export function compareResupply(record, distributorKey, lines, earlier = [], { s
     extras,
     totals: { used: sum('used'), before: sum('before'), now: sum('now'), owing: sum('owing') }
   }
+}
+
+/**
+ * What is still awaited from one supplier on a case, item by item, once every
+ * resupply of theirs so far (this one included) is counted — and why: the rep
+ * marked it not received, the supplier sent the wrong item, it is on back
+ * order, or it has not been sent yet. Pure.
+ */
+export function awaitingFrom(comparison) {
+  return (comparison?.rows || []).filter(r => r.owing > 0).map(r => {
+    const statuses = r.statuses || []
+    const why = (r.wrong || []).length ? 'wrong'
+      : statuses.includes('notReceived') ? 'not-received'
+        : statuses.includes('wrong') ? 'wrong'
+          : statuses.includes('backorder') ? 'backorder' : 'not-sent'
+    const came = (r.wrong || [])[0]
+    return {
+      referenceCode: r.referenceCode || '', product: r.product || '', qty: r.owing, why,
+      ...(came ? { came: { referenceCode: came.referenceCode || '', description: came.description || '' } } : {})
+    }
+  })
+}
+
+/** The lines of this paper the supplier must hear about: not received, or the wrong item. Pure. */
+export function linesToReport(lines = []) {
+  return lines.filter(l => ['notReceived', 'wrong'].includes(lineStatus(l)))
 }
 
 const SHORT_NAMES = {

@@ -24,10 +24,17 @@ async function addStamp(pdf, lines, { colour = rgb(0.094, 0.604, 0.522), down = 
 }
 
 /** "20 Nov 2026" in Hobart, and a person's initials from their name. */
-export function stampLines({ at = new Date(), name = '' } = {}) {
+// Checked against the usage (Brent, 18 Dec 2026: "marks the resupply paperwork
+// as checked and correct digitally"): "RECEIVED & CHECKED 18 Dec 2026 / BY AV",
+// and "1 ITEM NOT RECEIVED" under it when the rep marked one.
+export function stampLines({ at = new Date(), name = '', checked = false, notReceived = 0, wrong = 0 } = {}) {
   const day = new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Hobart', day: 'numeric', month: 'short', year: 'numeric' }).format(at)
   const initials = String(name).trim().split(/\s+/).filter(Boolean).map(w => w[0].toUpperCase()).join('')
-  return [`RECEIVED ${day}`, initials ? `UPLOADED BY ${initials}` : 'UPLOADED BY PORTAL']
+  if (!checked) return [`RECEIVED ${day}`, initials ? `UPLOADED BY ${initials}` : 'UPLOADED BY PORTAL']
+  const out = [`RECEIVED & CHECKED ${day}`, initials ? `BY ${initials}` : 'BY PORTAL']
+  if (notReceived > 0) out.push(`${notReceived} ITEM${notReceived === 1 ? '' : 'S'} NOT RECEIVED`)
+  if (wrong > 0) out.push(`${wrong} WRONG ITEM${wrong === 1 ? '' : 'S'}`)
+  return out
 }
 
 // pages: [{ mediaType: 'image/jpeg' | 'image/png' | 'application/pdf', data: <base64> }]
