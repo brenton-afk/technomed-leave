@@ -4432,6 +4432,8 @@ billing and invoicing hub directly linked to Xero"; shown to Toni 15 Dec).
   priced, our commission estimate, total ex GST.
 `src/ledger/adminHub.test.js`.
 
+**Import from Toni's newest workbook** (Brent, 18 Dec 2026: "hunt through dropbox to locate any of Toni's documents related to the booking document"). Toni now saves dated copies (`Spine_Booking_Doc_Reconciliation_17Dec2026_v2.xlsx`) and moves old ones to Superseded, so the fixed `LEDGER_SOURCE` no longer exists; `importFromDropbox` lists `/Admin/Bookings` and `pickBookingsFile` takes the newest `Spine_Booking_Doc_Reconciliation*.xlsx` (never a calendar-sync or backup copy), falling back to the old name; the notice says which file. Her workbook's commission engine ("Owing Engine" / "Comms Owing", per-distributor Comms and Resup Outstanding tabs) named systems the tracker did not know — Introx and cement (Signus), icotec and Reef (Device), Blackstone and Pillar (KT), ACP (Globus) — now in `DISTS`. `api/ledgerSource.test.js`.
+
 **Newest cases at the top** (Brent, 18 Dec 2026: "filtered by date from oldest to newest and set the default as the most recent cases at the top"): the month's cases are drawn newest first (`byDate` in `CaseTracker.jsx`; undated last, same-day order kept); **Newest first / Oldest first** buttons at the end of the filter row (`data-order`) switch it, remembered per browser (`tm_tracker_order`). `ledger/trackerOrder.test.jsx`.
 
 **Filters are buttons** (Brent, 14 Dec 2026: "we talked about a button like the

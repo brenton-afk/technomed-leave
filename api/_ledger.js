@@ -14,7 +14,7 @@
 
 import { randomUUID } from 'node:crypto'
 import { redis as realRedis, redisSetBody as realSetBody, getUsageRecordsBulk } from './_redis.js'
-import { downloadFile } from './_dropbox.js'
+import { downloadFile, listFolder } from './_dropbox.js'
 import { getGoogleToken, getCalendarId, CALENDAR_SCOPE_READONLY } from './_googleCalendar.js'
 import { isDistributorEmail } from '../src/clinicalPlan/bookingSources.js'
 import { readBookingsWorkbook, trackerWorkbook } from './_ledgerSheet.js'
@@ -31,6 +31,20 @@ import { reconcile, reportFamily } from './_salesReconcile.js'
 import { loadPriceBook } from './_priceStore.js'
 
 export const LEDGER_SOURCE = '/Admin/Bookings/Spine_Booking_Doc_Reconciliation.xlsx'
+export const LEDGER_FOLDER = '/Admin/Bookings'
+
+/**
+ * Toni's current bookings workbook (Brent, 18 Dec 2026): she saves a dated
+ * copy ("…_17Dec2026_v2.xlsx") and moves the old ones to Superseded, so the
+ * fixed name stopped existing. The newest "Spine_Booking_Doc_Reconciliation…
+ * .xlsx" in the folder itself, never a calendar-sync or backup copy. Pure.
+ */
+export function pickBookingsFile(entries = []) {
+  return entries
+    .filter(e => e.kind === 'file' && /^spine_booking_doc_reconciliation.*\.xlsx$/i.test(e.name)
+      && !/calendar\s*sync|backup|copy/i.test(e.name))
+    .sort((a, b) => String(b.modified || '').localeCompare(String(a.modified || '')))[0] || null
+}
 const MONTH = m => `ledger:month:${m}`
 const LOCK = m => `ledger:lock:${m}`
 const META = 'ledger:meta'
@@ -106,6 +120,7 @@ export function ledgerStore(deps = {}) {
   const readCalendar = deps.readCalendar || (m => remembered(`cal:${m}`, 60000, () => realReadCalendar(m)))
   const readScans = deps.readScans || (() => remembered('scans', 120000, () => realReadScans(redis)))
   const download = deps.download || downloadFile
+  const list = deps.listFolder || listFolder
   const today = deps.today || hobartToday
   const newId = () => `lc_${randomUUID().replace(/-/g, '').slice(0, 16)}`
 
@@ -426,9 +441,13 @@ export function ledgerStore(deps = {}) {
     },
 
     async importFromDropbox({ by }) {
-      const buffer = await download(LEDGER_SOURCE)
+      const listed = await list(LEDGER_FOLDER).catch(() => null)
+      const file = pickBookingsFile(listed?.entries)
+      const path = file?.path || LEDGER_SOURCE
+      const buffer = await download(path)
       const { header, rows } = await readBookingsWorkbook(buffer)
-      return this.importRows(header, rows, { by })
+      const result = await this.importRows(header, rows, { by })
+      return { ...result, source: file?.name || path.split('/').pop() }
     }
   }
 }

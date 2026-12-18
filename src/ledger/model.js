@@ -76,11 +76,11 @@ const inventoryWords = dist => INVENTORY.filter(i => i.distributor === dist)
 const wordsPattern = (dist, extra) => new RegExp(`\\b(?:${[...inventoryWords(dist), ...extra].join('|')})\\b`, 'i')
 
 export const DISTS = [
-  { key: 'signus', name: 'Signus', pattern: wordsPattern('signus', ['signus', 'tasmin', 'poseidon', 'cercess']), usage: ['signus'] },
-  { key: 'device', name: 'Device', pattern: wordsPattern('device', ['seaspine', 'sea\\W*spine']), usage: ['device'] },
+  { key: 'signus', name: 'Signus', pattern: wordsPattern('signus', ['signus', 'tasmin', 'poseidon', 'cercess', 'introx', 'cement']), usage: ['signus'] },
+  { key: 'device', name: 'Device', pattern: wordsPattern('device', ['seaspine', 'sea\\W*spine', 'icotec', 'reef']), usage: ['device'] },
   { key: 'e4', name: 'E4', pattern: wordsPattern('e4', ['e4', 'bmd', 'catenary', 'reform', 'poct', 'global\\W*(?:alif|plif|cage)']), usage: ['e4'] },
-  { key: 'kt', name: 'KT', pattern: wordsPattern('kt', ['kt', 'lone\\W*star', 'orthofix', 'firebird', 'forza']), usage: ['kt'] },
-  { key: 'globus', name: 'Globus', pattern: wordsPattern('globus', ['nuvasive', 'globus', 'x\\W*core', 're\\W*line']), usage: ['globus'] },
+  { key: 'kt', name: 'KT', pattern: wordsPattern('kt', ['kt', 'lone\\W*star', 'orthofix', 'firebird', 'forza', 'blackstone', 'pillar']), usage: ['kt'] },
+  { key: 'globus', name: 'Globus', pattern: wordsPattern('globus', ['nuvasive', 'globus', 'x\\W*core', 're\\W*line', 'acp']), usage: ['globus'] },
   { key: 'boost', name: 'Boost', pattern: /\bboost\b/i, usage: ['device_boost'] },
   { key: 'dtbv', name: 'DTBV', pattern: /\b(?:cbm|dtbv|dbm)\b/i, usage: ['dtbv'] },
   { key: 'newclip', name: 'NewClip', pattern: /\bnew\s*clip\b/i, usage: [] },

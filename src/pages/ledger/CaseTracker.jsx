@@ -113,7 +113,7 @@ export default function CaseTracker({ user, onBack, startTab = 'cases' }) {
     setBusy('import'); setNotice('')
     try {
       const out = await call('import', { method: 'POST', body: {} })
-      setNotice(`Imported ${out.cases} cases over ${out.months} months — ${out.added} new, ${out.updated} updated, ${out.unchanged} unchanged.`)
+      setNotice(`${out.source ? `From ${out.source}: i` : 'I'}mported ${out.cases} cases over ${out.months} months — ${out.added} new, ${out.updated} updated, ${out.unchanged} unchanged.`)
       setSummary({ owed: null, owing: null })
       await load()
     } catch (err) { setNotice(err.message) } finally { setBusy('') }
