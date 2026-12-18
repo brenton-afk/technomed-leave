@@ -23,7 +23,7 @@ import { archiveChat } from '../_chatArchive.js'
 import { resourceCatalogue } from '../_resources.js'
 import { refreshPriceBook } from '../_priceStore.js'
 import { sweepStocktakeSoon } from '../_stocktakeCopy.js'
-import { checkProjectsInbox } from '../_instrumentSheet.js'
+import { checkProjectsInbox, syncInstrumentFiles } from '../_instrumentSheet.js'
 
 // ─── The two daily runs ──────────────────────────────────────────────────────
 // Vercel's Hobby plan allows two scheduled jobs, so both share this function
@@ -155,8 +155,10 @@ export default async function handler(req, res) {
       (job === 'morning' ? commissionsDue({ by: 'cron-morning' }) : Promise.resolve(null)).catch(err => { console.error('commissions failed:', err.message); return { error: err.message } }),
       // projects@ read into suggestions for the instrument sheet (Brent, 10 Dec 2026) —
       // nothing reaches the board until someone taps Apply. Locked, and stops by 40s.
-      (job === 'morning' ? checkProjectsInbox({ by: 'cron-morning', deadlineMs: 40000 }) : Promise.resolve(null)).catch(err => { console.error('projects@ check failed:', err.message); return { error: err.message } })
-    ]).then(([po, quotes, bookings, commissions, projectsInbox]) => ({ po, quotes, bookings, commissions, projectsInbox }))
+      (job === 'morning' ? checkProjectsInbox({ by: 'cron-morning', deadlineMs: 40000 }) : Promise.resolve(null)).catch(err => { console.error('projects@ check failed:', err.message); return { error: err.message } }),
+      // New files in the instrument folders attached to their projects (18 Dec 2026).
+      (job === 'morning' ? syncInstrumentFiles() : Promise.resolve(null)).catch(err => { console.error('instrument files failed:', err.message); return { error: err.message } })
+    ]).then(([po, quotes, bookings, commissions, projectsInbox, instrumentFiles]) => ({ po, quotes, bookings, commissions, projectsInbox, instrumentFiles }))
     : Promise.resolve(null)
   const settled = () => {
     let timer

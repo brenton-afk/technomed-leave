@@ -28,6 +28,7 @@ import { visibleTo, hiddenProjectIdsFor } from './_privateBoard.js'
 import { STAFF } from '../src/staffConfig.js'
 import { normaliseProject, movedTo, statusFor, withComment, GENERAL } from '../src/projects/model.js'
 import { cleanInstrument, mergedInstrument, cleanSuggestion, isEngineering } from '../src/projects/instrumentSheet.js'
+import { readFileRecords, fileCounts, syncFiles, filesFor, changeFile, openLink, thumb, uploadToProject } from './_instrumentFiles.js'
 
 export const DEFAULT_SHEET_USERS = 'brenton@technomed.com.au,ben@technomed.com.au,erin@technomed.com.au'
 export const PROJECTS_MAILBOX = process.env.PROJECTS_MAILBOX || 'projects@technomed.com.au'
@@ -78,6 +79,13 @@ export async function readSheet(email, deps = {}) {
   const projects = seen.projects.filter(isEngineering).filter(p => !p.archived)
   const ids = new Set(projects.map(p => p.id))
   return { projects, items: seen.items.filter(t => t && ids.has(String(t.projectId || ''))) }
+}
+
+/** The morning pass: every instrument project's clear Dropbox matches attached (18 Dec 2026). */
+export async function syncInstrumentFiles(deps = {}) {
+  const { items } = await readSheet('', deps)
+  const out = await syncFiles(items.filter(t => !t.archived), { fresh: true, by: 'portal' }, deps)
+  return { added: out.added || 0, busy: Boolean(out.busy) }
 }
 
 // ─── The inbox record ────────────────────────────────────────────────────────
@@ -309,20 +317,62 @@ export async function handleInstruments(req, res, session, deps = {}) {
     if (op === 'access') return res.status(200).json({ ok: true })
     if (op === 'sheet') {
       if (!process.env.VITEST || process.env.PROJECT_SEEDS === 'on') await applyProjectSeeds()
-      const [{ projects, items }, inbox] = await Promise.all([readSheet(session?.email, deps), readInbox(deps.redis)])
+      const [{ projects, items }, inbox, records] = await Promise.all([readSheet(session?.email, deps), readInbox(deps.redis), readFileRecords(deps.redis).catch(() => ({}))])
       return res.status(200).json({
-        projects, items,
+        projects, items, fileCounts: fileCounts(records),
         suggestions: inbox.suggestions.filter(s => s.status === 'waiting'),
         lastRead: inbox.lastRead,
         staff: STAFF.map(s => s.name),
         today: today()
       })
     }
+    // Files on one project (Brent, 18 Dec 2026): its list, what else in
+    // Dropbox looks like it, and a file opened or a picture's thumbnail.
+    if (op === 'files' || op === 'link' || op === 'thumb') {
+      const { items } = await readSheet(session?.email, deps)
+      const task = items.find(t => t.id === String(req.query?.id || ''))
+      if (!task) return res.status(404).json({ error: 'That project is not there' })
+      try {
+        if (op === 'files') return res.status(200).json(await filesFor(task, items.filter(t => !t.archived), deps))
+        const path = String(req.query?.path || '')
+        if (op === 'link') {
+          const out = await openLink(task, path, deps)
+          return out.error ? res.status(out.status).json({ error: out.error }) : res.status(200).json(out)
+        }
+        const img = await thumb(task, path, deps)
+        if (!img) return res.status(404).json({ error: 'Not found' })
+        res.setHeader('Content-Type', 'image/jpeg')
+        res.setHeader('Cache-Control', 'private, max-age=3600')
+        return res.status(200).send(img)
+      } catch (err) {
+        return res.status(502).json({ error: err.message || 'Dropbox could not be reached' })
+      }
+    }
     return res.status(400).json({ error: 'Unknown op' })
   }
 
   if (req.method === 'POST') {
     const body = req.body || {}
+    if (op === 'sync' || op === 'attach' || op === 'unlink' || op === 'upload') {
+      const { items } = await readSheet(session?.email, deps)
+      const live = items.filter(t => !t.archived)
+      const by = session?.name || ''
+      try {
+        if (op === 'sync') {
+          const out = await syncFiles(live, { fresh: Boolean(body.fresh), by: 'portal' }, deps)
+          return res.status(200).json({ fileCounts: fileCounts(out.records), added: out.added || 0, busy: Boolean(out.busy) })
+        }
+        const task = live.find(t => t.id === String(body.id || ''))
+        if (!task) return res.status(404).json({ error: 'That project is not there' })
+        const out = op === 'upload'
+          ? await uploadToProject(task, live, body, { by }, deps)
+          : await changeFile(task, { path: String(body.path || ''), attach: op === 'attach' }, { by }, deps)
+        if (out.error) return res.status(out.status || 400).json({ error: out.error })
+        return res.status(200).json(out)
+      } catch (err) {
+        return res.status(502).json({ error: err.message || 'Dropbox could not be reached' })
+      }
+    }
     if (op === 'check') {
       try {
         const out = await checkProjectsInbox({ by: session?.name || '', deadlineMs: 50000 }, deps)

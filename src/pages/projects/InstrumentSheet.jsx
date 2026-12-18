@@ -18,6 +18,8 @@ import { useIsDesktop } from '../../design/viewport.js'
 import { useLiveRefresh } from '../../liveRefresh.js'
 import { useBackLayer } from '../../backButton.js'
 import { othersOn } from '../../projects/model.js'
+import { fileKind } from '../../projects/instrumentFiles.js'
+import DocViewer from '../../kit/DocViewer.jsx'
 import {
   SHEET_COLUMNS, INSTRUMENT_FIELDS, PRIORITIES, sheetRows, filterRows, sortRows, fieldValue, isMac, isOverdue
 } from '../../projects/instrumentSheet.js'
@@ -114,8 +116,140 @@ function CellShow({ col, row, today }) {
   return v ? <span>{v}</span> : <span style={{ color: colour.inkFainter }}>—</span>
 }
 
+// ─── Files on a project (Brent, 18 Dec 2026) ────────────────────────────────
+// "a true one stop shop for instrument modifications": drawings, pictures and
+// documents linked from Dropbox by themselves, and anything else uploaded in
+// one tap or dropped on. Pictures show as thumbnails; everything opens in the
+// portal's viewer. Rules in src/projects/instrumentFiles.js.
+const SMALL_UPLOAD = 2.8 * 1024 * 1024
+const PIECE = 2 * 1024 * 1024
+const KIND_WORD = { picture: 'Picture', drawing: 'Drawing', pdf: 'PDF', sheet: 'Spreadsheet', document: 'Document', file: 'File' }
+const asB64 = blob => new Promise((resolve, reject) => {
+  const r = new FileReader()
+  r.onload = () => resolve(String(r.result).split(',')[1] || '')
+  r.onerror = () => reject(new Error('Could not read that file'))
+  r.readAsDataURL(blob)
+})
+const bytes = n => !n ? '' : n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`
+
+function Thumb({ user, id, path, name, onOpen }) {
+  const [src, setSrc] = useState('')
+  useEffect(() => {
+    let live = true, url = ''
+    fetch(`/api/meetings/agent?action=instruments&op=thumb&id=${encodeURIComponent(id)}&path=${encodeURIComponent(path)}`, { headers: { Authorization: `Bearer ${user?.token || ''}` } })
+      .then(r => r.ok ? r.blob() : null).then(b => { if (b && live) { url = URL.createObjectURL(b); setSrc(url) } }).catch(() => {})
+    return () => { live = false; if (url) URL.revokeObjectURL(url) }
+  }, [id, path])
+  return (
+    <button type="button" onClick={onOpen} data-file-thumb title={name}
+      style={{ width: '100%', aspectRatio: '1 / 1', border: border.hairline, borderRadius: radius.control, background: colour.canvas, padding: 0, cursor: 'pointer', overflow: 'hidden', display: 'grid', placeItems: 'center' }}>
+      {src ? <img src={src} alt={name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <span style={{ ...text('caption'), color: colour.inkFaint }}>Picture</span>}
+    </button>
+  )
+}
+
+function FilesPanel({ row, user, call, onCount }) {
+  const [data, setData] = useState(null)
+  const [err, setErr] = useState('')
+  const [up, setUp] = useState(null) // { name, progress }
+  const [viewing, setViewing] = useState(null)
+  const [drag, setDrag] = useState(false)
+  const input = React.useRef(null)
+  const load = useCallback(async () => {
+    try { const raw = await call(`/api/meetings/agent?action=instruments&op=files&id=${encodeURIComponent(row.id)}`); const out = { files: [], suggest: [], folder: '', ...raw }; setData(out); onCount?.(row.id, out.files.length); setErr('') }
+    catch (e) { setErr(e.message) }
+  }, [row.id, call])
+  useEffect(() => { load() }, [load])
+
+  async function open(f) {
+    try { const out = await call(`/api/meetings/agent?action=instruments&op=link&id=${encodeURIComponent(row.id)}&path=${encodeURIComponent(f.path)}`); setViewing(out) }
+    catch (e) { setErr(e.message) }
+  }
+  async function post(body) { return call('/api/meetings/agent?action=instruments', { method: 'POST', body: { id: row.id, ...body } }) }
+  async function upload(list) {
+    for (const file of [...list]) {
+      setUp({ name: file.name, progress: 0 })
+      try {
+        if (file.size <= SMALL_UPLOAD) await post({ op: 'upload', filename: file.name, data: await asB64(file) })
+        else {
+          let session = ''
+          for (let start = 0; start < file.size; start += PIECE) {
+            const end = Math.min(file.size, start + PIECE), last = end >= file.size
+            const out = await post({ op: 'upload', piece: true, data: await asB64(file.slice(start, end)), offset: start, session, ...(last ? { last: true, filename: file.name } : {}) })
+            if (!last) session = out.session
+            setUp({ name: file.name, progress: end / file.size })
+          }
+        }
+      } catch (e) { setErr(`${file.name}: ${e.message}`) }
+    }
+    setUp(null)
+    await load()
+  }
+  const pictures = (data?.files || []).filter(f => fileKind(f.name) === 'picture')
+  const others = (data?.files || []).filter(f => fileKind(f.name) !== 'picture')
+  const remove = async f => { if (window.confirm(`Take “${f.name}” off this project? It stays in Dropbox.`)) { await post({ op: 'unlink', path: f.path }).catch(e => setErr(e.message)); load() } }
+
+  return (
+    <div data-project-files
+      onDragOver={e => { e.preventDefault(); setDrag(true) }} onDragLeave={() => setDrag(false)}
+      onDrop={e => { e.preventDefault(); setDrag(false); if (e.dataTransfer?.files?.length) upload(e.dataTransfer.files) }}
+      style={{ background: colour.surface, border: drag ? `2px dashed ${colour.accent}` : border.hairline, borderRadius: radius.card, padding: space.md, marginBottom: space.lg }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: space.sm, marginBottom: space.sm }}>
+        <div style={{ ...text('bodyStrong'), color: colour.ink, flex: 1 }}>Drawings, pictures and documents{data ? ` · ${data.files.length}` : ''}</div>
+        <Button data-upload-file onClick={() => input.current?.click()} disabled={Boolean(up)} style={{ width: 'auto', padding: `${space.xs + 2}px ${space.md}px` }}>+ Upload</Button>
+        <input ref={input} type="file" multiple hidden data-upload-input style={{ fontSize: 16 }} onChange={e => { if (e.target.files?.length) upload(e.target.files); e.target.value = '' }} />
+      </div>
+      {up && (
+        <div data-upload-progress style={{ marginBottom: space.sm }}>
+          <div style={{ ...text('caption'), color: colour.inkMuted }}>Uploading {up.name}… {Math.round(up.progress * 100)}%</div>
+          <div style={{ height: 6, background: colour.lineSoft, borderRadius: radius.pill, overflow: 'hidden' }}><div style={{ width: `${Math.max(4, up.progress * 100)}%`, height: '100%', background: colour.accent }} /></div>
+        </div>
+      )}
+      {err && <div role="alert" style={{ ...text('caption'), color: colour.danger, marginBottom: space.sm }}>{err}</div>}
+      {!data && !err && <Skeleton height={60} />}
+      {data && !data.files.length && <div style={{ ...text('caption'), color: colour.inkFaint, marginBottom: space.sm }}>Nothing yet. Upload a drawing, photo or quote, or drop files here — they go into Dropbox in “{String(data.folder).split('/').pop()}”.</div>}
+      {pictures.length > 0 && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(88px, 1fr))', gap: space.xs, marginBottom: space.sm }}>
+          {pictures.map(f => <Thumb key={f.path} user={user} id={row.id} path={f.path} name={f.name} onOpen={() => open(f)} />)}
+        </div>
+      )}
+      {others.map(f => (
+        <div key={f.path} data-project-file style={{ display: 'flex', alignItems: 'center', gap: space.sm, padding: `${space.xs}px 0`, borderTop: `1px solid ${colour.lineSoft}` }}>
+          <button type="button" onClick={() => open(f)} style={{ flex: 1, minWidth: 0, textAlign: 'left', background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}>
+            <div style={{ ...text('body'), color: colour.ink, overflowWrap: 'anywhere' }}>{f.name}</div>
+            <div style={{ ...text('caption'), color: colour.inkFaint }}>{[KIND_WORD[fileKind(f.name)], bytes(f.size), f.auto ? 'found in Dropbox' : f.by ? `added by ${first(f.by)}` : ''].filter(Boolean).join(' · ')}</div>
+          </button>
+          <button type="button" aria-label={`Take ${f.name} off this project`} onClick={() => remove(f)}
+            style={{ ...text('caption'), border: 'none', background: 'none', color: colour.inkFaint, cursor: 'pointer', padding: space.xs }}>✕</button>
+        </div>
+      ))}
+      {pictures.length > 0 && (
+        <div style={{ ...text('caption'), color: colour.inkFaint, marginTop: space.xs }}>
+          {pictures.map(f => <button key={f.path} type="button" onClick={() => remove(f)} style={{ ...text('caption'), background: 'none', border: 'none', color: colour.inkFaint, cursor: 'pointer', padding: '0 6px 0 0', textDecoration: 'underline' }}>✕ {f.name}</button>)}
+        </div>
+      )}
+      {data?.suggest?.length > 0 && (
+        <div data-file-suggestions style={{ marginTop: space.sm, paddingTop: space.sm, borderTop: border.hairline }}>
+          <div style={{ ...text('micro'), color: colour.inkFaint, textTransform: 'uppercase', marginBottom: space.xs }}>Found in Dropbox — might be this project's</div>
+          {data.suggest.map(f => (
+            <div key={f.path} style={{ display: 'flex', alignItems: 'center', gap: space.sm, padding: `${space.xs}px 0` }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ ...text('body'), color: colour.ink, overflowWrap: 'anywhere' }}>{f.name}</div>
+                <div style={{ ...text('caption'), color: colour.inkFaint, overflowWrap: 'anywhere' }}>{f.path.split('/').slice(-2, -1)[0]}</div>
+              </div>
+              <Button variant="secondary" data-attach-file onClick={async () => { await post({ op: 'attach', path: f.path }).catch(e => setErr(e.message)); load() }}
+                style={{ width: 'auto', padding: `${space.xs}px ${space.md}px` }}>Attach</Button>
+            </div>
+          ))}
+        </div>
+      )}
+      {viewing && <DocViewer name={viewing.name} url={viewing.url} path={viewing.path} rev={viewing.rev} onClose={() => setViewing(null)} />}
+    </div>
+  )
+}
+
 /** One row opened: every field, who is on it, its history and updates. */
-function RowSheet({ row, staff, today, onClose, onSave, onAlso }) {
+function RowSheet({ row, staff, today, onClose, onSave, onAlso, user, call, onCount }) {
   useBackLayer(Boolean(row), onClose)
   const [editing, setEditing] = useState('')
   if (!row) return null
@@ -127,7 +261,7 @@ function RowSheet({ row, staff, today, onClose, onSave, onAlso }) {
     <Overlay>
     <div data-instrument-row-sheet style={{ position: 'fixed', inset: 0, zIndex: 3000, background: 'rgba(2,27,49,0.45)', display: 'flex', justifyContent: 'flex-end' }}
       onClick={e => { if (e.target === e.currentTarget) onClose() }}>
-      <div style={{ width: '100%', maxWidth: 560, height: '100%', display: 'flex', flexDirection: 'column', background: colour.canvas, boxSizing: 'border-box' }}>
+      <div style={{ width: '100%', maxWidth: 680, height: '100%', display: 'flex', flexDirection: 'column', background: colour.canvas, boxSizing: 'border-box' }}>
         {/* The head never scrolls and sits below the clock, so Close is always in reach (Brent, 10 Dec 2026). */}
         <div data-row-sheet-head style={{ flex: 'none', display: 'flex', alignItems: 'flex-start', gap: space.sm, background: colour.surface, borderBottom: border.hairline,
           padding: `calc(env(safe-area-inset-top, 0px) + ${space.sm}px) ${space.lg}px ${space.sm}px` }}>
@@ -140,6 +274,7 @@ function RowSheet({ row, staff, today, onClose, onSave, onAlso }) {
         </div>
         <div data-row-sheet-body style={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch',
           padding: `${space.md}px ${space.lg}px calc(env(safe-area-inset-bottom, 0px) + ${space.xl}px)` }}>
+        {call && <FilesPanel row={row} user={user} call={call} onCount={onCount} />}
         <div style={{ background: colour.surface, border: border.hairline, borderRadius: radius.card }}>
           {SHEET_COLUMNS.map((col, i) => (
             <div key={col.key} style={{ display: 'grid', gridTemplateColumns: 'minmax(96px, 34%) minmax(0, 1fr)', gap: space.sm, padding: `${space.sm}px ${space.md}px`, borderTop: i ? `1px solid ${colour.lineSoft}` : 'none', alignItems: 'start' }}>
@@ -196,6 +331,86 @@ function RowSheet({ row, staff, today, onClose, onSave, onAlso }) {
     </Overlay>
   )
 }
+
+/**
+ * Option B (Brent, 18 Dec 2026): one row per project with its place on the
+ * pipeline as a track of dots — tap a dot to move it there, tap the row to
+ * open and edit everything. From claude.ai/artifact/N5Z7GEhnkYz1hXtofomDWJ.
+ */
+function StageTrack({ row, onStage }) {
+  const cols = row.project.columns
+  const at = cols.findIndex(c => c.key === row.column)
+  const t = tintOf(row.column)
+  return (
+    <div style={{ minWidth: 0 }}>
+      <div data-stage-track style={{ display: 'flex', alignItems: 'center' }}>
+        {cols.map((c, i) => (
+          <React.Fragment key={c.key}>
+            {i > 0 && <span aria-hidden style={{ flex: 1, minWidth: 6, height: 3, background: i <= at ? colour.accent : colour.line }} />}
+            <button type="button" data-stage-dot={c.key} title={c.label}
+              aria-label={i === at ? `${c.label} (now)` : `Move to ${c.label}`}
+              onClick={e => { e.stopPropagation(); if (i !== at) onStage(row, c.key) }}
+              style={{ flex: 'none', width: 22, height: 22, padding: 0, borderRadius: '50%', cursor: i === at ? 'default' : 'pointer', display: 'grid', placeItems: 'center',
+                border: `2px solid ${i <= at ? colour.accent : colour.line}`, background: i < at ? colour.accent : colour.surface,
+                boxShadow: i === at ? `0 0 0 4px ${colour.accentSoft}` : 'none' }}>
+              {i === at && <span style={{ width: 8, height: 8, borderRadius: '50%', background: colour.accent }} />}
+            </button>
+          </React.Fragment>
+        ))}
+      </div>
+      <div style={{ ...text('caption'), fontWeight: 650, color: t.ink, marginTop: 4 }}>{row.status}</div>
+    </div>
+  )
+}
+
+function DueChip({ row, today }) {
+  const d = row.task.due_date
+  if (!d) return <span style={{ ...text('caption'), color: colour.inkFainter }}>No date</span>
+  const late = isOverdue(row, today)
+  const shown = new Date(`${d}T00:00:00`).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })
+  return <span style={{ ...text('caption'), fontWeight: 650, whiteSpace: 'nowrap', padding: `2px ${space.sm}px`, borderRadius: radius.pill,
+    background: late ? colour.dangerSoft : colour.canvas, color: late ? colour.danger : colour.inkMuted }}>{late ? 'Late · ' : ''}{shown}</span>
+}
+
+function Pipeline({ rows, today, desktop, fileCounts = {}, onOpen, onStage }) {
+  const sub = row => [row.instrument.customer, row.instrument.maker, [first(row.task.assignee), ...othersOn(row.task).map(first)].filter(Boolean).join(', ')].filter(Boolean).join(' · ')
+  const files = row => fileCounts[row.id] ? <span data-file-count style={{ ...text('caption'), color: colour.inkMuted, whiteSpace: 'nowrap' }}>{fileCounts[row.id]} file{fileCounts[row.id] === 1 ? '' : 's'}</span> : null
+  const urgent = row => row.task.priority === 'urgent' ? <span style={{ color: colour.danger, fontWeight: 800, marginRight: 4 }}>!</span> : null
+  return (
+    <div data-instrument-pipeline style={{ background: colour.surface, border: border.hairline, borderRadius: radius.card, overflow: 'hidden' }}>
+      {desktop && (
+        <div style={{ display: 'grid', gridTemplateColumns: PIPE_COLS, gap: space.md, padding: `${space.sm}px ${space.md}px`, background: colour.canvas, borderBottom: border.hairline,
+          ...text('micro'), textTransform: 'uppercase', color: colour.inkFaint }}>
+          <div>Project</div><div>Stage</div><div>Next action</div><div>Due</div>
+        </div>
+      )}
+      {rows.map(row => (
+        <div key={row.id} role="button" tabIndex={0} data-instrument-row={row.id}
+          onClick={() => onOpen(row.id)} onKeyDown={e => { if (e.key === 'Enter') onOpen(row.id) }}
+          style={{ cursor: 'pointer', borderTop: `1px solid ${colour.lineSoft}`, opacity: row.done ? 0.6 : 1,
+            ...(desktop
+              ? { display: 'grid', gridTemplateColumns: PIPE_COLS, gap: space.md, alignItems: 'center', padding: `${space.sm + 2}px ${space.md}px` }
+              : { display: 'grid', gap: space.sm, padding: space.md }) }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ ...text('bodyStrong'), color: colour.ink, overflowWrap: 'anywhere' }}>{urgent(row)}{row.task.task}</div>
+            <div style={{ ...text('caption'), color: colour.inkFaint, overflowWrap: 'anywhere' }}>{sub(row)}</div>
+          </div>
+          <StageTrack row={row} onStage={onStage} />
+          {desktop ? (<>
+            <div style={{ ...text('body'), color: colour.inkMuted, overflowWrap: 'anywhere', minWidth: 0 }}>{row.instrument.nextAction || <span style={{ color: colour.inkFainter }}>—</span>}</div>
+            <div style={{ display: 'grid', gap: 4, justifyItems: 'start' }}><DueChip row={row} today={today} />{files(row)}</div>
+          </>) : (
+            <div style={{ display: 'flex', gap: space.sm, alignItems: 'center', flexWrap: 'wrap' }}>
+              <DueChip row={row} today={today} />{files(row)}
+              {row.instrument.nextAction && <span style={{ ...text('caption'), color: colour.inkMuted, overflowWrap: 'anywhere', flex: '1 1 100%' }}>Next: {row.instrument.nextAction}</span>}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}
+const PIPE_COLS = 'minmax(0, 2.2fr) minmax(220px, 2fr) minmax(0, 1.8fr) 96px'
 
 /** What a suggestion from projects@ would change, in words. */
 function SuggestionCard({ s, rows, busy, onApply, onDismiss }) {
@@ -260,6 +475,9 @@ export default function InstrumentSheet({ user, onBack }) {
   const [adding, setAdding] = useState('')
   const [f, setF] = useState({ mac: false, waiting: false, overdue: false, showDone: false, status: '', lead: '', q: '' })
   const [sort, setSort] = useState({ key: 'column', dir: 'asc' })
+  // The pipeline (option B) by default; the spreadsheet stays one tap away on a computer.
+  const [view, setViewState] = useState(() => { try { return localStorage.getItem('tm_instr_view') === 'table' ? 'table' : 'pipeline' } catch { return 'pipeline' } })
+  const setView = v => { setViewState(v); try { localStorage.setItem('tm_instr_view', v) } catch { /* fine */ } }
 
   const load = useCallback(async () => {
     try {
@@ -268,6 +486,11 @@ export default function InstrumentSheet({ user, onBack }) {
     } catch (err) { setError(err.message) }
   }, [call])
   useEffect(() => { load() }, [load])
+  // New files in the instrument folders attached by themselves, once a visit.
+  useEffect(() => {
+    call('/api/meetings/agent?action=instruments', { method: 'POST', body: { op: 'sync' } })
+      .then(out => { if (out?.fileCounts) setData(d => d ? { ...d, fileCounts: out.fileCounts } : d) }).catch(() => {})
+  }, [call])
   // Not while a cell is open — a refresh must never take the box away mid-word.
   useLiveRefresh(() => { if (!editing && !openId && !conflict) load() }, [load, editing, openId, conflict])
 
@@ -283,6 +506,8 @@ export default function InstrumentSheet({ user, onBack }) {
     maker: allRows.filter(r => !r.done && r.column === 'maker').length,
     overdue: allRows.filter(r => isOverdue(r, today)).length
   }), [allRows, today])
+
+  const fileCounts = data?.fileCounts || {}
 
   const replaceItem = item => setData(d => d ? { ...d, items: d.items.map(t => t.id === item.id ? item : t) } : d)
 
@@ -345,6 +570,15 @@ export default function InstrumentSheet({ user, onBack }) {
       <Button variant="secondary" data-check-projects disabled={busy === 'check'} onClick={() => act('check')} style={{ width: 'auto', padding: `${space.sm}px ${space.md}px` }}>
         {busy === 'check' ? 'Reading projects@…' : 'Check projects@ now'}
       </Button>
+      {desktop && (
+        <div role="group" aria-label="View" style={{ display: 'inline-flex', border: border.hairline, borderRadius: radius.pill, overflow: 'hidden' }}>
+          {[['pipeline', 'Pipeline'], ['table', 'Table']].map(([k, l]) => (
+            <button key={k} type="button" data-view={k} aria-pressed={view === k} onClick={() => setView(k)}
+              style={{ ...text('caption'), fontWeight: 650, padding: `${space.xs + 2}px ${space.md}px`, border: 'none', cursor: 'pointer',
+                background: view === k ? colour.navy : colour.surface, color: view === k ? colour.surface : colour.inkMuted }}>{l}</button>
+          ))}
+        </div>
+      )}
       <Button variant="secondary" data-download-register disabled={!rows.length} onClick={() => downloadSheet(rows, today).catch(err => setNotice(err.message))} style={{ width: 'auto', padding: `${space.sm}px ${space.md}px` }}>
         Download as spreadsheet
       </Button>
@@ -402,7 +636,7 @@ export default function InstrumentSheet({ user, onBack }) {
         {!data && !error && <div style={{ display: 'grid', gap: space.sm }}><Skeleton height={44} /><Skeleton height={44} /><Skeleton height={44} /></div>}
         {data && !rows.length && <EmptyState title="Nothing matches" detail="Change the filters, or tick Show done." />}
 
-        {data && rows.length > 0 && desktop && (
+        {data && rows.length > 0 && desktop && view === 'table' && (
           <div data-instrument-table-box style={{ overflow: 'auto', maxHeight: 'calc(100vh - 260px)', border: border.hairline, borderRadius: radius.card, background: colour.surface }}>
             <table data-instrument-table style={{ borderCollapse: 'separate', borderSpacing: 0, minWidth: '100%' }}>
               <thead>
@@ -447,38 +681,17 @@ export default function InstrumentSheet({ user, onBack }) {
           </div>
         )}
 
-        {data && rows.length > 0 && !desktop && (
-          <div data-instrument-cards style={{ display: 'grid', gap: space.sm }}>
-            {rows.map(row => {
-              const t = tintOf(row.column)
-              return (
-                <div key={row.id} data-instrument-row={row.id} onClick={() => setOpenId(row.id)}
-                  style={{ background: colour.surface, border: border.hairline, borderLeft: `4px solid ${t.ink}`, borderRadius: radius.card, padding: space.md, cursor: 'pointer', minWidth: 0, opacity: row.done ? 0.65 : 1 }}>
-                  <div style={{ ...text('bodyStrong'), color: colour.ink, overflowWrap: 'anywhere' }}>{row.task.task}</div>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: space.xs, alignItems: 'center', margin: `${space.xs}px 0` }}>
-                    <CellShow col={SHEET_COLUMNS.find(c => c.key === 'column')} row={row} today={today} />
-                    <span style={{ ...text('caption'), color: colour.inkMuted }}>{first(row.task.assignee)}{othersOn(row.task).length ? ` + ${othersOn(row.task).map(first).join(', ')}` : ''}</span>
-                    {row.instrument.maker && <span style={{ ...text('caption'), color: colour.inkFaint }}>· {row.instrument.maker}</span>}
-                    {isOverdue(row, today) && <span style={{ ...text('caption'), color: colour.danger, fontWeight: 650 }}>· overdue</span>}
-                  </div>
-                  {row.instrument.customer && <div style={{ ...text('caption'), color: colour.inkFaint, overflowWrap: 'anywhere' }}>For {row.instrument.customer}</div>}
-                  {row.instrument.nextAction && <div style={{ ...text('body'), color: colour.inkMuted, overflowWrap: 'anywhere', marginTop: 2 }}>Next: {row.instrument.nextAction}</div>}
-                  {[row.instrument.theirQuote && `Quote ${row.instrument.theirQuote}`, row.instrument.ourPo && row.instrument.ourPo, row.instrument.lastUpdate && `Updated ${row.instrument.lastUpdate}`].filter(Boolean).length > 0 && (
-                    <div style={{ ...text('caption'), color: colour.inkFaint, marginTop: 2, overflowWrap: 'anywhere' }}>
-                      {[row.instrument.theirQuote && `Quote ${row.instrument.theirQuote}`, row.instrument.ourPo && row.instrument.ourPo, row.instrument.lastUpdate && `Updated ${row.instrument.lastUpdate}`].filter(Boolean).join(' · ')}
-                    </div>
-                  )}
-                </div>
-              )
-            })}
-          </div>
+        {data && rows.length > 0 && (!desktop || view === 'pipeline') && (
+          <Pipeline rows={rows} today={today} desktop={desktop} fileCounts={fileCounts}
+            onOpen={setOpenId} onStage={(row, key) => save(row, 'column', key)} />
         )}
 
         {data && addRow}
       </div>
 
       {open && (
-        <RowSheet row={open} staff={staff} today={today} onClose={() => setOpenId(null)}
+        <RowSheet row={open} staff={staff} today={today} onClose={() => setOpenId(null)} user={user} call={call}
+          onCount={(id, n) => setData(d => d ? { ...d, fileCounts: { ...(d.fileCounts || {}), [id]: n } } : d)}
           onSave={(row, key, v) => save(row, key, v)}
           onAlso={(row, list) => save(row, 'alsoAssigned', list)} />
       )}

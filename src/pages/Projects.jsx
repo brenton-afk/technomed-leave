@@ -17,6 +17,7 @@ import TaskSheet from './projects/TaskSheet.jsx'
 import { DIVISIONS, isAssignedTo, peopleOn } from '../projects/model.js'
 import { useIsDesktop } from '../design/viewport.js'
 import Suggested from './projects/Suggested.jsx'
+import { isEngineering } from '../projects/instrumentSheet.js'
 import { editItems } from './projects/Agenda.jsx'
 import { projectsOnAgenda } from '../meetings/model.js'
 import {
@@ -594,6 +595,12 @@ export default function Projects({ user, onBack, onNavigate }) {
 
   /** The board on screen, or nothing when the list is. */
   const board = openId ? allProjects.find(p => p.id === openId) || null : null
+  // An instrument project opens as the pipeline (Brent, 18 Dec 2026: "These
+  // cards don't work for this particular purpose (instruments)"), for the
+  // people who may open it; anyone else keeps the board.
+  useEffect(() => {
+    if (board && isEngineering(board) && openInstruments) { setOpenId(null); openInstruments() }
+  }, [board?.id, Boolean(openInstruments)])
   const openTask = openTaskId ? worklist.find(it => it.id === openTaskId) : null
 
   // Mid-flow beats whatever tab was last tapped. Switching away from a meeting
