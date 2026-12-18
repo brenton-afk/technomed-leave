@@ -75,7 +75,7 @@ import {
   sourceOf, isSameBooking, mergeBookings, isDistributorEmail, alreadyInCalendar, asksForCover, DISTRIBUTOR_REQUEST,
   movedOnCalendar, loanLogisticsTwin, looksLikeBooking, OTHER_SENDER
 } from '../../src/clinicalPlan/bookingSources.js'
-import { systemsInKit, resolveKit } from '../../src/clinicalPlan/systems.js'
+import { systemsInKit, resolveKit, kitScrewSystemFirst } from '../../src/clinicalPlan/systems.js'
 import {
   hourForNewCase, layOutDay, hourToTime, inPreferredOrder
 } from '../../src/clinicalPlan/dayLayout.js'
@@ -706,6 +706,9 @@ async function handleSave(req, res) {
         loanReasons = loanReasonLines({ before: parseLabelledDescription(current.description || '').kit || '',
           after: supplied, hospital: after.hospital || current.location, sameDay })
       }
+      // The pedicle screw system first (Brent, 18 Dec 2026).
+      const ordered = parseLabelledDescription(description).kit
+      if (ordered && kitScrewSystemFirst(ordered) !== ordered) description = setLabelledValue(description, 'kit', kitScrewSystemFirst(ordered))
     }
 
     // Who is allocated (Task 10). Only the week's team leader, or an admin.
@@ -981,6 +984,11 @@ async function writeBooking({ fields: given = {}, date, notes, rep, colorId, att
     // Why a loan, if the case is on one (Toni, 17 Dec 2026).
     notes = notesWithLoanReasons(notes, loanReasonLines({ before: '', after: kit, hospital: fields.hospital, sameDay }))
     if (kit !== String(fields.kit || '')) fields = { ...fields, kit }
+  }
+  // The pedicle screw system first, so the title names it (Brent, 18 Dec 2026).
+  if (fields.kit) {
+    const kit = kitScrewSystemFirst(fields.kit)
+    if (kit !== fields.kit) fields = { ...fields, kit }
   }
 
   // Built through the same writer the edit sheet uses, so a booking created

@@ -690,3 +690,60 @@ export function kitNamesOnly(text) {
   if (!rest && !implants) return { kit: written, note: '' }
   return { kit: named.join(' + '), note: rest ? written : '' }
 }
+
+// ─── The pedicle screw system first (Brent, 18 Dec 2026) ────────────────────
+// "I don't like that diplomat is not being listed first on bookings like Hardy
+// for next week. The pedicle screw system should always be listed first." A
+// PLIF booked from the buttons wrote "Global BMD PLIF + Diplomat", and the
+// title takes the first system, so it read "Hardy GLOBAL BMD PLIF - Dubey".
+// Screw-and-rod systems first, everything else after in the order written.
+const SCREW_SYSTEM = /\b(?:diplomat|mariner(?!\s*outrigger)|firebird|northstar|re\s*line|reform)\b/i
+
+/** Whether a kit entry's name is a pedicle screw (screw-and-rod) system. Pure. */
+export function isScrewSystem(name) {
+  return SCREW_SYSTEM.test(String(name || '').replace(/[([{].*$/, ''))
+}
+
+/** Entries (anything with `.system`) with the screw systems moved first. Pure. */
+export function screwSystemsFirst(entries) {
+  const list = Array.isArray(entries) ? entries : []
+  const screws = list.filter(e => isScrewSystem(e?.system))
+  if (!screws.length || screws.length === list.length) return list
+  return [...screws, ...list.filter(e => !isScrewSystem(e?.system))]
+}
+
+/**
+ * A kit line with its screw systems moved to the front. Split only at the
+ * separators outside brackets (" + ", " / ", " & ", ", "), each part kept
+ * exactly as written, the line's own first separator used to join. A line
+ * with nothing to move comes back unchanged. Pure.
+ */
+export function kitScrewSystemFirst(kit) {
+  const text = String(kit || '')
+  const parts = []
+  const seps = []
+  let depth = 0
+  let start = 0
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if ('([{'.includes(ch)) depth++
+    else if (')]}'.includes(ch)) depth = Math.max(0, depth - 1)
+    else if (depth === 0) {
+      const m = /^(\s+[+/&]\s+|,\s+)/.exec(text.slice(i))
+      if (m) {
+        parts.push(text.slice(start, i))
+        seps.push(m[0])
+        i += m[0].length - 1
+        start = i + 1
+      }
+    }
+  }
+  parts.push(text.slice(start))
+  if (parts.length < 2) return text
+  const firstScrew = parts.findIndex(p => isScrewSystem(p))
+  if (firstScrew <= 0) return text
+  if (!parts.slice(0, firstScrew).some(p => p.trim() && !isScrewSystem(p))) return text
+  const ordered = [...parts.filter(p => isScrewSystem(p)), ...parts.filter(p => !isScrewSystem(p))]
+  const joiner = seps[0]
+  return ordered.map(p => p.trim()).filter(Boolean).join(joiner)
+}
