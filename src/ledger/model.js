@@ -602,13 +602,20 @@ export function resupplyOwed(rows, { today }) {
   return out.sort((a, b) => b.days - a.days)
 }
 
-/** Overdue after this many days with no commission month (Brent, 10 Dec 2026). */
-export const OVERDUE_DAYS = 30
+/**
+ * Toni's commission timing, from her workbook's Comms Owing tab (Brent,
+ * 18 Dec 2026: "follow Toni's spreadsheet for overdue timing and start
+ * date"): not due yet up to 45 days after the case, expected on the next
+ * report up to 75, OVERDUE — chase after that; only cases from 1 January 2026.
+ */
+export const NOT_DUE_DAYS = 45
+export const OVERDUE_DAYS = 75
+export const OWING_FROM = '2026-01-01'
 
 /**
  * Commission owing (admins): a distributor on a past case whose commission
  * month is blank, from the column's own start (Oct 25, Dec 25 for Device and
- * Boost). OVERDUE past 30 days. Pure.
+ * Boost), and never before OWING_FROM. Toni's timing, above. Pure.
  */
 /**
  * Why a distributor named on a case is owed no commission, or '' (Brent,
@@ -651,17 +658,16 @@ export function commissionsOwing(rows, { today, leftOut } = {}) {
     if (!row.date || row.date > today || row.calendar?.cancelled) continue
     for (const d of distributorsOn(row)) {
       const col = COLUMNS.find(c => c.dist === d && c.role === 'comms')
-      if (!col || (col.from && row.date < col.from)) continue
+      if (!col || (col.from && row.date < col.from) || row.date < OWING_FROM) continue
       if (clean(row.f?.[col.key])) continue
       const second = fieldFor(d, 'comms2')
       if (second && clean(row.f?.[second])) continue
       const why = notOwedReason(row, d)
       if (why) { if (leftOut) leftOut.push({ row, dist: d, field: col.key, why }); continue }
       const days = daysBetween(row.date, today)
-      // Toni's three words (Commissions Owing): OVERDUE - chase past 30 days;
-      // a case from an earlier month is expected on the next report; this
-      // month's is not due yet.
-      const status = days > OVERDUE_DAYS ? 'overdue' : row.date.slice(0, 7) < String(today).slice(0, 7) ? 'expect' : 'notdue'
+      // Toni's three words (Commissions Owing): Not due yet, Expect next
+      // report, OVERDUE - chase — by days since the case, as her sheet does.
+      const status = days > OVERDUE_DAYS ? 'overdue' : days > NOT_DUE_DAYS ? 'expect' : 'notdue'
       out.push({ row, dist: d, field: col.key, days, overdue: days > OVERDUE_DAYS, status })
     }
   }

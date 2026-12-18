@@ -4339,7 +4339,7 @@ a case opens in `CaseSheet.jsx`). **Draft**: only `mayUseDraft` (src/draftAccess
   ALL Implants Resupplied is not yes, by distributor, with a per-distributor
   "chased" field (`{dist}Chased`). **Commissions owing** (admins): a distributor on
   a past case with its comms month blank, from the column's own start (Oct 25; Dec
-  25 for Device and Boost), **OVERDUE after 30 days** (`OVERDUE_DAYS`, Brent).
+  25 for Device and Boost), **OVERDUE after 75 days, cases from 1 Jan 2026** (`OVERDUE_DAYS`, `OWING_FROM` — Toni's sheet, 18 Dec 2026).
 - **Storage** (`api/_ledger.js`, `api/_ledgerRoute.js`, `guides.js?ledger=`):
   `ledger:month:{YYYY-MM}` (`undated` for no date) = `{version, cases}` through
   `redisSetBody`; `ledger:meta` (months, last import, counts). A month's read is
@@ -4413,7 +4413,7 @@ billing and invoicing hub directly linked to Xero"; shown to Toni 15 Dec).
   OVERDUE after `RESUPPLY_OVERDUE_DAYS` (14), with Chased. A resupply scan takes
   it off (`withScans`).
 - **Commission owed in Toni's words**: `status` overdue ("OVERDUE — chase",
-  past 30 days) / expect ("Expect next report", an earlier month) / notdue.
+  past 75 days; Expect next report past 45) / expect ("Expect next report", an earlier month) / notdue.
   **An interactive list** (Brent, 16 Dec 2026: "not really useful laid out like
   that"): tabs Overdue — chase / Expect next report / Not due yet / All with
   counts (`data-owing-tab`), a chip per distributor, a search, cases grouped by
@@ -4442,6 +4442,8 @@ something tick are tap buttons (`FilterChips` in `CaseTracker.jsx`,
 `data-filter-hospital` / `data-filter-dist` / `data-filter-needs`), tap again to
 clear; only distributors on the month's cases are offered.
 `ledger/filterButtons.test.jsx`.
+
+**Toni's commission timing** (Brent, 18 Dec 2026: "follow Toni's spreadsheet for overdue timing and start date", from her workbook's Comms Owing tab): `commissionsOwing` counts only cases from `OWING_FROM` (1 Jan 2026), and a case is Not due yet to `NOT_DUE_DAYS` (45) days, Expect next report to `OVERDUE_DAYS` (75), then OVERDUE — chase. This replaces the 30-day rule of 10 Dec and the column starts (Oct 25 / Dec 25) for what is owed; the sales-report check uses the same list.
 
 **Sales reports against every case owed** (Brent, 14 Dec 2026: Toni's
 cross-check of Device's November report found a repeat Boost bill, a doubled

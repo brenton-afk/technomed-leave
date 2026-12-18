@@ -82,9 +82,9 @@ describe('distributors and status', () => {
     expect(backOrders([c])).toHaveLength(1)
     expect(backOrders([{ ...c, f: { ...c.f, allResupplied: 'YES' } }])).toHaveLength(0)
   })
-  it('owes commission from the column start, overdue past 30 days', () => {
-    expect(OVERDUE_DAYS).toBe(30)
-    const owing = commissionsOwing([c], { today: '2026-12-10' })
+  it('owes commission from 1 Jan 2026, overdue past 75 days', () => {
+    expect(OVERDUE_DAYS).toBe(75)
+    const owing = commissionsOwing([c], { today: '2027-01-20' })
     expect(owing.map(o => o.dist)).toEqual(['device', 'e4'])
     expect(owing[0].overdue).toBe(true)
     expect(commissionsOwing([{ ...c, date: '2025-06-01' }], { today: '2026-12-10' })).toHaveLength(0)

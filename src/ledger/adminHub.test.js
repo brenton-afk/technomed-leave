@@ -43,10 +43,13 @@ describe('resupply owed', () => {
 })
 
 describe("commission owed, in Toni's words", () => {
-  it('overdue past 30 days, expect next report for an earlier month, not due this month', () => {
-    const rows = [c('2026-10-20'), c('2026-11-25'), c('2026-12-05')]
+  it('not due to 45 days, expect next report to 75, overdue after (Toni\'s sheet)', () => {
+    const rows = [c('2026-09-25'), c('2026-10-05'), c('2026-10-25'), c('2026-11-05'), c('2026-12-05')]
     const st = Object.fromEntries(commissionsOwing(rows, { today }).map(o => [o.row.date, o.status]))
-    expect(st).toEqual({ '2026-10-20': 'overdue', '2026-11-25': 'expect', '2026-12-05': 'notdue' })
+    expect(st).toEqual({ '2026-09-25': 'overdue', '2026-10-05': 'expect', '2026-10-25': 'expect', '2026-11-05': 'notdue', '2026-12-05': 'notdue' })
+  })
+  it('only cases from 1 January 2026', () => {
+    expect(commissionsOwing([c('2025-12-20'), c('2026-01-02')], { today }).map(o => o.row.date)).toEqual(['2026-01-02'])
   })
 })
 
@@ -65,11 +68,11 @@ describe('commission not owed (16 Dec 2026)', () => {
   it('leaves out a system swapped on the day, n/a resupply and a removal', () => {
     const left = []
     const rows = [
-      c('2025-10-06', { patient: 'Aa', system: 'Diplomat + E4 BMD (Dip changed to Mariner)' }),
-      c('2025-10-08', { patient: 'Bb', system: 'Diplomat + E4 BMD - changed to Mariner' }),
-      c('2025-11-06', { patient: 'Cc', system: 'Diplomat removal' }),
-      c('2025-12-01', { patient: 'Dd', system: 'Diplomat', signusResupply: 'NA - no signus usage' }),
-      c('2025-12-19', { patient: 'Ee', system: 'Diplomat' })
+      c('2026-10-06', { patient: 'Aa', system: 'Diplomat + E4 BMD (Dip changed to Mariner)' }),
+      c('2026-10-08', { patient: 'Bb', system: 'Diplomat + E4 BMD - changed to Mariner' }),
+      c('2026-11-06', { patient: 'Cc', system: 'Diplomat removal' }),
+      c('2026-12-01', { patient: 'Dd', system: 'Diplomat', signusResupply: 'NA - no signus usage' }),
+      c('2026-12-09', { patient: 'Ee', system: 'Diplomat' })
     ]
     const list = commissionsOwing(rows, { today: today2, leftOut: left })
     const keys = list.map(o => `${o.row.f.patient}:${o.dist}`)
