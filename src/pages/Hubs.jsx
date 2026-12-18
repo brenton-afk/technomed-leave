@@ -209,8 +209,8 @@ export function OfficeHub({ user, onNavigate, treasury = false, events = false }
             and commissions are inside it. Someone let into the Case tracker who
             is not an office admin still gets it here. */}
         {office ? (
-          <NavGroup label="Admin">
-            <NavCard icon={IconChart} label="Admin hub" tint="navy"
+          <NavGroup label="Business operations hub">
+            <NavCard icon={IconChart} label="Business operations hub" tint="navy"
               detail="Case tracker, resupply, billing, commission, invoices and Xero — all in one place" onClick={go({ tab: 'office', sub: 'adminhub' })} />
           </NavGroup>
         ) : caseTracker && (

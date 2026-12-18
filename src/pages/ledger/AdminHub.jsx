@@ -80,7 +80,7 @@ export default function AdminHub({ user, onBack, onNavigate }) {
 
   return (
     <Page>
-      <Header eyebrow="Office" title="Admin hub" onBack={onBack}
+      <Header eyebrow="Office" title="Business operations hub" onBack={onBack}
         subtitle="Cases, resupply, billing and invoicing — one place, live" />
       <Body>
         {error && <Banner tone="danger">{error}</Banner>}

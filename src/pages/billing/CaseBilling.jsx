@@ -82,7 +82,7 @@ export default function CaseBilling({ user, onBack, onOpenInvoices }) {
   const t = data?.totals
   return (
     <Page className={desktop ? 'tm-wide' : ''}>
-      <Header eyebrow="Admin hub" title="Case billing" onBack={onBack} compact
+      <Header eyebrow="Business operations hub" title="Case billing" onBack={onBack} compact
         subtitle="Every usage line priced from the distributor price lists" />
       <Body>
         {/* Invoices, POs and quotes live with Case billing (Brent, 16 Dec 2026). */}

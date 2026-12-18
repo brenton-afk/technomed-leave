@@ -4391,6 +4391,7 @@ billing and invoicing hub directly linked to Xero"; shown to Toni 15 Dec).
   failed, and `readXero` now shows Xero's `Detail` / `Title`.
   **Update the draft in Xero** (Brent, same day: the December test draft had to be refreshed): when the month's one invoice in Xero is still a DRAFT, `data-brainlab-refresh` (asked once) → `brainlab-invoice` with `refresh: true` → `updateDraftInvoice` replaces its lines, date and due date in place, same number; anything past draft is never touched — delete it in Xero to start again.
   `api/brainlabInvoiceDraft.test.js`.
+- **Named Business operations hub** (Toni, 18 Dec 2026: "replace 'ADMIN' and 'Admin hub' with BUSINESS OPERATIONS HUB"): Office's group and card, the hub's own title and the eyebrow of the screens opened from it. Code names (`adminhub`, `AdminHub.jsx`) are unchanged.
 - **Office → Admin hub** (`sub: 'adminhub'`, `pages/ledger/AdminHub.jsx`,
   `ledger=hub` → `store.hub`, one read): the flow (booking → usage → resupply →
   billing → sales report → commission), tiles for Resupply owed (overdue,

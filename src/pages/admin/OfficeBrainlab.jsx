@@ -9,7 +9,7 @@ import BrainlabInvoice from './BrainlabInvoice.jsx'
 export default function OfficeBrainlab({ user, onBack }) {
   return (
     <Page>
-      <Header eyebrow="Admin hub" title="Brainlab invoice" onBack={onBack} />
+      <Header eyebrow="Business operations hub" title="Brainlab invoice" onBack={onBack} />
       <Body><BrainlabInvoice user={user} /></Body>
     </Page>
   )

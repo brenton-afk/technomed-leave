@@ -57,7 +57,7 @@ describe('bottom navigation', () => {
     signIn(ADMIN)
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Office' }))
-    expect(screen.getByText('Admin hub')).toBeInTheDocument()
+    expect(screen.getAllByText('Business operations hub').length).toBeGreaterThan(0)
     expect(screen.queryByText('Invoices & quotes')).not.toBeInTheDocument()
     expect(screen.getByText('Staff PINs')).toBeInTheDocument()
   })
@@ -67,7 +67,7 @@ describe('bottom navigation', () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Office' }))
     expect(screen.getByText('Policies & procedures')).toBeInTheDocument()
-    expect(screen.queryByText('Admin hub')).not.toBeInTheDocument()
+    expect(screen.queryByText('Business operations hub')).not.toBeInTheDocument()
     expect(screen.queryByText('Staff PINs')).not.toBeInTheDocument()
   })
 
