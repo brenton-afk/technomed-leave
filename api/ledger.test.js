@@ -111,6 +111,24 @@ describe('ledger route', () => {
     await handleLedger({ query: { ledger: 'access' } }, r, { email: 'aimee@technomed.com.au' }, {})
     expect(r.statusCode).toBe(404)
   })
+  it('only Brent, Erin and Toni, even with DRAFT_OPEN on', async () => {
+    const was = process.env.DRAFT_OPEN
+    process.env.DRAFT_OPEN = 'on'
+    try {
+      for (const email of ['mat@technomed.com.au', 'ben@technomed.com.au']) {
+        const r = res()
+        await handleLedger({ query: { ledger: 'access' } }, r, { email }, {})
+        expect(r.statusCode).toBe(404)
+      }
+      for (const email of ['brenton@technomed.com.au', 'erin@technomed.com.au', 'toni@technomed.com.au']) {
+        const r = res()
+        await handleLedger({ query: { ledger: 'access' } }, r, { email }, {})
+        expect(r.body).toEqual({ ok: true, isAdmin: true })
+      }
+    } finally {
+      if (was === undefined) delete process.env.DRAFT_OPEN; else process.env.DRAFT_OPEN = was
+    }
+  })
   it('answers Brent, and keeps commissions and import to admins', async () => {
     const r = res()
     await handleLedger({ query: { ledger: 'access' } }, r, { email: 'brenton@technomed.com.au' }, {})

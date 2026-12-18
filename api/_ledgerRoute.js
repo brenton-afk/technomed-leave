@@ -1,13 +1,14 @@
 // ─── Case tracker route (Brent, 10 Dec 2026) ─────────────────────────────────
 // api/guides.js?ledger= — access | list | backorders | owing | export | save | brainlab | import | sales-report | mark-invoiced.
-// Only people `mayUseDraft` lets in (src/draftAccess.js); everyone else gets
-// the same plain 404 as a missing route. Admin fields (POs, commission months,
+// Only Brent, Erin and Toni — admins and office admins (isOfficeAdmin; Brent,
+// 18 Dec 2026: "just toni erin and me should have access to business ops"),
+// whatever DRAFT_OPEN says; everyone else gets the same plain 404 as a
+// missing route. Admin fields (POs, commission months,
 // ALL PO's, Case billed, the RHH proforma / recs / quote) are left out of every
 // answer to a non-admin by forViewer, and refused on save. isAdmin is read
 // from staffConfig.js on every request.
 
 import { STAFF } from '../src/staffConfig.js'
-import { mayUseDraft } from '../src/draftAccess.js'
 import { isOfficeAdmin } from '../src/officeAccess.js'
 import { ledgerStore } from './_ledger.js'
 
@@ -15,7 +16,7 @@ export async function handleLedger(req, res, session, store = ledgerStore()) {
   const staff = STAFF.find(s => s.email === session?.email)
   // Office admins (Toni, 15 Dec 2026) see it whole, admin columns included.
   const office = isOfficeAdmin(session.email)
-  if (!staff || !(mayUseDraft(session.email) || office)) return res.status(404).json({ error: 'Not found' })
+  if (!staff || !office) return res.status(404).json({ error: 'Not found' })
   const isAdmin = Boolean(staff.isAdmin || office)
   const by = staff.firstName || staff.name
   const what = String(req.query.ledger)
