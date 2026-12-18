@@ -3,7 +3,7 @@ import {
 } from './parse.js'
 import { brainlabFromKit } from './attendance.js'
 import { toDateStr } from './week.js'
-import { systemsInKit } from './systems.js'
+import { systemsInKit, kitNamesOnly } from './systems.js'
 
 /** A cell that is a UR number, a date of birth or a bare count — never a kit. */
 function isIdentifierCell(cell) {
@@ -50,9 +50,22 @@ export function parseListDate(text) {
  * the same cell are dropped here rather than downstream, so nothing that
  * reaches the rest of the app has ever held them.
  */
+// Operation words and acronyms written in capitals are not surnames (Brent,
+// 18 Dec 2026: "ACDF C4/5" was read as a patient called Acdf, and "VNS
+// generator replacement" as one called Vns).
+const NOT_A_SURNAME = /^(?:ACDF|ACCF|ALIF|PLIF|TLIF|XLIF|OLIF|LLIF|PSF|PCF|ORIF|MIS|VNS|DBS|EVD|VP|VPS|FESS|ETV|ASD|PJK|ROMW|SIJ|CSF|EVAC|DNO|LP|TBA|TBC|NIL|NAV|AIRO|DTBV|CBM|DBM)$/
+const OPERATION_WORDS = /\b(?:replacement|fixation|fixtion|fusion|laminectomy|decompression|discectomy|generator|removal|revision|extension|biopsy|craniotomy|insertion|exchange|washout|screws?)\b/i
+const SPINAL_LEVEL = /\b[CTLS]\d{1,2}\s*[/-]\s*[CTLS]?\d/i
+
 export function readPatientCell(text) {
-  const raw = String(text || '').trim()
+  // A UR number written before the name (Toby, 18 Dec 2026: "<UR> SURNAME,
+  // Given") is not part of it — the name after it still is the patient.
+  const raw = String(text || '').trim().replace(/^[\d\s/.:-]+(?=[A-Za-z])/, '')
   if (!raw) return null
+  if (SPINAL_LEVEL.test(raw) || OPERATION_WORDS.test(raw)) return null
+  // "Surname, Given": a surname in ordinary case, a comma, then a given name.
+  const comma = /^([A-Z][a-z'’]+(?:[ -](?:[A-Z][a-z'’]+|[a-z]{1,3}))*),\s*[A-Z][a-z]+/.exec(raw)
+  if (comma && !systemsInKit(comma[1]).length) return sanitisePatient(comma[1], { known: comma[1] })
   // Three or more upper-case letters. Two was not enough: "KT Lonestar" is a
   // kit, and it was being read as a patient called Kt — which then took the real
   // patient's place on the case and pushed the surname into the procedure. A
@@ -72,6 +85,7 @@ export function readPatientCell(text) {
   if (!m) return null
   const words = m[1].split(/\s+/)
   if (words[0].length < 3 && !isBareParticle(words[0])) return null
+  if (words.some(w => NOT_A_SURNAME.test(w.replace(/[’']/g, '')))) return null
   // A cell that is only a heading word is not a patient.
   if (['THEATRE', 'LIST', 'NEUROSURGERY', 'ORTHOPAEDICS', 'KIT', 'DOB'].includes(words[0])) return null
   // Never more than four words; past that it is not a name in this column.
@@ -169,20 +183,24 @@ export function parseTheatreList({ html, text } = {}) {
     const left = cells.slice(0, patientIndex).reverse()
       .filter(cell => cell && !NOISE.test(cell) && !readSurgeonCell(cell) && !isIdentifierCell(cell))
     const rest = cells.slice(patientIndex + 1).filter(cell => cell && !NOISE.test(cell))
-    const kit = left.find(namesSystem) || rest.find(namesSystem) || left[0] || ''
+    const kitCell = left.find(namesSystem) || rest.find(namesSystem) || left[0] || ''
     const after = cells.slice(patientIndex + 1)
       .map(cell => stripIdentifiers(cell))
       .filter(cell => cell && !NOISE.test(cell) && !/^\d+$/.test(cell))
     const procedure = after.sort((a, b) => b.length - a.length)[0] || ''
 
     // "BLabs no F2F required": Brainlab, and nobody needed. See attendance.js.
-    const read = brainlabFromKit(stripIdentifiers(kit))
+    const read = brainlabFromKit(stripIdentifiers(kitCell))
+    // Only the systems named are the kit; the cell as written is the note.
+    const named = kitNamesOnly(read.kit)
+    const note = [named.note, read.attendance ? 'No F2F required' : ''].filter(Boolean).join('\n')
     cases.push({
       date,
       patient,
       surgeon,
-      kit: read.kit,
-      ...(read.attendance ? { attendance: read.attendance, note: 'No F2F required' } : {}),
+      kit: named.kit,
+      ...(read.attendance ? { attendance: read.attendance } : {}),
+      ...(note ? { note } : {}),
       procedure,
       theatre,
       hospital: 'RHH',

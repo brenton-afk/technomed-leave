@@ -1130,6 +1130,7 @@ system written elsewhere on the row (the procedure). And `assumedKit` takes
 one system written in the operation or notes (`writtenSystems` in
 `deduceKit.js` — what is in situ, existing or being removed left out) over the
 surgeon's preference, "written in the booking". `clinicalPlan/writtenKit.test.js`.
+**Patients are names, kits are systems** (Brent, 18 Dec 2026, the same email: "Only actual kit names should be included as kit. The portal should not confuse patient names or other details as kits"). Toby had put the UR before the name in the patient cell, so `readPatientCell` skipped it and read "ACDF C4/5" as a patient called Acdf — the booking went out to KT as patient Acdf, with the real patient's name in the kit. Now a leading number is taken off the patient cell; a cell with a spinal level or an operation word, or a capitalised acronym (`NOT_A_SURNAME`: ACDF, VNS, PLIF …), is never a patient; a "Surname, Given" name in ordinary case is (it had been missed). `kitNamesOnly` in `systems.js` keeps only the systems named (with Open / MIS, and navigation only where written) on the kit line and puts the cell as written in the note — used by `parseTheatreList` and `cleanCase` in `_readBookingDocument.js` ("Kit as written: …"). `clinicalPlan/writtenKit.test.js`.
 **KT is the distributor, never a system** (Brent, 6 Nov 2026): `resolveKit`
 drops "KT"/"KT Medical" from a kit line, so "KT Lonestar" is Lonestar and a
 kit of only "KT" is empty — and a JPW ACDF then assumes Lonestar.

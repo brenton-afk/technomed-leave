@@ -619,3 +619,33 @@ export function systemsInKit(kit) {
   // product is known, so name it.
   return found.map(name => (name === 'E4 Cages' ? e4 : name))
 }
+
+// ─── Only kit names on the kit line (Brent, 18 Dec 2026) ─────────────────────
+// "Only actual kit names should be included as kit. The portal should not
+// confuse patient names or other details as kits." A free-text kit cell from a
+// theatre list ("Diplomat open Everest insitu - removal tray coming over …",
+// "Trauma ACDF Shoreline") becomes the systems it names; the cell as written
+// goes to the note, so nothing said is lost. A cell that names no system and
+// no navigation is no kit at all — it is all note.
+const KIT_FILLER = /\b(?:open|mis|loan|consignment|kits?|sets?|and|plus|with|the|tm|kt)\b|[+/&,;()\-]/gi
+// Navigation only where it is written — never what the rules would infer.
+const WRITTEN_NAVIGATION = /\b(?:airo(?:\s*\+\s*curve)?|brain\s*labs?|blabs|curve|vario\s*guide(?:\s*[12](?:\.0)?)?|stealth|o-?arm|navigation)\b/gi
+
+export function kitNamesOnly(text) {
+  const written = String(text || '').replace(/\s{2,}/g, ' ').trim()
+  if (!written) return { kit: '', note: '' }
+  const systems = findSystems(written).map(s => {
+    // "Mariner open", "Mariner MIS": the variant said after the name is part of it.
+    const after = written.slice(s.index + s.matched.length).match(/^\s+(open|mis)\b/i)
+    return after ? written.slice(s.index, s.index + s.matched.length + after[0].length) : s.matched
+  })
+  const navigation = written.match(WRITTEN_NAVIGATION) || []
+  if (!systems.length) {
+    return navigation.length ? { kit: written, note: '' } : { kit: '', note: written }
+  }
+  let rest = written
+  for (const s of [...systems, ...navigation]) rest = rest.replace(s, ' ')
+  rest = rest.replace(KIT_FILLER, ' ').replace(/\s+/g, ' ').trim()
+  if (!rest) return { kit: written, note: '' }
+  return { kit: [...systems, ...navigation].map(x => x.trim()).join(' + '), note: written }
+}

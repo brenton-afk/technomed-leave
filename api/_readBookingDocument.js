@@ -1,6 +1,6 @@
 import { askClaude } from './_anthropic.js'
 import { stripIdentifiers, normaliseSurgeon, surnameFromField } from '../src/clinicalPlan/parse.js'
-import { systemsInKit, resolveKit } from '../src/clinicalPlan/systems.js'
+import { systemsInKit, resolveKit, kitNamesOnly } from '../src/clinicalPlan/systems.js'
 import { withoutPreOpNoise } from '../src/clinicalPlan/preOpNoise.js'
 import { sniffMediaType } from './_gmail.js'
 import { brainlabFromKit } from '../src/clinicalPlan/attendance.js'
@@ -44,7 +44,9 @@ For each case return:
   surgeon     the surgeon's surname as written
   date        the date of surgery as YYYY-MM-DD
   procedure   what is being done, e.g. "L5/S1 PLIF", "C4/5, C5/6 ACDF"
-  kit         the implant system or systems named, exactly as written
+  kit         the implant system or systems named, and nothing else — never a
+              patient's name, a UR number, an operation or a request; anything
+              else said about the kit goes in note
   hospital    RHH for Royal Hobart, CLV for Calvary Lenah Valley, else ""
   theatre     theatre number if stated, else ""
   note        anything else that matters: a second surgeon, urgency, a request
@@ -97,7 +99,9 @@ function cleanCase(raw) {
   // "BLabs no F2F required" → kit BRAINLAB and No F2F, the same reading as the
   // RHH list parser. See brainlabFromKit.
   const brainlab = brainlabFromKit(stripIdentifiers(String(raw?.kit || '')))
-  const kit = resolveKit(brainlab.kit, String(raw?.procedure || ''))
+  // Only system names are the kit (Brent, 18 Dec 2026); the rest is a note.
+  const named = kitNamesOnly(brainlab.kit)
+  const kit = resolveKit(named.kit, String(raw?.procedure || ''))
 
   return {
     // Through the same cleaner the calendar uses, rather than a private
@@ -118,7 +122,8 @@ function cleanCase(raw) {
     // the note is exactly where it ends up when the model is being helpful.
     note: [withoutPreOpNoise(
       stripIdentifiers(String(raw?.note || '')).split(/\n|;\s*|(?<=\.)\s+(?=[A-Z])/)
-    ).join(' ').trim(), brainlab.attendance ? 'No F2F required' : ''].filter(Boolean).join('\n'),
+    ).join(' ').trim(), named.note ? `Kit as written: ${named.note}` : '',
+    brainlab.attendance ? 'No F2F required' : ''].filter(Boolean).join('\n'),
     ...(brainlab.attendance ? { attendance: brainlab.attendance } : {}),
     // The email calls the case off (Brent, 9 Nov 2026: "pt Nichols on 17/11/26
     // has been cancelled but the portal can't see it").
