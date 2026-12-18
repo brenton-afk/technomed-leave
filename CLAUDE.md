@@ -2363,7 +2363,7 @@ booking under the loan trail — "Are you holding onto the kit for pt …?" (Yes
 hold it and tell them / No), "Needed again tomorrow — put priority tags on
 the trays" (Priority tags on), and with nothing ahead "What's happening with
 the kit after the case?" (Back to E4 Surgical — tell Calvary loans / no email).
-**Never a case later the same day** (Brent, 16 Dec 2026: Freshney then Salter — "the team will just utilise another kit on shelf … we wouldn't be able to turn instruments around"): `afterCase` looks only at bookings from the next day on, for loan and consignment kits alike. **A borrowed variant is wanted only by the same variant** (Brent, 4 Dec 2026:
+**Never before the case** (Brent, 18 Dec 2026: Mat answered it on Monday's booking on the Friday and "Mariner Outrigger … finished with — back to Calvary" went to RHH loans before the case): Edit booking shows the card only once the case day has come (`originalWhen.date <= todayStr()`), `action=kit-after` POST refuses a case still ahead (409 `notYet`, nothing kept or drafted), and an answer given before the case day is not read back. `api/kitAfterNotYet.test.js`. **Never a case later the same day** (Brent, 16 Dec 2026: Freshney then Salter — "the team will just utilise another kit on shelf … we wouldn't be able to turn instruments around"): `afterCase` looks only at bookings from the next day on, for loan and consignment kits alike. **A borrowed variant is wanted only by the same variant** (Brent, 4 Dec 2026:
 the Mariner Open tray borrowed from RHH was lined up for the next Calvary
 Mariner MIS case and asked to tell Sharon — "Mariner MIS is now consigned to
 calvary"). In `afterCase`, a variant the hospital does not hold (`consignedAt`

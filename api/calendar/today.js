@@ -3,7 +3,7 @@ import { hiddenProjectIdsFor } from '../_privateBoard.js'
 import { CAL_VERSION_KEY } from '../_googleCalendar.js'
 import { settleTask } from '../_taskDone.js'
 import {
-  TZ, zonedCivil, addCivilDays, zonedToInstant, toDateStr, parseDateStr
+  TZ, zonedCivil, addCivilDays, zonedToInstant, toDateStr, parseDateStr, todayStr
 } from '../../src/clinicalPlan/week.js'
 import {
   getGoogleToken, getCalendarId, CALENDAR_SCOPE_READONLY, CALENDAR_SCOPE_WRITE,
@@ -3125,6 +3125,13 @@ async function handleKitAfter(req, res) {
       return set ? { ...k, kitId: set.id, kitName: set.name } : k
     })
     const caseOut = { id: theCase.id, patient: theCase.patient, surgeon: theCase.surgeon, date: theCase.date, hospital: theCase.hospital }
+    // Nothing is decided about a kit after a case that has not happened
+    // (Brent, 18 Dec 2026: a "back to Calvary" email went to RHH loans three
+    // days before the case). An answer given before the case day is not kept.
+    const notYet = theCase.date > todayStr()
+    if (req.method === 'POST' && notYet && !body.swapWith) {
+      return res.status(409).json({ error: 'The case has not happened yet — answer this on the day or after it.', notYet: true })
+    }
     if (req.method !== 'POST') {
       const saved = kits.length ? await redis('mget', ...kits.map(k => kitAfterKey(theCase.id, k.key))).catch(() => []) : []
       // Ben, 24 Nov 2026: "Maybe a toggle 'which patient was this actually
@@ -3132,6 +3139,7 @@ async function handleKitAfter(req, res) {
       return res.status(200).json({ case: caseOut, kits: kits.map((k, i) => {
         let decision = null
         try { decision = saved?.[i] ? JSON.parse(saved[i]) : null } catch { decision = null }
+        if (decision?.at && todayStr(new Date(decision.at)) < theCase.date) decision = null
         return { ...k, decision, others: swapCandidates(theCase, ahead, k.system) }
       }) })
     }

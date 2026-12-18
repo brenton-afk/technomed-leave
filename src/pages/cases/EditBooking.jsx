@@ -1342,7 +1342,10 @@ export default function EditBooking({
                 {loaded?.id && <LoanTrail eventId={loaded.id} user={user} />}
                 {/* Turn a loan kit around for the next case, or send it back
                     (Brent, 21 Nov 2026). Shows nothing without a loan kit. */}
-                {loaded?.id && originalWhen?.date && <KitAfterCase user={user} id={loaded.id} date={originalWhen.date} title="The kit after this case" />}
+                {/* Only once the case day has come (Brent, 18 Dec 2026: Mat answered it on
+                    Monday's booking on the Friday and a "finished with — back to
+                    Calvary" email went to RHH loans before the case). */}
+                {loaded?.id && originalWhen?.date && originalWhen.date <= todayStr() && <KitAfterCase user={user} id={loaded.id} date={originalWhen.date} title="The kit after this case" />}
 
                 {/* ── How this surgeon likes the room ──
                     
