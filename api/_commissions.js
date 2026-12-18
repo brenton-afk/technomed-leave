@@ -144,3 +144,29 @@ export async function commissionWorkbook(run, person) {
   ws.getColumn(8).width = 30
   return Buffer.from(await wb.xlsx.writeBuffer())
 }
+
+// ─── Forecast from the bookings (Brent, 18 Dec 2026) ─────────────────────────
+// Cases still to be done, or done and not yet billed, priced from what similar
+// cases have billed (the portal's filed usage at the price lists). See
+// src/commissions/forecast.js. Read-only: nothing is written anywhere.
+export async function commissionForecast({ from, to, today = todayStr() } = {}) {
+  const day = /^\d{4}-\d{2}-\d{2}$/
+  if (!day.test(String(from || '')) || !day.test(String(to || '')) || from > to) throw Object.assign(new Error('Which dates?'), { status: 400 })
+  if ((Date.parse(to) - Date.parse(from)) / 864e5 > 120) throw Object.assign(new Error('Four months at most'), { status: 400 })
+  const [{ casesBetween }, { loadPriceBook }, { getUsageRecordsBulk }, { indexPriceBook }, forecast] = await Promise.all([
+    import('./_brainlabMonth.js'), import('./_priceStore.js'), import('./_redis.js'),
+    import('../src/usagePriceCheck.js'), import('../src/commissions/forecast.js')
+  ])
+  const [cases, book, records, rules] = await Promise.all([casesBetween(from, to), loadPriceBook(), getUsageRecordsBulk(600), getRules()])
+  const index = indexPriceBook(book)
+  const rates = {}
+  const labels = {}
+  for (const r of DEFAULT_RULES.rows) { rates[r.id] = r.tmRate; labels[r.id] = r.label }
+  for (const r of rules.rows || []) { if (Number.isFinite(Number(r.tmRate))) rates[r.id] = Number(r.tmRate); labels[r.id] = r.label || labels[r.id] }
+  const samples = forecast.learnModel(records, book, index)
+  const rows = forecast.forecastCases(cases, { samples, records, book, index, rates, today })
+  const totals = forecast.forecastTotals(rows)
+  const people = totals.months.map(m => ({ month: m.key, people: forecast.peopleShare(m, rules.people) }))
+  const learned = Object.fromEntries(Object.entries(samples).map(([k, v]) => [k, v.length]))
+  return { from, to, today, cases: rows, ...totals, people, rates, labels, learned, priceListRead: Boolean(book?.meta?.readAt || Object.keys(book?.lists || {}).length) }
+}

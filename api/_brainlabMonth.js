@@ -26,6 +26,11 @@ export const validMonth = m => /^\d{4}-(0[1-9]|1[0-2])$/.test(String(m || ''))
 /** The month's bookings, read the way the week reads them. */
 export async function monthCases(month) {
   const { from, to } = monthBounds(month)
+  return casesBetween(from, to)
+}
+
+/** Bookings from one day to another (YYYY-MM-DD, inclusive), read the way the week reads them. */
+export async function casesBetween(from, to) {
   const token = await getGoogleToken(CALENDAR_SCOPE_READONLY)
   const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(getCalendarId())}/events`
     + `?timeMin=${encodeURIComponent(`${from}T00:00:00+11:00`)}`
