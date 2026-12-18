@@ -5148,7 +5148,7 @@ sheet the viewer may see; click a cell and type, Enter saves and goes down,
 Tab right (Shift+Tab left), Esc puts it back; the portal's words in grey
 italics until typed over, clearing brings them back; each cell through
 `ledger=save` against the value shown (409 → Use theirs / Keep mine).
-`api/resupplyNotReceived.test.js`, `src/ledger/resupplyTracking.test.js`,
+The sheet keeps the Open button, the date and the patient fixed on the left while it scrolls right (`FROZEN` in `SheetGrid.jsx`; `borderSpacing: 0` separate borders, since collapsed borders do not move with sticky cells), every row the same height (two lines, the whole text in the cell's tooltip and edit box), each row in its surgeon's tracker wash with a bar on the left (`colourOf`, CaseTracker's `caseColours`). `api/resupplyNotReceived.test.js`, `src/ledger/resupplyTracking.test.js`,
 `src/pages/resupplyLineStatus.test.jsx`, `src/pages/ledger/sheetGrid.test.jsx`.
 **Past resupplies** (Brent, 16 Dec 2026: "a tracker in the resupply scanner
 … look at resupply documents that were scanned into the portal … a bit like

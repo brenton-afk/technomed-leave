@@ -189,7 +189,7 @@ export default function CaseTracker({ user, onBack, startTab = 'cases' }) {
             {data && !data.imported && isAdmin && (
               <Banner tone="info" action={<Button onClick={importNow} disabled={busy === 'import'} data-ledger-import style={{ width: 'auto' }}>{busy === 'import' ? 'Importing… up to a minute' : 'Import from Dropbox'}</Button>}>
                 Toni's booking spreadsheet has not been brought in yet. Import reads every row of Bookings in
-                /Admin/Bookings/Spine_Booking_Doc_Reconciliation.xlsx once; from then on, changes are made here.
+                her newest booking spreadsheet in /Admin/Bookings once; from then on, changes are made here.
                 Cases on the bookings calendar show already.
               </Banner>
             )}
@@ -210,7 +210,7 @@ export default function CaseTracker({ user, onBack, startTab = 'cases' }) {
                   <FilterButton on={view === 'sheet'} onClick={() => setView('sheet')} data-view="sheet">Spreadsheet — edit cells</FilterButton>
                 </div>
                 {view === 'sheet'
-                  ? <SheetGrid rows={rows} isAdmin={isAdmin} call={call} onSaved={saved} onOpen={openCase} />
+                  ? <SheetGrid rows={rows} isAdmin={isAdmin} call={call} onSaved={saved} onOpen={openCase} colourOf={caseColours} />
                   : <CaseTable rows={rows} today={today} isAdmin={isAdmin} onOpen={openCase} />}
               </>
               : <><SurgeonKey rows={others} chosen={surgeon} onChoose={setSurgeon} /><CaseCards rows={rows} today={today} isAdmin={isAdmin} onOpen={openCase} /></>)}

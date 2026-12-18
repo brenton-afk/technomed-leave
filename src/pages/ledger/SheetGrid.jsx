@@ -34,7 +34,12 @@ export function nextCell({ row, col }, key, shift, rows, cols) {
 
 const seedOf = row => ({ eventId: row.eventId, date: row.date, ...Object.fromEntries(['patient', 'procedure', 'system', 'supply', 'hospital', 'surgeon'].map(k => [k, shown(row, k)])) })
 
-export default function SheetGrid({ rows, isAdmin, call, onSaved, onOpen }) {
+// The open button, the date and the patient stay in view while the sheet
+// scrolls right, so every row can still be told apart (Brent, 18 Dec 2026).
+const OPEN_W = 56
+const FROZEN = { date: { left: OPEN_W, width: 104 }, patient: { left: OPEN_W + 104, width: 150 } }
+
+export default function SheetGrid({ rows, isAdmin, call, onSaved, onOpen, colourOf }) {
   const cols = sheetColumns(isAdmin)
   const [edit, setEdit] = useState(null)       // { row, col, draft }
   const [conflict, setConflict] = useState(null) // { row, field, mine, theirs }
@@ -89,7 +94,9 @@ export default function SheetGrid({ rows, isAdmin, call, onSaved, onOpen }) {
 
   const th = { ...text('micro'), color: colour.inkFaint, textTransform: 'uppercase', textAlign: 'left', padding: '6px 8px', borderBottom: border.hairline, borderRight: border.hairlineSoft, position: 'sticky', top: 0, background: colour.surface, minWidth: 120, maxWidth: 220, verticalAlign: 'bottom', zIndex: 1 }
   const td = { padding: 0, borderBottom: border.hairlineSoft, borderRight: border.hairlineSoft, verticalAlign: 'top', minWidth: 120, maxWidth: 260 }
-  const cellText = { ...text('caption'), display: 'block', padding: '6px 8px', minHeight: 30, whiteSpace: 'pre-wrap', wordBreak: 'break-word', cursor: 'text' }
+  // Two lines at most, so every row is the same height; the whole text is in the cell's tooltip and the edit box.
+  const cellText = { ...text('caption'), display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', padding: '6px 8px', height: 44, boxSizing: 'border-box', lineHeight: '16px', wordBreak: 'break-word', cursor: 'text' }
+  const frozen = (key, bg, head) => FROZEN[key] ? { position: 'sticky', left: FROZEN[key].left, minWidth: FROZEN[key].width, maxWidth: FROZEN[key].width, zIndex: head ? 3 : 1, background: bg, boxShadow: key === 'patient' ? `1px 0 0 ${colour.line || '#dde3ea'}` : undefined } : {}
 
   return (
     <div data-ledger-sheet>
@@ -102,15 +109,19 @@ export default function SheetGrid({ rows, isAdmin, call, onSaved, onOpen }) {
         </div>
       )}
       <div style={{ background: colour.surface, border: border.hairline, borderRadius: radius.card, overflow: 'auto', maxHeight: '75dvh' }}>
-        <table style={{ borderCollapse: 'collapse', minWidth: cols.length * 120 }}>
+        <table style={{ borderCollapse: 'separate', borderSpacing: 0, minWidth: cols.length * 120 }}>
           <thead><tr>
-            <th style={{ ...th, minWidth: 40 }} />
-            {cols.map(c => <th key={c.key} style={th}>{c.header.trim()}</th>)}
+            <th style={{ ...th, minWidth: OPEN_W, maxWidth: OPEN_W, left: 0, zIndex: 3 }} />
+            {cols.map(c => <th key={c.key} style={{ ...th, ...frozen(c.key, colour.surface, true) }}>{c.header.trim()}</th>)}
           </tr></thead>
           <tbody>
-            {rows.map((r, ri) => (
-              <tr key={r.id} data-sheet-row={r.id}>
-                <td style={{ ...td, minWidth: 40 }}>
+            {rows.map((r, ri) => {
+              const tint = colourOf?.(r)
+              // An opaque wash: frozen cells must hide what scrolls beneath them.
+              const bg = tint?.wash || colour.surface
+              return (
+              <tr key={r.id} data-sheet-row={r.id} style={{ background: bg }}>
+                <td style={{ ...td, minWidth: OPEN_W, maxWidth: OPEN_W, position: 'sticky', left: 0, zIndex: 1, background: bg, boxShadow: tint ? `inset 4px 0 0 ${tint.bar}` : undefined }} data-sheet-bar={tint ? 'yes' : undefined}>
                   <button type="button" aria-label="Open the case" data-sheet-open onClick={() => onOpen(r)}
                     style={{ border: 'none', background: 'transparent', color: colour.accentDeep, cursor: 'pointer', padding: '6px 8px', ...text('caption') }}>Open</button>
                 </td>
@@ -119,14 +130,14 @@ export default function SheetGrid({ rows, isAdmin, call, onSaved, onOpen }) {
                   const typed = r.f?.[c.key] || ''
                   const auto = !typed && r.auto?.[c.key]?.value
                   return (
-                    <td key={c.key} data-sheet-cell={c.key} style={{ ...td, outline: editing ? `2px solid ${colour.accent}` : 'none', outlineOffset: -2 }}
+                    <td key={c.key} data-sheet-cell={c.key} style={{ ...td, ...frozen(c.key, bg), outline: editing ? `2px solid ${colour.accent}` : 'none', outlineOffset: -2 }}
                       onClick={() => !editing && begin(ri, ci)}>
                       {editing
                         ? <textarea ref={inputRef} aria-label={c.header.trim()} value={edit.draft} placeholder={r.auto?.[c.key]?.value || ''}
                           onChange={e => setEdit({ ...edit, draft: e.target.value })} onKeyDown={onKey} onBlur={() => { if (!moved.current) commit(null) }} rows={2}
-                          style={{ ...text('caption'), fontSize: 16, width: '100%', boxSizing: 'border-box', border: 'none', outline: 'none', padding: '6px 8px', resize: 'vertical', background: colour.surface, color: colour.ink }} />
+                          style={{ ...text('caption'), fontSize: 16, width: '100%', boxSizing: 'border-box', border: 'none', outline: 'none', padding: '6px 8px', height: 44, display: 'block', resize: 'none', background: colour.surface, color: colour.ink }} />
                         : (
-                          <span data-auto={auto ? 'yes' : undefined} style={{ ...cellText, color: auto ? colour.inkMuted : colour.ink, fontStyle: auto ? 'italic' : 'normal', cursor: READ_ONLY.has(c.key) ? 'default' : 'text' }}>
+                          <span data-auto={auto ? 'yes' : undefined} title={typed || auto || undefined} style={{ ...cellText, color: auto ? colour.inkMuted : (c.key === 'surgeon' && tint ? tint.ink : colour.ink), fontWeight: c.key === 'patient' ? 600 : undefined, fontStyle: auto ? 'italic' : 'normal', cursor: READ_ONLY.has(c.key) ? 'default' : 'text' }}>
                             {c.key === 'date' ? (r.date || r.f?.dateText || '') : (typed || auto || '')}
                           </span>
                         )}
@@ -134,7 +145,8 @@ export default function SheetGrid({ rows, isAdmin, call, onSaved, onOpen }) {
                   )
                 })}
               </tr>
-            ))}
+              )
+            })}
           </tbody>
         </table>
       </div>
