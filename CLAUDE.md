@@ -4430,6 +4430,8 @@ billing and invoicing hub directly linked to Xero"; shown to Toni 15 Dec).
   priced, our commission estimate, total ex GST.
 `src/ledger/adminHub.test.js`.
 
+**Newest cases at the top** (Brent, 18 Dec 2026: "filtered by date from oldest to newest and set the default as the most recent cases at the top"): the month's cases are drawn newest first (`byDate` in `CaseTracker.jsx`; undated last, same-day order kept); **Newest first / Oldest first** buttons at the end of the filter row (`data-order`) switch it, remembered per browser (`tm_tracker_order`). `ledger/trackerOrder.test.jsx`.
+
 **Filters are buttons** (Brent, 14 Dec 2026: "we talked about a button like the
 surgeon button"): the hospital and distributor drop-downs and the Needs
 something tick are tap buttons (`FilterChips` in `CaseTracker.jsx`,

@@ -74,6 +74,8 @@ export default function CaseTracker({ user, onBack, startTab = 'cases' }) {
   const [notice, setNotice] = useState('')
   const [summary, setSummary] = useState({ owed: null, owing: null })
   const [hideComplete, setHideComplete] = useState(false)
+  const [order, setOrderState] = useState(() => { try { return localStorage.getItem('tm_tracker_order') === 'oldest' ? 'oldest' : 'newest' } catch { return 'newest' } })
+  const setOrder = o => { setOrderState(o); try { localStorage.setItem('tm_tracker_order', o) } catch { /* private window */ } }
 
   const load = useCallback(async () => {
     try {
@@ -103,7 +105,8 @@ export default function CaseTracker({ user, onBack, startTab = 'cases' }) {
     && (!needs || needsSomething(r, { today, isAdmin }))
     && (!hideComplete || !isComplete(r, { today }))), [data, q, hospital, dist, needs, hideComplete, today, isAdmin])
   // Tapping a surgeon in the key shows only their cases (Brent, 13 Dec 2026).
-  const rows = useMemo(() => surgeon ? others.filter(r => shown(r, 'surgeon') === surgeon) : others, [others, surgeon])
+  // Newest first by default, oldest first on a tap (Brent, 18 Dec 2026).
+  const rows = useMemo(() => byDate(surgeon ? others.filter(r => shown(r, 'surgeon') === surgeon) : others, order), [others, surgeon, order])
 
   async function importNow() {
     if (!window.confirm('Import every row of the booking spreadsheet from Dropbox? Nothing already changed in the portal is overwritten, and nothing is added twice.')) return
@@ -174,7 +177,7 @@ export default function CaseTracker({ user, onBack, startTab = 'cases' }) {
                   aria-label="Search cases" style={{ ...inputStyle, width: '100%', paddingLeft: 34 }} />
               </label>
             </div>
-            <FilterChips data={data} hospital={hospital} setHospital={setHospital} dist={dist} setDist={setDist} needs={needs} setNeeds={setNeeds} hideComplete={hideComplete} setHideComplete={setHideComplete} />
+            <FilterChips data={data} hospital={hospital} setHospital={setHospital} dist={dist} setDist={setDist} needs={needs} setNeeds={setNeeds} hideComplete={hideComplete} setHideComplete={setHideComplete} order={order} setOrder={setOrder} />
             {data && <CompleteSummary rows={data.rows} today={today} />}
 
             {!data && !error && <Card style={{ padding: space.lg }}><Skeleton width="60%" /><div style={{ height: 10 }} /><Skeleton /></Card>}
@@ -328,7 +331,17 @@ function FilterButton({ on, onClick, children, ...rest }) {
     </button>
   )
 }
-function FilterChips({ data, hospital, setHospital, dist, setDist, needs, setNeeds, hideComplete, setHideComplete }) {
+// Cases by date, newest or oldest first; a case with no date always last.
+// Stable, so cases on the same day keep the order they came in.
+export function byDate(rows, order = 'newest') {
+  const dir = order === 'oldest' ? 1 : -1
+  return [...rows].sort((a, b) => {
+    if (!a.date || !b.date) return (a.date ? 0 : 1) - (b.date ? 0 : 1)
+    return a.date === b.date ? 0 : (a.date < b.date ? -dir : dir)
+  })
+}
+
+function FilterChips({ data, hospital, setHospital, dist, setDist, needs, setNeeds, hideComplete, setHideComplete, order, setOrder }) {
   const present = new Set((data?.rows || []).flatMap(r => distributorsOn(r)))
   const dists = DISTS.filter(d => present.has(d.key) || d.key === dist)
   return (
@@ -343,6 +356,11 @@ function FilterChips({ data, hospital, setHospital, dist, setDist, needs, setNee
       <span style={{ width: 1, alignSelf: 'stretch', background: colour.inkFainter, margin: '0 2px' }} />
       <FilterButton data-filter-needs on={needs} onClick={() => setNeeds(!needs)}>Needs something</FilterButton>
       <FilterButton data-filter-hide-complete on={hideComplete} onClick={() => setHideComplete(!hideComplete)}>Hide complete</FilterButton>
+      {setOrder && <>
+        <span style={{ width: 1, alignSelf: 'stretch', background: colour.inkFainter, margin: '0 2px' }} />
+        <FilterButton data-order="newest" on={order === 'newest'} onClick={() => setOrder('newest')}>Newest first</FilterButton>
+        <FilterButton data-order="oldest" on={order === 'oldest'} onClick={() => setOrder('oldest')}>Oldest first</FilterButton>
+      </>}
     </div>
   )
 }
