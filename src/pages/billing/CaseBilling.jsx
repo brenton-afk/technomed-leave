@@ -15,6 +15,7 @@ import { useIsDesktop } from '../../design/viewport.js'
 import { useBackLayer } from '../../backButton.js'
 import { todayStr } from '../../clinicalPlan/week.js'
 import { money, distributorName, spreadsheetRows } from '../../billing/model.js'
+import BillingForecast from './BillingForecast.jsx'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const monthLabel = m => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`
@@ -43,6 +44,8 @@ export default function CaseBilling({ user, onBack, onOpenInvoices }) {
   const [open, setOpen] = useState(null)
   const [busy, setBusy] = useState('')
   const [dist, setDist] = useState('')
+  // Billed: the usage priced. Forecast: the bookings ahead (Brent, 18 Dec 2026).
+  const [mode, setMode] = useState('billed')
 
   const load = useCallback(async (fresh = false) => {
     setError('')
@@ -93,6 +96,17 @@ export default function CaseBilling({ user, onBack, onOpenInvoices }) {
               onClick={onOpenInvoices} />
           </div>
         )}
+        <div data-billing-mode role="tablist" style={{ display: 'flex', gap: space.xs, marginBottom: space.md }}>
+          {[['billed', 'Billed from usage'], ['forecast', 'Forecast from bookings']].map(([id, words]) => (
+            <button key={id} role="tab" aria-selected={mode === id} data-billing-mode-pick={id} onClick={() => setMode(id)}
+              style={{ ...text('bodyStrong'), padding: '8px 14px', borderRadius: radius.pill, cursor: 'pointer',
+                border: mode === id ? `1px solid ${colour.navy}` : border.hairline, background: mode === id ? colour.navy : colour.surface, color: mode === id ? colour.surface : colour.ink }}>
+              {words}
+            </button>
+          ))}
+        </div>
+        {mode === 'forecast' && <BillingForecast user={user} desktop={desktop} />}
+        {mode === 'billed' && <>
         <div data-billing-controls style={{ display: 'flex', flexWrap: 'wrap', gap: space.sm, alignItems: 'center', marginBottom: space.md }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: space.xs }}>
             <button aria-label="Previous month" data-month-prev onClick={() => setMonth(m => stepMonth(m, -1))} style={arrow}>‹</button>
@@ -149,6 +163,7 @@ export default function CaseBilling({ user, onBack, onOpenInvoices }) {
             </div>
           </>
         )}
+        </>}
       </Body>
       {open && <CaseLines c={open} onClose={() => setOpen(null)} />}
     </Page>

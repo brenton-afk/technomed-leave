@@ -1,6 +1,4 @@
 import React, { useState, useEffect, useMemo } from 'react'
-import CommissionForecast from './CommissionForecast.jsx'
-import { todayStr } from '../../clinicalPlan/week.js'
 
 // ─── Commissions (Brent only, 15 Nov 2026) ────────────────────────────────────
 // Worked out from Xero three business days before each payment day; checked
@@ -61,7 +59,6 @@ export default function Commissions({ user }) {
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [showRates, setShowRates] = useState(false)
-  const [view, setView] = useState('runs')
 
   const call = async (action, { method = 'GET', body, query = '' } = {}) => {
     const res = await fetch(`/api/xero/info?action=${action}${query}`, {
@@ -102,21 +99,8 @@ export default function Commissions({ user }) {
 
   const months = [...new Set([next?.salesMonth, ...runs.map(r => r.salesMonth)].filter(Boolean))]
 
-  const tabs = (
-    <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
-      {[['runs', 'Pay runs'], ['forecast', 'Forecast from bookings']].map(([id, text]) => (
-        <button key={id} data-commission-view={id} onClick={() => setView(id)}
-          style={{ padding: '8px 14px', borderRadius: 9, border: `1px solid ${view === id ? NAVY : BORDER}`, background: view === id ? NAVY : 'white', color: view === id ? 'white' : NAVY, fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
-          {text}
-        </button>
-      ))}
-    </div>
-  )
-  if (view === 'forecast') return <div data-commissions>{tabs}<CommissionForecast call={call} today={todayStr()} /></div>
-
   return (
     <div data-commissions>
-      {tabs}
       {error && <div role="alert" style={{ background: '#fdecea', color: '#c0392b', padding: 12, borderRadius: 10, fontSize: 13, marginBottom: 12 }}>{error}</div>}
 
       {next && (

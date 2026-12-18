@@ -33,7 +33,7 @@ const MIGRATED = [
   // Instrument projects sheet (Brent, 10 Dec 2026).
   'projects/InstrumentSheet.jsx',
   // Case billing from the usages (Brent, 10 Dec 2026).
-  'billing/CaseBilling.jsx'
+  'billing/CaseBilling.jsx', 'billing/BillingForecast.jsx'
 ]
 
 // The clinical plan components deliberately replicate the emailed Word

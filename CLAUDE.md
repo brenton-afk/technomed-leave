@@ -4559,6 +4559,25 @@ month's answer kept a minute in the instance (`&fresh=1` skips it).
   phone: Cases and Lines sheets). The stock preview's billing mock-up stays as
   a mock-up and says where the real one is. `api/billing.test.js`.
 
+**Forecast from bookings** (Brent, 18 Dec 2026: "forecast what the likely
+comms are based on the cases that are still yet to be done or billed … the
+cases booked for next week which are decent billing cases with lots of multi
+level PLIFs"). Case billing has two modes (`data-billing-mode`): **Billed from
+usage** (as above) and **Forecast from bookings** (`BillingForecast.jsx`,
+`billing=forecast&from=&to=`, ≤120 days, kept a minute): Next week / Next two
+weeks / This month / This month and next. Every live booking in the window
+(`casesBetween` in `_brainlabMonth.js`) is priced from its own usage when one
+is in the portal (same surname, within a day — `priceCase`, exactly as above),
+else estimated by `src/billing/forecast.js` (pure, `forecast.test.js`):
+`learnModel` takes the last 600 usages priced the same way, per Case billing
+distributor, kind of operation (`operationClass`: PLIF/TLIF, ALIF, ACDF,
+corpectomy, fixation, other) and vertebrae spanned (`levelsFrom`); the median
+of 3+ cases at those levels, else per level × levels, else the operation's or
+the distributor's median, commission at its share of those cases. The kit line
+decides the distributors (`distributorsForKit`, the Outrigger never). Totals,
+by distributor, by week; each case says "from the usage", "done, no usage yet"
+or "booked" and what the estimate rests on. Read-only.
+
 ### Stock on hand preview (Brent only, 22 Nov 2026)
 
 "Wire in these stock on hand modules into my admin portal for now (not
@@ -4669,21 +4688,6 @@ brenton@; everyone else a plain 404, `mayUseCommissions` in
   (Evomed implants 10%, capital 3%) the box adds "Enter in Xero's {pay item}
   (10%)" — `enterFor(commission, rate)`, the amount that at the pay item's own
   rate gives the same commission to the cent (`data-commission-enter`).
-- **Forecast from bookings** (Brent, 18 Dec 2026: "forecast what the likely
-  comms are based on the cases that are still yet to be done or billed … the
-  cases booked for next week … multi level PLIFs"). A second view on the
-  screen (`admin/CommissionForecast.jsx`, `action=commission-forecast&from=&to=`,
-  `commissionForecast` in `_commissions.js`, ≤120 days; read-only): Next week /
-  This month / This month and next. Every live booking (`casesBetween` in
-  `_brainlabMonth.js`) is priced from **its own filed usage** at the price
-  lists when done and filed, else from **similar cases** — `learnModel` in
-  `src/commissions/forecast.js` (pure, `forecast.test.js`): the portal's last
-  600 usage records priced at the price store, per commission row
-  (`rowForItem` / `rowsForKit`), kind of operation (`operationClass`) and
-  vertebrae spanned (`levelsFrom`); the median of 3+ exact matches, else per
-  level × levels, else the operation's or the row's median. TechnoMed's
-  commission is the row's `tmRate` in the stored rules; staff shares from the
-  people's `tm` rates. Totals per sales month and week; no patient shown.
 - **Approve** files each person's workbook in Dropbox as before
   (`/Admin/Accounts/Finances/Commissions/{Mat|Jeremy|Toni} Commissions/
   … {Month YYYY}.xlsx`, `keep`) and locks the month. **Nothing is written to
