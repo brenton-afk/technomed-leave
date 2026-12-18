@@ -1,7 +1,7 @@
 import { requireAdmin, requireSession } from '../_auth.js'
 import { mayPreviewStock } from '../_stockPreview.js'
 import { brainlabMonth, decide, draftBrainlabInvoice } from '../_brainlabMonth.js'
-import { mayUseCommissions, getRules, saveRules, getRun, listRuns, runCommissions, approveRun } from '../_commissions.js'
+import { mayUseCommissions, getRules, saveRules, getRun, listRuns, runCommissions, approveRun, commissionForecast } from '../_commissions.js'
 import { nextSalesMonth, paymentDateFor, calcDateFor } from '../../src/commissions/schedule.js'
 import { todayStr } from '../../src/clinicalPlan/week.js'
 import { listSupplierQuotes, readSupplierQuote, saveSupplierPo, dismissSupplierQuote } from '../_supplierPos.js'
@@ -395,6 +395,9 @@ async function handleCommissions(action, req, res, session) {
     }
     if (action === 'commission-approve' && req.method === 'POST') {
       return res.status(200).json({ run: await approveRun(String(body.month || ''), { by: session.email }) })
+    }
+    if (action === 'commission-forecast') {
+      return res.status(200).json({ forecast: await commissionForecast({ from: String(req.query.from || ''), to: String(req.query.to || '') }) })
     }
     if (action === 'commission-rules') {
       if (req.method === 'PUT') return res.status(200).json({ rules: await saveRules(body.rules, session.email) })

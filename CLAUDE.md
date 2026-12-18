@@ -3789,6 +3789,21 @@ brenton@; everyone else a plain 404, `mayUseCommissions` in
   (Evomed implants 10%, capital 3%) the box adds "Enter in Xero's {pay item}
   (10%)" — `enterFor(commission, rate)`, the amount that at the pay item's own
   rate gives the same commission to the cent (`data-commission-enter`).
+- **Forecast from bookings** (Brent, 18 Dec 2026: "forecast what the likely
+  comms are based on the cases that are still yet to be done or billed … the
+  cases booked for next week … multi level PLIFs"). A second view on the
+  screen (`admin/CommissionForecast.jsx`, `action=commission-forecast&from=&to=`,
+  `commissionForecast` in `_commissions.js`, ≤120 days; read-only): Next week /
+  This month / This month and next. Every live booking (`casesBetween` in
+  `_brainlabMonth.js`) is priced from **its own filed usage** at the price
+  lists when done and filed, else from **similar cases** — `learnModel` in
+  `src/commissions/forecast.js` (pure, `forecast.test.js`): the portal's last
+  600 usage records priced at the price store, per commission row
+  (`rowForItem` / `rowsForKit`), kind of operation (`operationClass`) and
+  vertebrae spanned (`levelsFrom`); the median of 3+ exact matches, else per
+  level × levels, else the operation's or the row's median. TechnoMed's
+  commission is the row's `tmRate` in the stored rules; staff shares from the
+  people's `tm` rates. Totals per sales month and week; no patient shown.
 - **Approve** files each person's workbook in Dropbox as before
   (`/Admin/Accounts/Finances/Commissions/{Mat|Jeremy|Toni} Commissions/
   … {Month YYYY}.xlsx`, `keep`) and locks the month. **Nothing is written to
