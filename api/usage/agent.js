@@ -21,6 +21,8 @@ import {
 } from '../_resupply.js'
 import { resupplyNoticeDraft, noticeRecipients, tracked, NOTICE_LABEL } from '../_resupplyNotice.js'
 import { redis as rawRedis, redisSetBody } from '../_redis.js'
+import { learnListOrder, scannedOnTheDay } from '../_listFromUsage.js'
+import { siteCode } from '../../src/clinicalPlan/inventory.js'
 import { loadPriceBook } from '../_priceStore.js'
 import { priceCheckCase, priceCheckResupply, withListedCodes, splitNotOurs, codesToConfirm } from '../../src/usagePriceCheck.js'
 import { normaliseCase, recomputeCase, normaliseItem, nameForDistributor, usageSubject, attendeesFor, looksSwapped, knownSurgeon, fillFromBooking } from '../_usageCase.js'
@@ -635,6 +637,14 @@ async function handleSave(req, res, session) {
     attendance = { updated: false, reason: err.message }
   }
 
+  // The running order follows the scans (Brent, 21 Dec 2026): a usage scanned
+  // on the case day puts the day's list in the order the usages came in.
+  // Never fatal, and nothing to do for a usage scanned on a later day.
+  let listOrder = null
+  if (scannedOnTheDay([record], { date: record.date, site: siteCode(record.hospital) }).length) {
+    listOrder = await learnListOrder({ date: record.date, hospital: record.hospital })
+  }
+
   // Save and send in one step (Brent, 30 Nov 2026: weak hospital wifi). With
   // `send`, the emails go from here, with the pages this request already
   // carried — exactly what the phone's second request used to do — so once
@@ -659,6 +669,7 @@ async function handleSave(req, res, session) {
     dropboxSkipped,
     filesSaved: saved,
     attendance,
+    ...(listOrder?.moved?.length ? { listOrder: listOrder.moved.length } : {}),
     readyToEmail: [...groups.keys()].map(key => ({
       key,
       name: DISTRIBUTORS[key].name,

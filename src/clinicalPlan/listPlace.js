@@ -395,3 +395,88 @@ export function makeRoomFor(target, others = []) {
   }
   return moves
 }
+
+// ─── One list or several (Aimee via Brent, 21 Dec 2026) ─────────────────────
+// "I updated the list order on the portal and put the etbs one as second AM
+// list but the order of cases on portal didn't change … would be nice if it
+// reordered where they sit on the page related to list order." Fowler 1st and
+// 3rd with Dubey 2nd at the RHH is one list, numbered through. JPW 1st and 2nd
+// with Ibbett 1st and 2nd at Calvary is two theatres. The places say which:
+// two surgeons claiming the same place are two lists.
+
+const slotKey = place => `${place?.session || ''}|${place?.position || ''}`
+const surgeonKey = c => String(c?.surgeon || '').trim().toLowerCase()
+
+/** True when two surgeons' live cases claim the same list place. */
+export function placesCollide(cases = []) {
+  const held = new Map()
+  for (const c of cases) {
+    if (c?.cancelled || c?.notRequired || !c?.listPlace?.position) continue
+    const key = slotKey(c.listPlace)
+    const who = surgeonKey(c)
+    if (held.has(key) && held.get(key) !== who) return true
+    held.set(key, who)
+  }
+  return false
+}
+
+/** One hospital's day as lists: the whole day when the places agree, else a list per surgeon. */
+export function listsOf(cases = []) {
+  if (!placesCollide(cases)) return [cases]
+  const groups = new Map()
+  for (const c of cases) {
+    const key = surgeonKey(c) || `\u0000${groups.size}`
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(c)
+  }
+  return [...groups.values()]
+}
+
+/** Slots in running order: morning (or none) before afternoon, then position. */
+function slotRank(place) {
+  return [place?.session === 'afternoon' ? 1 : 0, place?.position || Number.MAX_SAFE_INTEGER]
+}
+
+/**
+ * The running order learned from the usages (Brent, 21 Dec 2026: "The list
+ * order must follow the update to when case usages are put in. So if a
+ * different case is scanned first, the portal must learn that this case was
+ * done first"). Within each list, the places the cases already hold are given
+ * out again: first to the cases whose usage was scanned that day, in the order
+ * they were scanned, then to the rest in their present order. Only cases with
+ * a place take part; a surname twice on one list is left alone (no guessing
+ * which). `done` is [{ surname, at }] — the day's usages for that hospital.
+ * Returns the moves: [{ id, place }]. Pure.
+ */
+export function orderFromUsage(cases = [], done = [], { surnameKey: key = s => String(s || '').trim().toLowerCase() } = {}) {
+  const moves = []
+  for (const list of listsOf(cases)) {
+    const placed = list.filter(c => !c.cancelled && !c.notRequired && c.listPlace?.position)
+    if (placed.length < 2) continue
+    const counts = new Map()
+    for (const c of placed) counts.set(key(c.patient), (counts.get(key(c.patient)) || 0) + 1)
+    const scanAt = new Map()
+    for (const u of done) {
+      const k = key(u.surname)
+      if (!k || counts.get(k) !== 1) continue
+      if (!scanAt.has(k) || String(u.at) < scanAt.get(k)) scanAt.set(k, String(u.at || ''))
+    }
+    const byPlace = (a, b) => {
+      const [sa, pa] = slotRank(a.listPlace); const [sb, pb] = slotRank(b.listPlace)
+      return sa - sb || pa - pb
+    }
+    const inOrder = placed.slice().sort(byPlace)
+    const doneCases = inOrder.filter(c => scanAt.has(key(c.patient)))
+      .sort((a, b) => scanAt.get(key(a.patient)).localeCompare(scanAt.get(key(b.patient))))
+    if (!doneCases.length) continue
+    const rest = inOrder.filter(c => !scanAt.has(key(c.patient)))
+    const slots = inOrder.map(c => c.listPlace)
+    ;[...doneCases, ...rest].forEach((c, i) => {
+      const slot = slots[i]
+      if (slotKey(slot) !== slotKey(c.listPlace)) {
+        moves.push({ id: c.id, place: { ...c.listPlace, session: slot.session, position: slot.position } })
+      }
+    })
+  }
+  return moves
+}
