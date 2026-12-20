@@ -28,8 +28,8 @@ const STAGE = {
   partial: { word: 'Partial', ink: colour.warning }
 }
 
-function Row({ row, user }) {
-  const [open, setOpen] = useState(false)
+export function ResupplyRow({ row, user, defaultOpen = false }) {
+  const [open, setOpen] = useState(defaultOpen)
   const [opening, setOpening] = useState(false)
   const [error, setError] = useState('')
   const [viewing, setViewing] = useState(null)
@@ -162,7 +162,7 @@ export default function PastResupplies({ user }) {
         </div>
       )}
       {rows && !shown.length && <div style={{ ...text('body'), color: colour.inkMuted, padding: space.md, textAlign: 'center' }}>Nothing matches.</div>}
-      {shown.map(r => <Row key={r.id} row={r} user={user} />)}
+      {shown.map(r => <ResupplyRow key={r.id} row={r} user={user} />)}
     </div>
   )
 }

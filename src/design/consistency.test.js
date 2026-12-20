@@ -28,7 +28,7 @@ const MIGRATED = [
   'treasury/Holdings.jsx', 'treasury/Dca.jsx', 'treasury/Cash.jsx', 'treasury/Trust.jsx',
   'treasury/Snapshots.jsx', 'treasury/Settings.jsx', 'treasury/Purchases.jsx', 'treasury/Scenario.jsx', 'treasury/Investments.jsx', 'treasury/RocSection.jsx', 'treasury/Bas.jsx',
   // Case tracker (Brent, 10 Dec 2026).
-  'ledger/CaseTracker.jsx', 'ledger/CaseSheet.jsx', 'ledger/SalesReports.jsx', 'ledger/SheetGrid.jsx', 'ledger/AdminHub.jsx',
+  'ledger/CaseTracker.jsx', 'ledger/CaseSheet.jsx', 'ledger/CaseDocuments.jsx', 'ledger/SalesReports.jsx', 'ledger/SheetGrid.jsx', 'ledger/AdminHub.jsx',
   'stock/StockOnHand.jsx', 'stock/StockTake.jsx', 'stock/parts.jsx', 'stock/StockGate.jsx',
   // Instrument projects sheet (Brent, 10 Dec 2026).
   'projects/InstrumentSheet.jsx',

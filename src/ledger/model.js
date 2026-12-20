@@ -314,7 +314,12 @@ export function bookingsFromEvents(rawEvents = []) {
     let read = null
     try { read = readBooking(event.rawTitle, event.description, { colourSurgeon, knownPatient: event.knownPatient }) } catch { read = null }
     if (!read) continue
-    const kit = [read.system, ...(read.supplies || []).map(s => s.system)].filter(Boolean)
+    // The systems the case page shows (its chips come from the supplies), never
+    // the title's leftover words (Brent, 20 Dec 2026: "STROCKNETTER / MICHAEL /
+    // SHORELINE + Shoreline" — the title's read.system rode along). The title's
+    // system is used only when the booking names no kit at all.
+    const named = (read.supplies || []).map(s => s.system).filter(Boolean)
+    const kit = named.length ? named : [read.system].filter(Boolean)
     const supplies = (read.supplies || []).map(s => s.supply ? `${s.system} (${s.supply})` : s.system).filter(Boolean)
     out.push({
       eventId: event.id,
@@ -351,7 +356,19 @@ const BOOKING_FIELDS = ['patient', 'procedure', 'system', 'supply', 'hospital', 
  * a row for every booking with none. A stored case's blank fields show the
  * booking's values as `auto` (from: 'calendar'). Pure.
  */
-export function mergeCalendar(cases, bookings) {
+/**
+ * Whether a booking field on this case follows the calendar (Brent, 20 Dec
+ * 2026: "the tracker must maintain sync with the portal case page"). Nobody
+ * typed it in the portal (`edited`), and the case came from the calendar, or
+ * is today or later — an imported past case keeps Toni's words ("Diplomat +
+ * E4 BMD (Dip changed to Mariner)"), which say what happened on the day.
+ */
+export function followsBooking(row, field, today = '') {
+  if (!BOOKING_FIELDS.includes(field) || row.edited?.[field]) return false
+  return row.source === 'calendar' || row.virtual || !today || !row.date || row.date >= today
+}
+
+export function mergeCalendar(cases, bookings, { today = '' } = {}) {
   const rows = cases.map(c => ({ ...c, auto: { ...(c.auto || {}) } }))
   const taken = new Set()
   const link = (row, b) => {
@@ -359,7 +376,16 @@ export function mergeCalendar(cases, bookings) {
     row.eventId = row.eventId || b.eventId
     row.calendar = { eventId: b.eventId, cancelled: b.cancelled }
     if (b.brainlabIn) row.brainlabIn = b.brainlabIn
-    for (const k of BOOKING_FIELDS) if (!row.f[k] && b[k]) row.auto[k] = { value: b[k], from: 'calendar' }
+    for (const k of BOOKING_FIELDS) {
+      if (!b[k]) continue
+      // A value seeded or imported earlier is not the record once the booking
+      // says otherwise: the booking shows until someone types over it here.
+      if (row.f[k] && row.f[k] !== b[k] && followsBooking(row, k, today)) {
+        row.f = { ...row.f }
+        delete row.f[k]
+      }
+      if (!row.f[k]) row.auto[k] = { value: b[k], from: 'calendar' }
+    }
     if (!row.f.funding && (b.selfFundingQuote || b.selfFunding)) {
       row.auto.funding = { value: b.selfFundingQuote ? `Self funding (${b.selfFundingQuote})` : 'Self funding', from: 'calendar' }
     }
@@ -792,7 +818,10 @@ export const EDITABLE = new Set([...COLUMNS.map(c => c.key), 'dateText', ...DIST
 export function applyEdit(row, { field, value, expect, by, at }) {
   if (!EDITABLE.has(field)) return { error: 'That field cannot be changed' }
   const before = field === 'date' ? (row.date || '') : (row.f?.[field] || '')
-  if (expect !== undefined && clean(expect) !== clean(before)) return { conflict: true, current: before }
+  // A booking field nobody typed shows the calendar's value, not the stored
+  // one (followsBooking), so the person never saw `before`: no conflict.
+  const fromBooking = BOOKING_FIELDS.includes(field) && !row.edited?.[field]
+  if (expect !== undefined && !fromBooking && clean(expect) !== clean(before)) return { conflict: true, current: before }
   let next = clean(value)
   if (field === 'date') {
     if (next && !/^\d{4}-\d{2}-\d{2}$/.test(next)) return { error: 'A date is YYYY-MM-DD' }

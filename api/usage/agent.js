@@ -1561,6 +1561,21 @@ const RESUPPLY_LOOKBACK = 150
 // never comes from the request.
 async function handleResupplyList(req, res) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' })
+  // One case's resupplies, every distributor (Brent, 20 Dec 2026: the case
+  // tracker's Resupply button): ?usage=id1,id2 reads resupply:case:{id} for
+  // each usage behind the case, oldest first.
+  const usage = String(req.query.usage || '').split(',').map(s => s.trim()).filter(Boolean).slice(0, 10)
+  if (usage.length) {
+    const entries = []
+    const records = {}
+    await Promise.all(usage.map(async id => {
+      const [list, record] = await Promise.all([getCaseResupplies(id), getUsageRecord(id)])
+      if (record) records[id] = record
+      entries.push(...list)
+    }))
+    entries.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')))
+    return res.status(200).json({ rows: resupplyRows(entries, records) })
+  }
   const { entries, records } = await getResupplyListData(300)
   return res.status(200).json({ rows: resupplyRows(entries, records) })
 }

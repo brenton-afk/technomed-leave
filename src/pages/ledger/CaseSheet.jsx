@@ -12,6 +12,7 @@ import { useBackLayer } from '../../backButton.js'
 import { useIsDesktop } from '../../design/viewport.js'
 import { COLUMN, DISTS, DIST, CHASED, shown, distributorsOn, distributorStatus, fieldsOf, monthOf, dayMonth } from '../../ledger/model.js'
 import { Chip } from '../../ledger/Chip.jsx'
+import CaseDocuments from './CaseDocuments.jsx'
 
 const FROM = { calendar: 'the booking', resupply: 'the resupply scan', usage: 'the usage scan' }
 const ROLE_LABEL = { po: 'PO', proforma: 'RHH proforma invoice sent', recs: 'RHH recs sent to Supply', quote: 'RHH quote sent', resupply: 'Resupply', comms: 'Commission invoiced in month', comms2: 'Nuvasive commission month' }
@@ -247,6 +248,7 @@ export default function CaseSheet({ row, isAdmin, today, call, onSaved, onRefres
             {on.map(d => <Chip key={d} status={distributorStatus(row, d, { today })} />)}
           </div>
 
+          <CaseDocuments row={row} user={{ token }} patient={shown(row, 'patient')} />
           {isAdmin && row.usageIds?.length > 0 && <BillingSection ids={row.usageIds} token={token} />}
           {row.brainlab && <BrainlabSection row={row} isAdmin={isAdmin} call={call} onAnswered={onRefresh} />}
 
