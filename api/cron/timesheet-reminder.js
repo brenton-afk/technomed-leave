@@ -10,6 +10,7 @@ import { sendSms, toE164, twilioConfigured } from '../_twilio.js'
 import { owingFor, caseLine, leaderEmailFor, casesOn } from '../_usageReminders.js'
 import { sendUsageReminderEmail, sendInSituAlert, sendSelfFundingAlert, PORTAL_URL } from '../_email.js'
 import { selfFundingAlerts } from '../_selfFundingAlert.js'
+import { addFirstNamesToTitles } from '../_firstNameTitles.js'
 import { quoteFilePath } from '../_quoteAuto.js'
 import { downloadFile, dropboxConfigured } from '../_dropbox.js'
 import { inSituAlerts } from '../_inSitu.js'
@@ -222,6 +223,13 @@ export default async function handler(req, res) {
     } catch (err) {
       console.error('self-funding alerts failed:', err.message)
       selfFunding = { error: err.message }
+    }
+    // First names on the titles where a surname repeats in a week — catches
+    // bookings edited in Google itself (Brent, 21 Dec 2026).
+    try {
+      await addFirstNamesToTitles({ from: hobartToday(), days: 28 })
+    } catch (err) {
+      console.error('first names on titles failed:', err.message)
     }
     // Timesheet reminders at the weekend, and on Monday morning for a
     // fortnight due by Monday noon (Erin, 19 Nov 2026).

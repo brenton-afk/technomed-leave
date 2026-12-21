@@ -53,3 +53,39 @@ export function firstNamesWhereRepeated(cases, weekOf) {
     return c
   })
 }
+
+/**
+ * The title with ", First" after the surname it starts with — "Example, Sam
+ * DIPLOMAT - Thani" — or null to leave it alone (Brent, 21 Dec 2026: the first
+ * name on the calendar titles too). Surname first, so every reader that takes
+ * the title's opening word as the surname still does. Only a title that starts
+ * with the surname is changed, and never twice. Pure.
+ */
+export function titleWithFirstName(title, surname, first) {
+  const t = String(title || ''), s = String(surname || '').trim(), f = String(first || '').trim()
+  if (!t || !s || !f) return null
+  const esc = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const m = t.match(new RegExp(`^(\\s*${esc(s)})(?![A-Za-z])`, 'i'))
+  if (!m) return null
+  const rest = t.slice(m[1].length)
+  if (new RegExp(`^\\s*(?:,\\s*|\\()${esc(f)}(?![A-Za-z])`, 'i').test(rest)) return null
+  if (/^\s*,/.test(rest)) return null
+  return `${m[1]}, ${f}${rest}`
+}
+
+/**
+ * Which bookings to retitle: live cases whose surname another live case shares
+ * that Monday-to-Sunday week and whose notes give a first name. `cases` are
+ * {id, title, patient, firstName, date, cancelled}; `weekOf(date)` the Monday.
+ * Returns [{id, title}] with the new titles. Pure.
+ */
+export function titlesToAddFirstNames(cases, weekOf) {
+  const kept = firstNamesWhereRepeated(cases.filter(c => c.date), c => weekOf(c.date))
+  const out = []
+  for (const c of kept) {
+    if (!c.firstName) continue
+    const title = titleWithFirstName(c.title, c.patient, c.firstName)
+    if (title) out.push({ id: c.id, title })
+  }
+  return out
+}
