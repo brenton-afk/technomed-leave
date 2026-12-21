@@ -325,6 +325,7 @@ export function bookingsFromEvents(rawEvents = []) {
       eventId: event.id,
       date: String(event.start).slice(0, 10),
       patient: clean(read.patient || ''),
+      firstName: firstNameFrom(event.description, read.patient),
       procedure: clean(stripIdentifiers(read.operation || '')),
       system: clean([...new Set(kit)].join(' + ') || read.kit || ''),
       supply: clean(supplies.join(', ') || read.supply || ''),
@@ -374,7 +375,7 @@ export function mergeCalendar(cases, bookings, { today = '' } = {}) {
   const link = (row, b) => {
     taken.add(row)
     row.eventId = row.eventId || b.eventId
-    row.calendar = { eventId: b.eventId, cancelled: b.cancelled }
+    row.calendar = { eventId: b.eventId, cancelled: b.cancelled, ...(b.firstName ? { firstName: b.firstName } : {}) }
     if (b.brainlabIn) row.brainlabIn = b.brainlabIn
     for (const k of BOOKING_FIELDS) {
       if (!b[k]) continue
@@ -416,16 +417,35 @@ export function sortCases(rows) {
 // ── The same surname twice in a week (Toni, 21 Dec 2026) ─────────────────────
 // "Where there are two or more cases during the same week with the same
 // surname, can the portal also please include the patient's first name. This
-// helps for both billing and resupply tracking purposes." The portal holds a
-// surname only, so the first name is typed into its own field (not a column of
-// Toni's sheet, so importing is unchanged), and asked for only where needed.
-export const FIRST_NAME = 'firstName'
+// helps for both billing and resupply tracking purposes." Brent, same day:
+// "Just display the first name, don't give the option to add it." The first
+// name is read off the booking — a "Patient: Sam Example" line in its notes,
+// as the team writes it — and shown only where the surname repeats that week.
 
-/** The Monday of a YYYY-MM-DD day's week, as YYYY-MM-DD (calendar maths only). */
-function weekMonday(date) {
-  const d = new Date(`${date}T00:00:00Z`)
-  d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7)
-  return d.toISOString().slice(0, 10)
+/** The given name a booking's notes write beside the surname, or ''. Pure. */
+export function firstNameFrom(description, surname) {
+  const key = surnameKey(surname)
+  if (!key) return ''
+  const lines = String(description || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ' ').split(/\n/)
+  for (const line of lines) {
+    const m = line.match(/^\s*(?:patient|pt)\s*[:\-]\s*(.+)$/i)
+    if (!m) continue
+    const value = m[1].replace(/\(.*?\)/g, ' ').replace(/\b(?:UR|MRN)\b.*$/i, '').trim()
+    let given = ''
+    const comma = value.match(/^([^,]+),\s*(.+)$/)
+    if (comma && surnameKey(comma[1]) === key) given = comma[2]
+    else {
+      const words = value.split(/\s+/).filter(Boolean)
+      const at = words.findIndex(w => w.toLowerCase().replace(/[^a-z]/g, '') === key)
+      if (at > 0) given = words.slice(0, at).join(' ')
+      else if (at === 0 && words.length > 1) given = words.slice(1).join(' ')
+    }
+    given = given.split(/\s+/).filter(w => /^[A-Za-z][A-Za-z'\-]*$/.test(w)).slice(0, 2).join(' ')
+    if (given && !/^(mr|mrs|ms|miss|dr)$/i.test(given)) {
+      return given.toLowerCase().replace(/(^|[\s'\-])[a-z]/g, c => c.toUpperCase())
+    }
+  }
+  return ''
 }
 
 /** Ids of live cases sharing a surname with another live case that Monday-to-Sunday week. Pure. */
@@ -442,10 +462,17 @@ export function sameSurnameInWeek(rows) {
   return new Set([...groups.values()].filter(ids => ids.length > 1).flat())
 }
 
-/** The patient as the tracker writes it: "Surname, First" once a first name is typed. Pure. */
-export function patientLabel(row) {
+/** The Monday of a YYYY-MM-DD day's week, as YYYY-MM-DD (calendar maths only). */
+function weekMonday(date) {
+  const d = new Date(`${date}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7)
+  return d.toISOString().slice(0, 10)
+}
+
+/** The patient as the tracker writes it: "Example, Sam" when `withFirst` and the booking gives one. Pure. */
+export function patientLabel(row, withFirst = false) {
   const patient = shown(row, 'patient')
-  const first = clean(row?.f?.[FIRST_NAME] || '')
+  const first = withFirst ? (row?.calendar?.firstName || '') : ''
   return first && patient ? `${patient}, ${first}` : patient
 }
 
@@ -845,7 +872,7 @@ export function matchesSearch(row, q) {
 }
 
 // ── Editing ─────────────────────────────────────────────────────────────────
-export const EDITABLE = new Set([...COLUMNS.map(c => c.key), FIRST_NAME, 'dateText', ...DISTS.map(d => CHASED(d.key))])
+export const EDITABLE = new Set([...COLUMNS.map(c => c.key), 'dateText', ...DISTS.map(d => CHASED(d.key))])
 
 /**
  * One field changed by one person. `expect` is the value they saw: a
@@ -885,10 +912,11 @@ export function caseFromBooking(seed, { id, at, by }) {
 // ── The spreadsheet again ───────────────────────────────────────────────────
 /** Rows in the sheet's column order; admin columns only for admins. Pure. */
 export function exportTable(rows, { isAdmin }) {
+  const twins = sameSurnameInWeek(rows)
   const cols = COLUMNS.filter(c => isAdmin || !c.admin)
   const header = [...cols.map(c => c.header), 'Brainlab', ...(isAdmin ? ['Brainlab billing'] : []), 'Back order chased', 'Calendar']
   const body = rows.map(row => [
-    ...cols.map(c => c.key === 'date' ? (row.date || row.f?.dateText || '') : c.key === 'patient' ? patientLabel(row) : shown(row, c.key)),
+    ...cols.map(c => c.key === 'date' ? (row.date || row.f?.dateText || '') : c.key === 'patient' ? patientLabel(row, twins.has(row.id)) : shown(row, c.key)),
     row.brainlab?.label || '',
     ...(isAdmin ? [row.brainlab ? `${row.brainlab.billing}${row.brainlab.amount ? ` · $${row.brainlab.amount}` : ''}` : ''] : []),
     DISTS.filter(d => row.f?.[CHASED(d.key)]).map(d => `${d.name} ${row.f[CHASED(d.key)]}`).join('; '),

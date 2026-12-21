@@ -15,7 +15,7 @@ import { todayStr } from '../../clinicalPlan/week.js'
 import {
   DISTS, shown, distributorsOn, distributorStatus, matchesSearch, needsSomething, monthLabel, stepMonth,
   normaliseHospital, dayMonth, OVERDUE_DAYS, isComplete, RESUPPLY_OVERDUE_DAYS, DIST, monthOf,
-  patientLabel, sameSurnameInWeek, FIRST_NAME
+  patientLabel, sameSurnameInWeek
 } from '../../ledger/model.js'
 import CaseSheet from './CaseSheet.jsx'
 import SalesReports from './SalesReports.jsx'
@@ -420,12 +420,10 @@ function Cancelled({ row }) {
     ? <span data-cancelled style={{ ...text('micro'), color: colour.danger, marginLeft: 6 }}>CANCELLED</span> : null
 }
 
-/** ", First" once typed; a prompt while the surname repeats that week without one. */
+/** ", Sam" — the booking's first name, only where the surname repeats that week (Toni, 21 Dec 2026). */
 function FirstName({ row, twins }) {
-  const first = row.f?.[FIRST_NAME]
-  if (first) return <span data-first-name style={{ ...text('bodyStrong'), color: colour.ink }}>, {first}</span>
-  if (!twins?.has(row.id)) return null
-  return <div data-first-name-ask style={{ ...text('caption'), color: colour.warning, fontStyle: 'italic' }}>Same surname this week — add the first name</div>
+  const first = twins?.has(row.id) && row.calendar?.firstName
+  return first ? <span data-first-name style={{ ...text('bodyStrong'), color: colour.ink }}>, {first}</span> : null
 }
 
 function CaseTable({ rows, today, isAdmin, onOpen, twins }) {

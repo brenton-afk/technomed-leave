@@ -10,7 +10,7 @@ import { Overlay, Button } from '../../design/Shell.jsx'
 import { colour, text, space, radius, border, elevation } from '../../design/tokens.js'
 import { useBackLayer } from '../../backButton.js'
 import { useIsDesktop } from '../../design/viewport.js'
-import { COLUMN, DISTS, DIST, CHASED, shown, distributorsOn, distributorStatus, fieldsOf, monthOf, dayMonth, patientLabel, FIRST_NAME } from '../../ledger/model.js'
+import { COLUMN, DISTS, DIST, CHASED, shown, distributorsOn, distributorStatus, fieldsOf, monthOf, dayMonth, patientLabel } from '../../ledger/model.js'
 import { Chip } from '../../ledger/Chip.jsx'
 import CaseDocuments from './CaseDocuments.jsx'
 
@@ -19,7 +19,7 @@ const ROLE_LABEL = { po: 'PO', proforma: 'RHH proforma invoice sent', recs: 'RHH
 const LABEL = {
   date: 'Procedure date', patient: 'Patient', procedure: 'Procedure', system: 'System', supply: 'Loan / consignment',
   hospital: 'Hospital', surgeon: 'Surgeon', funding: 'Funding', allPos: "All PO's accounted for", allResupplied: 'All implants resupplied',
-  billed: 'Case billed (on the sales report)', notes: 'Notes', firstName: 'Patient first name'
+  billed: 'Case billed (on the sales report)', notes: 'Notes'
 }
 const MULTI = new Set(['procedure', 'notes'])
 
@@ -232,7 +232,7 @@ export default function CaseSheet({ row, sameSurname = false, isAdmin, today, ca
             paddingBottom: `calc(${space.lg}px + env(safe-area-inset-bottom, 0px))` }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: space.md, alignItems: 'flex-start' }}>
             <div style={{ minWidth: 0 }}>
-              <div style={{ ...text('title'), color: colour.ink, overflowWrap: 'anywhere' }}>{patientLabel(row) || 'Name to come'} · {shown(row, 'surgeon') || 'surgeon?'}</div>
+              <div style={{ ...text('title'), color: colour.ink, overflowWrap: 'anywhere' }}>{patientLabel(row, sameSurname) || 'Name to come'} · {shown(row, 'surgeon') || 'surgeon?'}</div>
               <div style={{ ...text('caption'), color: colour.inkFaint, marginTop: 2 }}>
                 {row.date ? dayMonth(row.date) + ' ' + row.date.slice(0, 4) : 'No date'} · {shown(row, 'hospital') || 'hospital?'}
                 {row.eventId ? ' · on the calendar' : ' · not on the calendar'}
@@ -253,8 +253,7 @@ export default function CaseSheet({ row, sameSurname = false, isAdmin, today, ca
           {row.brainlab && <BrainlabSection row={row} isAdmin={isAdmin} call={call} onAnswered={onRefresh} />}
 
           <Section title="The case">
-            {sameSurname && !row.f?.[FIRST_NAME] && <div data-first-name-ask style={{ ...text('caption'), color: colour.warning, fontWeight: 700 }}>Another case this week has the same surname — add this patient's first name.</div>}
-            {F('date')}{F('patient')}{(sameSurname || row.f?.[FIRST_NAME]) && F(FIRST_NAME)}{F('surgeon')}{F('hospital')}{F('procedure')}{F('system')}{F('supply')}{F('funding')}{F('allResupplied')}
+            {F('date')}{F('patient')}{F('surgeon')}{F('hospital')}{F('procedure')}{F('system')}{F('supply')}{F('funding')}{F('allResupplied')}
             {isAdmin && F('allPos')}{isAdmin && F('billed')}
           </Section>
 
