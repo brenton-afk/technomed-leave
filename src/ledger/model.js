@@ -12,6 +12,7 @@
 import { normaliseSurgeon, surnameFromField, readBooking, isCancelled, normaliseEvent, detectHospital, stripIdentifiers } from '../clinicalPlan/parse.js'
 import { colourNameFor, surgeonForColourName } from '../clinicalPlan/colours.js'
 import { INVENTORY } from '../clinicalPlan/inventory.js'
+import { firstNameFrom } from '../clinicalPlan/firstName.js'
 import { descriptionNotes } from '../clinicalPlan/labelledFields.js'
 import { sortMonth, KIND_LABEL, whoAttended } from '../clinicalPlan/brainlabBilling.js'
 
@@ -425,31 +426,9 @@ export function sortCases(rows) {
 // name is read off the booking — a "Patient: Sam Example" line in its notes,
 // as the team writes it — and shown only where the surname repeats that week.
 
-/** The given name a booking's notes write beside the surname, or ''. Pure. */
-export function firstNameFrom(description, surname) {
-  const key = surnameKey(surname)
-  if (!key) return ''
-  const lines = String(description || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ' ').split(/\n/)
-  for (const line of lines) {
-    const m = line.match(/^\s*(?:patient|pt)\s*[:\-]\s*(.+)$/i)
-    if (!m) continue
-    const value = m[1].replace(/\(.*?\)/g, ' ').replace(/\b(?:UR|MRN)\b.*$/i, '').trim()
-    let given = ''
-    const comma = value.match(/^([^,]+),\s*(.+)$/)
-    if (comma && surnameKey(comma[1]) === key) given = comma[2]
-    else {
-      const words = value.split(/\s+/).filter(Boolean)
-      const at = words.findIndex(w => w.toLowerCase().replace(/[^a-z]/g, '') === key)
-      if (at > 0) given = words.slice(0, at).join(' ')
-      else if (at === 0 && words.length > 1) given = words.slice(1).join(' ')
-    }
-    given = given.split(/\s+/).filter(w => /^[A-Za-z][A-Za-z'\-]*$/.test(w)).slice(0, 2).join(' ')
-    if (given && !/^(mr|mrs|ms|miss|dr)$/i.test(given)) {
-      return given.toLowerCase().replace(/(^|[\s'\-])[a-z]/g, c => c.toUpperCase())
-    }
-  }
-  return ''
-}
+// firstNameFrom lives in clinicalPlan/firstName.js so the Cases page reads it
+// the same way (Brent, 21 Dec 2026).
+export { firstNameFrom }
 
 /** Ids of live cases sharing a surname with another live case that Monday-to-Sunday week. Pure. */
 export function sameSurnameInWeek(rows) {

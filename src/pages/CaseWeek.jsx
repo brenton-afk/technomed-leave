@@ -405,6 +405,9 @@ function NavigationNote({ surgicalCase, ink, compact }) {
  * organised before Monday.
  */
 function patientLabel(surgicalCase) {
+  // The first name rides along only when the surname repeats that week
+  // (Brent, 21 Dec 2026) — "Example, Sam", as the tracker.
+  if (surgicalCase?.patient && surgicalCase.firstName) return `${surgicalCase.patient}, ${surgicalCase.firstName}`
   return surgicalCase?.patient || (surgicalCase?.awaitingName ? 'Name to come' : '')
 }
 

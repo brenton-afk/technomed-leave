@@ -1,4 +1,5 @@
 import { inSituFor } from './priorImplants.js'
+import { firstNameFrom, firstNamesWhereRepeated } from './firstName.js'
 // ─── Derivation: calendar events → WeekPlan ───────────────────────────────────
 // Pure. No fetching, no React, no dates from the ambient clock except the
 // `generatedAt` that is passed in. This is what makes the same plan reusable by
@@ -14,7 +15,7 @@ import {
 import { colourNameFor, colourHexFor, surgeonForColourName } from './colours.js'
 import {
   formatWeekRange, formatDayHeading, weekdayName, formatTimeRange, formatClock,
-  zonedCivil, parseDateStr, TZ, addCivilDays, toDateStr
+  zonedCivil, parseDateStr, TZ, addCivilDays, toDateStr, mondayOf
 } from './week.js'
 import { tmLoanDispatches, alreadyTasked, dispatchTask } from './dispatch.js'
 import { bySession, placesCollide } from './listPlace.js'
@@ -658,6 +659,9 @@ export function buildWeekPlan(rawEvents, window, opts = {}) {
         selfFunding: read.selfFunding,
         selfFundingQuote: read.selfFundingQuote,
         patient: read.patient,
+        // The given name from the notes; kept below only where the surname
+        // repeats that week (Brent, 21 Dec 2026).
+        firstName: firstNameFrom(event.description, read.patient) || undefined,
         // Booked, not yet named. The kit still has to be there.
         awaitingName: read.awaitingName,
         surgeon: read.surgeon,
@@ -744,6 +748,9 @@ export function buildWeekPlan(rawEvents, window, opts = {}) {
       })
     }
   }
+  // A first name shows only where the surname repeats that week.
+  const kept = firstNamesWhereRepeated(allCases, c => toDateStr(mondayOf(parseDateStr(c.dayDate))))
+  allCases.forEach((c, i) => { if (!kept[i].firstName) delete c.firstName })
   const dispatches = tmLoanDispatches([...allCases.map(c => ({ ...c, date: c.dayDate })), ...aheadCases])
 
   const surgeonsWithCases = [...new Set(allCases.map(c => c.surgeon))]
