@@ -334,6 +334,9 @@ export function bookingsFromEvents(rawEvents = []) {
       cancelled: Boolean(isCancelled(event.rawTitle, event.description)),
       selfFundingQuote: read.selfFundingQuote || '',
       selfFunding: Boolean(read.selfFunding),
+      // "No usage" in Edit booking writes "No implants used" (Brent, 21 Dec 2026:
+      // the tracker must say it too — it is the single source of truth).
+      noImplantsUsed: Boolean(read.noImplantsUsed),
       // What the Brainlab invoice reads (api/_brainlabMonth.js), so the
       // tracker says exactly what the invoice will (13 Dec 2026).
       brainlabIn: {
@@ -375,7 +378,7 @@ export function mergeCalendar(cases, bookings, { today = '' } = {}) {
   const link = (row, b) => {
     taken.add(row)
     row.eventId = row.eventId || b.eventId
-    row.calendar = { eventId: b.eventId, cancelled: b.cancelled, ...(b.firstName ? { firstName: b.firstName } : {}) }
+    row.calendar = { eventId: b.eventId, cancelled: b.cancelled, ...(b.firstName ? { firstName: b.firstName } : {}), ...(b.noImplantsUsed ? { noImplantsUsed: true } : {}) }
     if (b.brainlabIn) row.brainlabIn = b.brainlabIn
     for (const k of BOOKING_FIELDS) {
       if (!b[k]) continue
@@ -682,11 +685,15 @@ export function distributorStatus(row, dist, { today = '' } = {}) {
   if (st.state === 'na') return { dist, name, state: 'na', label: `${name} n/a`, from }
   if (st.state === 'noted') return { dist, name, state: 'noted', label: `${name}: ${value.slice(0, 24)}`, from }
   if (row.calendar?.cancelled && !sent) return { dist, name, state: 'na', label: `${name} · cancelled` }
+  if (noImplants(row) && !sent && !row.scans?.[dist]?.used) return { dist, name, state: 'na', label: `${name} · no implants used` }
   if (future) return { dist, name, state: 'booked', label: `${name} booked` }
   if (!field) return { dist, name, state: sent ? 'sent' : 'none', label: sent ? `${name} usage sent` : name }
   if (sent) return { dist, name, state: 'sent', label: `${name} usage sent`, from: 'usage' }
   return { dist, name, state: 'owed', label: `Waiting on ${name}` }
 }
+
+/** The booking says "No implants used" (Edit booking's No usage). */
+export const noImplants = row => Boolean(row?.calendar?.noImplantsUsed)
 
 const isDoneWord = v => YES.test(clean(v)) || isNA(v)
 /** Every implant back? The ALL Implants Resupplied column. */
@@ -725,7 +732,7 @@ export function isComplete(row, { today = '' } = {}) {
   if (clean(shown(row, 'allResupplied')) && allResupplied(row)) return true
   // Only distributors who resupply (a loan-only one, Globus, has no column).
   const states = distributorsOn(row).filter(d => fieldFor(d, 'resupply')).map(d => distributorStatus(row, d, { today }).state)
-  if (!states.length) return false
+  if (!states.length) return noImplants(row)
   return states.every(s => s === 'done' || s === 'na')
 }
 
@@ -806,6 +813,7 @@ export function notOwedReason(row, d) {
   const field = fieldFor(d, 'resupply')
   const value = field ? clean(shown(row, field)) : ''
   if (value && isNA(value)) return 'Resupply n/a — nothing of theirs used'
+  if (noImplants(row)) return 'No implants used'
   if (swappedOut(String(shown(row, 'system') || ''), d)) return 'System changed on the day'
   const words = `${shown(row, 'system')} ${shown(row, 'procedure')}`
   if (/\b(?:removal|r\/o|romw|explant)\b/i.test(words) && !/\b(?:fusion|fixation|plif|tlif|acdf|alif|extension|revision|insertion)\b/i.test(words) && !value) return 'Removal — no implants used'
@@ -866,7 +874,7 @@ export function forViewer(row, isAdmin) {
 export function matchesSearch(row, q) {
   const words = clean(q).toLowerCase().split(/\s+/).filter(Boolean)
   if (!words.length) return true
-  const hay = [row.date, row.brainlab?.label || '', row.brainlab?.billing || '', ...Object.keys({ ...row.f, ...row.auto }).map(k => shown(row, k)),
+  const hay = [row.date, noImplants(row) ? 'no implants used' : '', row.brainlab?.label || '', row.brainlab?.billing || '', ...Object.keys({ ...row.f, ...row.auto }).map(k => shown(row, k)),
     ...distributorsOn(row).map(d => DIST[d].name)].join(' ').toLowerCase()
   return words.every(w => hay.includes(w))
 }
@@ -916,7 +924,10 @@ export function exportTable(rows, { isAdmin }) {
   const cols = COLUMNS.filter(c => isAdmin || !c.admin)
   const header = [...cols.map(c => c.header), 'Brainlab', ...(isAdmin ? ['Brainlab billing'] : []), 'Back order chased', 'Calendar']
   const body = rows.map(row => [
-    ...cols.map(c => c.key === 'date' ? (row.date || row.f?.dateText || '') : c.key === 'patient' ? patientLabel(row, twins.has(row.id)) : shown(row, c.key)),
+    ...cols.map(c => c.key === 'date' ? (row.date || row.f?.dateText || '')
+      : c.key === 'patient' ? patientLabel(row, twins.has(row.id))
+      : c.key === 'system' && noImplants(row) ? `${shown(row, c.key)}${shown(row, c.key) ? ' — ' : ''}No implants used`
+      : shown(row, c.key)),
     row.brainlab?.label || '',
     ...(isAdmin ? [row.brainlab ? `${row.brainlab.billing}${row.brainlab.amount ? ` · $${row.brainlab.amount}` : ''}` : ''] : []),
     DISTS.filter(d => row.f?.[CHASED(d.key)]).map(d => `${d.name} ${row.f[CHASED(d.key)]}`).join('; '),

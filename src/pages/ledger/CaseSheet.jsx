@@ -237,6 +237,7 @@ export default function CaseSheet({ row, sameSurname = false, isAdmin, today, ca
                 {row.date ? dayMonth(row.date) + ' ' + row.date.slice(0, 4) : 'No date'} · {shown(row, 'hospital') || 'hospital?'}
                 {row.eventId ? ' · on the calendar' : ' · not on the calendar'}
                 {row.calendar?.cancelled && <b style={{ color: colour.danger }}> · CANCELLED on the calendar</b>}
+                {row.calendar?.noImplantsUsed && <b data-no-implants> · No implants used</b>}
                 {row.virtual && ' · from the calendar, saved on your first change'}
               </div>
             </div>

@@ -141,6 +141,7 @@ export default function SheetGrid({ rows, isAdmin, call, onSaved, onOpen, colour
                           <span data-auto={auto ? 'yes' : undefined} title={typed || auto || undefined} style={{ ...cellText, color: auto ? colour.inkMuted : (c.key === 'surgeon' && tint ? tint.ink : colour.ink), fontWeight: c.key === 'patient' ? 600 : undefined, fontStyle: auto ? 'italic' : 'normal', cursor: READ_ONLY.has(c.key) ? 'default' : 'text' }}>
                             {c.key === 'date' ? (r.date || r.f?.dateText || '') : (typed || auto || '')}
                             {first && <span data-first-name>, {first}</span>}
+                            {c.key === 'system' && r.calendar?.noImplantsUsed && <span data-no-implants style={{ fontStyle: 'normal', fontWeight: 600 }}>{(typed || auto) ? ' — ' : ''}No implants used</span>}
                           </span>
                         )}
                     </td>

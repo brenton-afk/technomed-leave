@@ -420,6 +420,12 @@ function Cancelled({ row }) {
     ? <span data-cancelled style={{ ...text('micro'), color: colour.danger, marginLeft: 6 }}>CANCELLED</span> : null
 }
 
+/** The booking says "No implants used" (Brent, 21 Dec 2026). */
+function NoImplants({ row }) {
+  return row.calendar?.noImplantsUsed
+    ? <span data-no-implants style={{ ...text('micro'), color: colour.warning || colour.inkMuted, marginLeft: 6, whiteSpace: 'nowrap' }}>NO IMPLANTS USED</span> : null
+}
+
 /** ", Sam" — the booking's first name, only where the surname repeats that week (Toni, 21 Dec 2026). */
 function FirstName({ row, twins }) {
   const first = twins?.has(row.id) && row.calendar?.firstName
@@ -439,7 +445,7 @@ function CaseTable({ rows, today, isAdmin, onOpen, twins }) {
           {rows.map(r => (
             <tr key={r.id} data-case-row={r.id} data-complete={isComplete(r, { today }) ? 'yes' : 'no'} onClick={() => onOpen(r)} style={{ cursor: 'pointer', ...rowLook(r, today) }}>
               <td style={{ ...td, whiteSpace: 'nowrap', ...text('body'), borderLeft: `5px solid ${isComplete(r, { today }) ? COMPLETE_BAR : caseColours(r).bar}` }}>{r.date ? fmtDate(r.date) : (r.f.dateText || 'No date')}</td>
-              <td style={td}><Value row={r} field="patient" strong /><FirstName row={r} twins={twins} /><Cancelled row={r} /></td>
+              <td style={td}><Value row={r} field="patient" strong /><FirstName row={r} twins={twins} /><Cancelled row={r} /><NoImplants row={r} /></td>
               <td style={{ ...td, maxWidth: 260 }}><Value row={r} field="procedure" /></td>
               <td style={{ ...td, maxWidth: 180 }}><Value row={r} field="system" /></td>
               <td style={{ ...td, maxWidth: 160 }}><Value row={r} field="supply" /></td>
@@ -462,7 +468,7 @@ function CaseCards({ rows, today, isAdmin, onOpen, twins }) {
       {rows.map(r => (
         <Card key={r.id} data-case-row={r.id} data-complete={isComplete(r, { today }) ? 'yes' : 'no'} onClick={() => onOpen(r)} style={{ padding: space.md, cursor: 'pointer', ...rowLook(r, today), borderLeft: `5px solid ${isComplete(r, { today }) ? COMPLETE_BAR : caseColours(r).bar}` }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: space.sm, alignItems: 'baseline' }}>
-            <div style={{ minWidth: 0 }}><Value row={r} field="patient" strong /><FirstName row={r} twins={twins} /><Cancelled row={r} /></div>
+            <div style={{ minWidth: 0 }}><Value row={r} field="patient" strong /><FirstName row={r} twins={twins} /><Cancelled row={r} /><NoImplants row={r} /></div>
             <div style={{ ...text('caption'), color: colour.inkFaint, whiteSpace: 'nowrap' }}>{r.date ? fmtDate(r.date) : 'No date'}</div>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginTop: 2 }}>
