@@ -97,7 +97,11 @@ const GROUP_TESTS = [
   // "Corpectomy" written out — a thoracolumbar one with X-Core 2 and Citadel
   // (Brent, 30 Nov 2026) said no ACCF, so nothing was offered.
   { group: 'corpectomy', test: /\b(?:corpectom\w*|vbr|vertebral\s+body\s+replacement)\b/i },
-  { group: 'posteriorCervical', test: /\b(?:posterior\s+cervical|pcf|lateral\s+mass|c1\s*[-–/]\s*c?2|c\d\s*[-–/]\s*t\d)\b/i },
+  { group: 'posteriorCervical', test: /\b(?:posterior\s+cervical|pcf|lateral\s+mass|c1\s*[-–/]\s*c?2)\b/i },
+  // A cervicothoracic range is a posterior construct only when nothing says
+  // anterior: "C7/T1 ACDF" is one disc, not lateral mass screws (Brent,
+  // 22 Dec 2026 — Northstar was ticked for Dubey's C7/T1 ACDF).
+  { group: 'posteriorCervical', test: /^(?![\s\S]*\b(?:acdf|accf|anterior|cervical\s+disc\s+replacement|adr|arthroplasty)\b)(?=[\s\S]*\bc\d\s*[-–/]\s*t\d\b)/i },
   // Screws over a cervical range with nothing anterior (Toby's RHH list,
   // 6 Nov 2026: "C4-C7 laminectomy + C3-C7 posterior screw fixation") is a
   // posterior cervical construct, not thoracolumbar pedicle screws.

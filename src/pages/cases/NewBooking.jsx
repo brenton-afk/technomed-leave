@@ -12,7 +12,7 @@ import DictateBooking from './DictateBooking.jsx'
 import PasteMessage from './PasteMessage.jsx'
 import { colour, text, space, radius } from '../../design/tokens.js'
 import { SURGEON_SERVICES, GOOGLE_COLOR_HEX, guideColorIdFor } from '../../clinicalPlan/colours.js'
-import { INVENTORY, loanNeed, kitArrivalBy, dayShortfall, SYSTEM_BUTTONS, askBeforeBorrowing, inventoryFor } from '../../clinicalPlan/inventory.js'
+import { INVENTORY, loanNeed, kitArrivalBy, dayShortfall, SYSTEM_BUTTONS, askBeforeBorrowing, inventoryFor, suggestSupplyOnDay, consignedAt } from '../../clinicalPlan/inventory.js'
 import { drawsOnLocalStock, SUPPLY_OPTIONS } from '../../clinicalPlan/kitSupply.js'
 import LoanImplantsToggle from './LoanImplants.jsx'
 import { systemsInKit } from '../../clinicalPlan/systems.js'
@@ -147,10 +147,27 @@ function Choice({ options, value, onChange, idOf = o => o, labelOf = o => o }) {
  * discovered later. `unknown` is deliberately loud: a wrong "nothing needed" is
  * a case with no instruments on the day.
  */
-function LoanVerdict({ system, hospital, date, supply = '', onChoose }) {
+function LoanVerdict({ system, hospital, date, supply = '', onShelf = [], onChoose }) {
   const verdict = useMemo(
     () => (system && hospital ? loanNeed(system, hospital) : null), [system, hospital])
   if (!verdict) return null
+
+  // Past the hospital's own sets that day: say so, never "nothing to order"
+  // (Brent, 22 Dec 2026).
+  const item = inventoryFor(system)
+  const held = item && siteOf(hospital) ? consignedAt(item, siteOf(hospital), system) : 0
+  if (verdict.need === 'none' && held > 0 && onShelf.length >= held) {
+    const who = onShelf.map(c => c.patient || c.surname).filter(Boolean)
+    return (
+      <div data-day-set-in-use style={{
+        background: colour.warningSoft, border: `1px solid ${colour.warningLine}`, color: colour.warning,
+        borderRadius: radius.control, padding: space.sm, marginBottom: space.md, ...text('caption')
+      }}>
+        <strong>{system} — {siteOf(hospital) === 'RHH' ? "RHH's" : "Calvary's"} set is already booked that day</strong>
+        <div>{who.length ? `In use for pt ${who.join(', pt ')}. ` : ''}This case needs another set{supply ? ` — set to ${supply}` : ''}. Change it above if that's wrong.</div>
+      </div>
+    )
+  }
 
   const tone = {
     order: { bg: colour.dangerSoft, line: colour.dangerLine, ink: colour.danger },
@@ -306,15 +323,22 @@ export default function NewBooking({ user, date: openOn, alreadyBooked = [], spo
    * hospital and the systems in the same tick, so reading the hospital from
    * state here would still see the old one and leave the supply blank.
    */
+  /** The day's live cases at that hospital already drawing on its shelf set of this system. */
+  const sameDayOnShelf = (name, site) => alreadyBooked.filter(c => siteOf(c.hospital) === site
+    && systemsInKit(`${c.system || ''} ${c.kit || ''}`).includes(name)
+    && drawsOnLocalStock(c.kit || c.system, name))
+
   const supplyFor = (name, at = hospital) => {
     if (!at) return ''
     // Past the shelf that day with only RHH's trauma kit in reach: no supply
     // until somebody answers the question (Brent, 10 Dec 2026).
     const site = siteOf(at)
-    const onShelf = alreadyBooked.filter(c => siteOf(c.hospital) === site
-      && systemsInKit(`${c.system || ''} ${c.kit || ''}`).includes(name)
-      && drawsOnLocalStock(c.kit || c.system, name)).length
+    const onShelf = sameDayOnShelf(name, site).length
     if (askBeforeBorrowing(name, at, onShelf + 1)) return ''
+    // The day's other cases count (Brent, 22 Dec 2026: a second Shoreline at
+    // RHH was put on RHH's one consignment set, already with another case).
+    const onDay = site ? suggestSupplyOnDay(name, at, onShelf + 1) : null
+    if (onDay) return onDay
     const need = loanNeed(name, at).need
     return need === 'none' ? 'Consignment' : need === 'order' ? 'Distributor Loan' : ''
   }
@@ -662,7 +686,7 @@ export default function NewBooking({ user, date: openOn, alreadyBooked = [], spo
                 set. A single combined answer would hide the one that matters. */}
             {systems.map(chosen => (
               <LoanVerdict key={chosen.name} system={chosen.name} hospital={hospital} date={date}
-                supply={chosen.supply}
+                supply={chosen.supply} onShelf={sameDayOnShelf(chosen.name, siteOf(hospital))}
                 onChoose={value => setSystems(list => list.map(s => s.name === chosen.name ? { ...s, supply: value } : s))} />
             ))}
 
