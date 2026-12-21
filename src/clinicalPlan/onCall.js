@@ -100,6 +100,36 @@ export function weekendHours(anyDayOfIt) {
 }
 
 /**
+ * A block of on call written with its own times (Brent, 21 Dec 2026: the
+ * Christmas roster — "Aimee ON-CALL (1730 Tuesday - 0700 Sunday)", an
+ * all-day entry Tue 22 – Sun 27 Dec). From the start time on the first day
+ * to the end time on the last, every day between whole. Only an all-day entry
+ * over two or more days whose title gives two 24-hour times ("1730", "0700");
+ * the weekend entries ("5:00pm Fri") keep weekendHours.
+ *
+ * @param {{title?: string, date?: string, endDate?: string}} entry  endDate exclusive, as Google gives it
+ * @returns {Record<string, number>|null}
+ */
+export function blockHours(entry) {
+  const first = String(entry?.date || '').slice(0, 10)
+  const endExcl = String(entry?.endDate || '').slice(0, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(first) || !/^\d{4}-\d{2}-\d{2}$/.test(endExcl)) return null
+  const last = shift(endExcl, -1)
+  if (last <= first) return null
+  const times = [...String(entry.title || '').matchAll(/(?<![\d:])([01]\d|2[0-3])([0-5]\d)(?![\d:])/g)]
+  if (times.length < 2) return null
+  const at = m => Number(m[1]) + Number(m[2]) / 60
+  const from = at(times[0])
+  const to = at(times[1])
+  const out = {}
+  for (let d = first; d <= last; d = shift(d, 1)) out[d] = 24
+  out[first] = Math.round((24 - from) * 100) / 100
+  out[last] = Math.round(to * 100) / 100
+  for (const d of Object.keys(out)) if (!out[d]) delete out[d]
+  return out
+}
+
+/**
  * On-call hours for one person over a pay period, from the calendar.
  *
  * Only the days inside the period are returned: a weekend straddling the
@@ -131,7 +161,7 @@ export function onCallHoursFor(entries, person, days) {
     }
     if (!isMe(who)) continue
 
-    const spread = weekendHours(entry.date)
+    const spread = blockHours(entry) || weekendHours(entry.date)
     // One weekend, however many entries describe it — a Friday entry and a
     // Saturday entry are the same shift, and adding both would pay it twice.
     const key = Object.keys(spread).sort()[0]

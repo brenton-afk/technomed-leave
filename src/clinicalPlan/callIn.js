@@ -1,5 +1,5 @@
 import { readBooking } from './parse.js'
-import { whoIsOnCall, weekendHours } from './onCall.js'
+import { whoIsOnCall, weekendHours, blockHours } from './onCall.js'
 
 // ─── Being called in ─────────────────────────────────────────────────────────
 // A call-in is a case attended outside ordinary hours by whoever was on call.
@@ -92,7 +92,7 @@ export function callInsFor(events, person, days, { onCallEntries = [] } = {}) {
   for (const entry of onCallEntries) {
     const who = whoIsOnCall(entry?.title)
     if (who?.email !== person.email) continue
-    for (const date of Object.keys(weekendHours(entry.date))) theirWeekends.add(date)
+    for (const date of Object.keys(blockHours(entry) || weekendHours(entry.date))) theirWeekends.add(date)
   }
 
   const found = []

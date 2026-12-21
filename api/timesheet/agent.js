@@ -273,12 +273,41 @@ export async function openingPeriod(email, nowMs = Date.now()) {
 
 // ─── draft: save and resume ────────────────────────────────
 
+/**
+ * Once per draft (Brent, 21 Dec 2026: "ensure everyone's timesheet … is
+ * populated with their Christmas on call hours"): the Christmas roster had
+ * been read as ordinary weekends, and the screen keeps whatever a draft holds
+ * on a Christmas day — so the wrong days stuck. The draft's on-call hours on
+ * those days are taken off once (`onCallRoster` 2), and the screen fills them
+ * again from the roster as now read (blockHours in onCall.js). Anything typed
+ * after that stands, as before.
+ */
+export const ON_CALL_ROSTER_VERSION = 2
+export function rosterRefill(draft, staff) {
+  if (!draft || !paidOnCall(staff?.email) || onCallAdHoc(staff?.email)) return draft
+  if ((draft.onCallRoster || 0) >= ON_CALL_ROSTER_VERSION) return draft
+  const row = draft.entries?.on_call || {}
+  const days = Object.keys(row).filter(onCallOpenOn)
+  const touches = days.length || [draft.periodStart, draft.periodEnd].some(d => d && onCallOpenOn(d))
+  if (!touches) return draft
+  const kept = Object.fromEntries(Object.entries(row).filter(([d]) => !onCallOpenOn(d)))
+  const entries = { ...(draft.entries || {}) }
+  if (Object.keys(kept).length) entries.on_call = kept
+  else delete entries.on_call
+  return { ...draft, entries, onCallRoster: ON_CALL_ROSTER_VERSION }
+}
+
 async function handleDraft(req, res, session) {
   const staff = requireTimesheetAccess(session)
 
   if (req.method === 'GET') {
     const want = req.query.periodStart && isValidPeriodStart(req.query.periodStart) ? req.query.periodStart : undefined
-    const draft = await getTimesheetDraft(staff.email, want)
+    let draft = await getTimesheetDraft(staff.email, want)
+    const fresh = rosterRefill(draft, staff)
+    if (fresh !== draft) {
+      draft = fresh
+      await saveTimesheetDraft(staff.email, draft)
+    }
     return res.status(200).json({ draft })
   }
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
@@ -297,6 +326,7 @@ async function handleDraft(req, res, session) {
   const before = await getTimesheetDraft(staff.email, period.start)
   if (before?.periodStart === period.start && before.autoCallIns) draft.autoCallIns = before.autoCallIns
   if (before?.periodStart === period.start && before.offCallIns) draft.offCallIns = before.offCallIns
+  if (before?.periodStart === period.start && before.onCallRoster) draft.onCallRoster = before.onCallRoster
   await saveTimesheetDraft(staff.email, draft)
   const calendar = earnsToil(staff.email)
     ? await toilOnCalendar(staff, period, cleanToilTaken(draft.entries[TOIL_TAKEN], period.days))
@@ -525,7 +555,7 @@ async function periodEvents(period) {
   if (data.error) throw new Error(data.error.message)
   const events = data.items || []
   const onCallEntries = events
-    .map(e => ({ title: e.summary || '', date: (e.start?.dateTime || e.start?.date || '').slice(0, 10), start: e.start?.dateTime || null, end: e.end?.dateTime || null }))
+    .map(e => ({ title: e.summary || '', date: (e.start?.dateTime || e.start?.date || '').slice(0, 10), start: e.start?.dateTime || null, end: e.end?.dateTime || null, endDate: e.end?.date || null }))
     .filter(e => e.date)
   return { events, onCallEntries }
 }
