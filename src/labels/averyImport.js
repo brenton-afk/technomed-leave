@@ -143,7 +143,7 @@ export function templateToLabel(tpl, measure, sizes = {}) {
       const th = textHeight(runs, lh)
       const y = e.valign === 'top' ? base.y : e.valign === 'bottom' ? base.y + base.h - th : base.y + (base.h - th) / 2
       const ha = ['left', 'center', 'right'].includes(e.paragraphs?.[0]?.align) ? e.paragraphs[0].align : 'left'
-      items.push({ ...base, t: 'txt', y: r3(y), h: r3(Math.max(0.5, th)), ha, va: 'top', lh: r3(lh), ls: 0, fit: true, runs })
+      items.push({ ...base, t: 'txt', y: r3(y), h: r3(Math.max(0.5, th)), ha, va: 'top', lh: r3(lh), ls: r3(Math.max(-200, Math.min(2000, Number(e.letterSpacing) || 0))), fit: e.fit !== false, runs })
     } else if (e.type === 'shape') {
       const pts = e.points?.length ? e.points : [[0, 0], [e.w, 0], [e.w, e.h], [0, e.h]]
       const xs = pts.map(p => Number(p[0]))

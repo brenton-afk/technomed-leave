@@ -8,7 +8,7 @@ import { colour, text, space, radius, face, border } from '../design/tokens.js'
 import { useBackLayer } from '../backButton.js'
 import LabelSvg from './LabelSvg.jsx'
 import { makeLabelPdf, printPdf, downloadPdf, openPdf, pdfName, sheetFor } from './print.js'
-import { STOCKS, stocksFor, fitInSlot, stockById, suggestedStock } from './sheetStocks.js'
+import { STOCKS, stocksFor, fitInSlot, stockById, suggestedStock, envelopeOf } from './sheetStocks.js'
 import { relaidForSlot } from './tidy.js'
 import { shareReady } from '../kit/share.js'
 import { sizeText, trimSize } from './model.js'
@@ -45,7 +45,9 @@ export default function PrintSheet({ jobs, logos, onChange, onClose }) {
   const total = jobs.reduce((s, j) => s + (Number(j.qty) || 0), 0)
   // Everything starts on A4 sheets — implant labels on L7157 (Brent, 10 Dec
   // 2026); the label printer is one tap away.
-  const [layout, setLayout] = useState('sheet')
+  // An envelope design prints one per page at the envelope's size (Brent, 21 Dec 2026).
+  const envelope = jobs.length && jobs.every(j => envelopeOf(j.label)) ? envelopeOf(jobs[0].label) : null
+  const [layout, setLayout] = useState(envelope ? 'label' : 'sheet')
   const [start, setStart] = useState(1)
   // Which blank sheet: '' is the label's own Avery layout (or as many as fit on A4).
   const [stock, setStockState] = useState(() => remembered(`tm_label_stock:${jobs[0]?.label.id || 'new'}`, suggestedStock(jobs[0]?.label)))
@@ -126,8 +128,10 @@ export default function PrintSheet({ jobs, logos, onChange, onClose }) {
             </div>
           ))}
           <div data-print-layout role="radiogroup" aria-label="How to print" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: space.sm, marginTop: space.md }}>
-            {[['label', 'Label printer', `One label per page, ${sizes.length === 1 ? sizes[0] : 'each at its own size'}`],
-              ['sheet', 'A4 sheet', firstSheet ? `${firstSheet.name} — any office printer` : 'Any office printer']].map(([v, title, sub]) => (
+            {(envelope
+              ? [['label', 'Envelope', `One per envelope, ${envelope.name} ${envelope.w} × ${envelope.h} mm`]]
+              : [['label', 'Label printer', `One label per page, ${sizes.length === 1 ? sizes[0] : 'each at its own size'}`],
+                ['sheet', 'A4 sheet', firstSheet ? `${firstSheet.name} — any office printer` : 'Any office printer']]).map(([v, title, sub]) => (
               <button key={v} role="radio" aria-checked={layout === v} data-print-layout-pick={v} onClick={() => pick(v)}
                 style={{ ...btn, textAlign: 'left', padding: `${space.sm}px ${space.md}px`, ...(layout === v ? face.navy : face.secondary) }}>
                 <div>{title}</div>
@@ -188,9 +192,13 @@ export default function PrintSheet({ jobs, logos, onChange, onClose }) {
             </div>
           )}
           <div style={{ ...text('caption'), color: colour.inkFaint, margin: `${space.md}px 0` }}>
-            {total} label{total === 1 ? '' : 's'}{layout === 'label'
+            {envelope ? (
+              <span data-envelope-help>
+                {total} envelope{total === 1 ? '' : 's'} · one per page, the page exactly {envelope.w} × {envelope.h} mm. In the print dialog choose <strong>Paper size: {envelope.name}</strong> ({envelope.h} × {envelope.w} mm), paper type Envelope, and <strong>100% / Actual size</strong> — never “Fit to page”. Feed them through the multipurpose feeder the way the printer’s feeder picture shows for envelopes. Print one on plain paper first and hold it against an envelope to check it lines up.
+              </span>
+            ) : <>{total} label{total === 1 ? '' : 's'}{layout === 'label'
               ? <> · one per page. Load the printer with {sizes.length === 1 ? sizes[0] : 'the matching'} labels (the Epson CW-C4010A for 68 × 21 mm), and print at <strong>100% / Actual size</strong> — never “Fit to page”.</>
-              : <> · on A4 label sheets. In the print dialog choose your printer, A4, and <strong>100% / Actual size</strong> — never “Fit to page”. Print one on plain paper first and hold it against a sheet to check it lines up.</>}
+              : <> · on A4 label sheets. In the print dialog choose your printer, A4, and <strong>100% / Actual size</strong> — never “Fit to page”. Print one on plain paper first and hold it against a sheet to check it lines up.</>}</>}
           </div>
           {busy && <div role="status" style={{ ...text('caption'), color: colour.accentDeep, marginBottom: space.sm }}>{busy}</div>}
           {error && <div role="alert" style={{ ...text('caption'), color: colour.danger, marginBottom: space.sm }}>{error}</div>}

@@ -4176,6 +4176,7 @@ K-wire) — CIRQ DRILL, Ref TM32035-CQ, 3.2mm x 35mm, Fixed length, GMDN 32390
 and ARTG 185996 (MAC Surgical's "Drill bit, surgical" certificate in
 `/Distributors/MAC Surgical/CIRQ 3.2 x 35mm Drill (TM32035-CQ)/`; the IFU
 still says TBC), and a line drawing of the drill (`cirq-drill`).
+**Envelopes** (Brent, 21 Dec 2026: Christmas envelope designs "built exactly for the specifications of this envelope so I can print it perfectly on our LexMark printer" — DL linenbond 90gsm). A design the size of an envelope (`ENVELOPES` / `envelopeOf` in `sheetStocks.js`: DL 220 × 110, C6, C5, either way round) opens Print on **Envelope** only — one per page, the page the envelope itself, with help to choose the DL paper size and 100% / Actual size (`data-envelope-help`). A laser cannot print to the paper's edge, so envelope art keeps everything `ENVELOPE_MARGIN` (5 mm) in. **Cutive** (OFL, `public/fonts/labels/cutive-*`) is a label font — the typewriter face of the designs. A template's text may carry `letterSpacing` and `fit: false` (`templateToLabel`). The designs themselves (addresses) are imported through **Import labels** from a ZIP made outside the repo — never committed. `src/labels/envelope.test.js`.
 **Print onto blank label sheets, filled** (Brent, 26 Nov 2026: "print these
 labels onto multi-label glossy sheets … generate the right number of labels
 onto the right sized sheet"). On A4, `PrintSheet.jsx` offers the label's own
