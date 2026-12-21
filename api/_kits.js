@@ -698,6 +698,142 @@ export async function confirmMove({ id, send, text }, sender, sendEmail) {
   return { ok: true, emailed }
 }
 
+// ─── Any trays from any sets, in one move (Brent, 21 Dec 2026) ─────────────
+// "Select ANY tray from ANY of the sets and transfer them individually … say
+// we have borrowed torque and reduction, pedicle screws, insertion etc and
+// have the emails sent." One move, one email naming each tray and the set it
+// is from; each set's stored place is changed for its own trays, so the kit
+// room shows them as transferred and asks for them back as for any tray.
+
+const setWords = kit => (kit.kitLabel ? `${PLACES[kit.home]?.short || kit.home} ${kit.kitLabel}` : kit.name)
+
+/** The email for trays from several sets. Pure. `groups`: [{ kit, from, trays }]. */
+export function draftTraysEmail({ groups, to, date, today, caseDate, surname, note, contacts, team }) {
+  const live = (groups || []).filter(g => g.trays?.length)
+  if (!live.length || !PLACES[to]) return null
+  const froms = [...new Set(live.map(g => g.from))]
+  const hospitals = [to, ...froms].filter((h, i, a) => HOSPITAL_CONTACT[h] && a.indexOf(h) === i)
+  const people = hospitals.map(h => contacts.find(c => c.id === HOSPITAL_CONTACT[h])).filter(Boolean)
+  if (!people.length) return null
+  const toList = [...new Set(people.flatMap(p => p.to || []))]
+  const lower = toList.map(x => x.toLowerCase())
+  const ccList = [...new Set([...people.flatMap(p => p.cc || []), ...froms.flatMap(f => betweenHospitalsCc(f, to, contacts)), 'bookings@technomed.com.au', ...team])]
+    .filter(a => !lower.includes(String(a).toLowerCase()))
+  const isReturn = live.every(g => g.kit.home === to)
+  const systems = [...new Set(live.map(g => g.kit.system || g.kit.name))]
+  const count = live.reduce((n, g) => n + g.trays.length, 0)
+  const what = `${systems.length === 1 ? `${systems[0]} ` : ''}${count === 1 ? 'tray' : 'trays'}`
+  const when = !date || date === today ? 'today' : `on ${longDate(date)}`
+  const verb = isReturn ? (when === 'today' ? 'is returning' : 'will be returning') : (when === 'today' ? 'is moving' : 'will be moving')
+  const fromWords = froms.length === 1 ? ` from ${PLACES[froms[0]]?.long || froms[0]}` : ''
+  const lines = [
+    `Hi ${people.map(p => p.greeting || p.name).join(', ')},`,
+    '',
+    `Just letting you know TechnoMed ${verb} ${count === 1 ? 'this' : `these ${count}`} ${what}${fromWords} to ${PLACES[to].long} ${when}:`,
+    ''
+  ]
+  const many = live.length > 1
+  for (const f of froms) {
+    if (froms.length > 1) lines.push(`From ${PLACES[f]?.short || f}:`)
+    for (const g of live.filter(x => x.from === f)) {
+      for (const t of g.trays) lines.push(`- ${systems.length > 1 ? `${g.kit.system || g.kit.name} ` : ''}${t}${many ? ` (from the ${setWords(g.kit)} set)` : ''}`)
+    }
+    lines.push('')
+  }
+  if (isReturn) { lines.push(`This closes off the earlier transfer — the ${count === 1 ? 'tray goes' : 'trays go'} back to ${PLACES[to].short}.`); lines.push('') }
+  if (caseDate && !isReturn) {
+    lines.push(`${count === 1 ? "It's" : "They're"} needed for a case at ${PLACES[to].short} on ${longDate(caseDate)}${surname ? ` — please assign ${count === 1 ? 'it' : 'them'} to pt ${surname}` : ''}.`)
+    lines.push('')
+  }
+  if (note && String(note).trim()) { lines.push(String(note).trim()); lines.push('') }
+  lines.push('Any questions, let me know.')
+  const subject = `TechnoMed kit ${isReturn ? 'return' : 'transfer'} — ${systems.length === 1 ? systems[0] : 'trays'} to ${PLACES[to].short} ${shortDate(date || today)}`.trim()
+  return { to: toList, cc: ccList, subject, text: lines.join('\n') }
+}
+
+/** Groups of { kit, from, trays } for the trays chosen, those already at `to` left out. Pure. */
+export function traysToMove(kits, parts, to) {
+  const groups = []
+  for (const part of parts || []) {
+    const kit = kits.find(k => k.id === part?.kitId)
+    if (!kit) continue
+    const chosen = [...new Set((part.trays || []).filter(t => (kit.trays || []).includes(t)))]
+    for (const t of chosen) {
+      const from = trayPlace(kit, t)
+      if (from === to) continue
+      let g = groups.find(x => x.kit.id === kit.id && x.from === from)
+      if (!g) { g = { kit, from, trays: [] }; groups.push(g) }
+      g.trays.push(t)
+    }
+  }
+  return groups
+}
+
+export async function prepareTraysMove({ parts, to, date, today, caseDate, surname, surgeon, note }, sender) {
+  if (!PLACES[to]) throw new Error('Choose where the trays are going')
+  const kits = await listKits()
+  const chosen = (parts || []).reduce((n, p) => n + (p?.trays?.length || 0), 0)
+  if (!chosen) throw new Error('Tick at least one tray')
+  const groups = traysToMove(kits, parts, to)
+  if (!groups.length) throw new Error(`${chosen === 1 ? 'That tray is' : 'Those trays are'} already at ${PLACES[to].short}`)
+  const settings = await getKitSettings()
+  const { contacts } = await getNoticeSettings()
+  const clean = {
+    caseDate: /^\d{4}-\d{2}-\d{2}$/.test(caseDate || '') ? caseDate : '',
+    surname: String(surname || '').trim().slice(0, 40),
+    surgeon: String(surgeon || '').trim().slice(0, 40),
+    note: String(note || '').slice(0, 500)
+  }
+  const email = draftTraysEmail({ groups, to, date, today, ...clean, contacts, team: clinicalTeam().filter(e => e !== sender?.email) })
+  const id = `trays-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+  const pending = {
+    id, many: true, to, date: date || today, ...clean, email, by: sender?.email,
+    groups: groups.map(g => ({ kitId: g.kit.id, kitName: g.kit.name, from: g.from, trays: g.trays }))
+  }
+  await redisSetBody(PENDING(id), JSON.stringify(pending))
+  await redis('expire', PENDING(id), 3600)
+  return { ...pending, emailsOn: settings.emailsOn, isReturn: groups.every(g => g.kit.home === to) }
+}
+
+export async function confirmTraysMove({ id, send, text }, sender, sendEmail) {
+  const raw = await redis('get', PENDING(id))
+  if (!raw) throw new Error('This move has expired — start it again')
+  const pending = JSON.parse(raw)
+  if (!pending.many) throw new Error('This move has expired — start it again')
+  if (pending.by !== sender?.email) throw new Error('Only the person who started this move can confirm it')
+  const settings = await getKitSettings()
+  let emailed = false
+  if (send && pending.email && settings.emailsOn) {
+    await sendEmail({ ...pending.email, text: String(text || pending.email.text).slice(0, 5000) }, sender)
+    emailed = true
+  }
+  const defs = await getDefs()
+  const meta = {
+    since: new Date().toISOString(), by: sender?.email, byName: sender?.firstName,
+    caseDate: pending.caseDate, surname: pending.surname, surgeon: pending.surgeon, note: pending.note, date: pending.date
+  }
+  const byKit = new Map()
+  for (const g of pending.groups) byKit.set(g.kitId, [...(byKit.get(g.kitId) || []), g])
+  for (const [kitId, gs] of byKit) {
+    const def = defs.find(k => k.id === kitId)
+    if (!def) continue
+    const trays = gs.flatMap(g => g.trays)
+    const before = (await getLoc(kitId)) || {}
+    await setLoc(kitId, applyMove(def, before, { to: pending.to, trays, meta }))
+    const isReturn = pending.to === def.home
+    const from = gs.map(g => PLACES[g.from]?.short || g.from).filter((x, i, a) => a.indexOf(x) === i).join(' + ')
+    await addHistory({
+      kind: isReturn ? 'return' : 'move', kitId, kitName: def.name, from: gs[0].from, to: pending.to, trays,
+      by: sender?.firstName || sender?.email, emailed, emailTo: emailed ? pending.email.to : [],
+      text: `${isReturn ? 'Returned' : 'Moved'} ${from} → ${PLACES[pending.to].short}`
+        + (trays.length < (def.trays || []).length ? ` (${trays.join(', ')})` : '')
+        + (emailed ? ' · hospital emailed' : pending.email ? ' · no email sent' : '')
+    })
+  }
+  await redis('del', PENDING(id))
+  return { ok: true, emailed }
+}
+
 // ─── Keep it here for another case (Brent, 30 Nov 2026) ─────────────────────
 // "An option to be able to keep this kit on site at RHH and reallocate it to
 // another case for Wednesday." A set away from home is given a new case where

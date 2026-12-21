@@ -8,7 +8,7 @@ import {
 } from './_preferences.js'
 import { firstNameFor, STAFF } from '../src/staffConfig.js'
 import {
-  listKits, kitHistory, prepareMove, confirmMove, prepareOtherMove, confirmOtherMove, returnKit, loanSetGoneBack, checkKit, getKitOrder, saveKitOrder, logKitEvent,
+  listKits, kitHistory, prepareMove, confirmMove, prepareTraysMove, confirmTraysMove, prepareOtherMove, confirmOtherMove, returnKit, loanSetGoneBack, checkKit, getKitOrder, saveKitOrder, logKitEvent,
   getCouriers, saveCouriers, logCourierCall, resetAllLocations, renameSystem, reassignCase,
   saveKitDef, removeKitDef, getKitSettings, saveKitSettings, getTrayList, saveTrayList, isTrayPhotoPath, editTrayList
 } from './_kits.js'
@@ -663,6 +663,15 @@ async function handleKits(req, res, session) {
     if (what === 'move') return res.status(200).json(await prepareMove({ ...body, today: hobartToday() }, sender))
     if (what === 'confirm') {
       return res.status(200).json(await confirmMove(body, sender, (email, from) => sendBookingNotice({
+        to: email.to, cc: email.cc, subject: email.subject, text: email.text,
+        sender: { name: from.name, email: from.email },
+        label: 'Kit move', badge: 'Kit move'
+      })))
+    }
+    // Any trays from any sets of a system, in one move (Brent, 21 Dec 2026).
+    if (what === 'move-trays') return res.status(200).json(await prepareTraysMove({ ...body, today: hobartToday() }, sender))
+    if (what === 'confirm-trays') {
+      return res.status(200).json(await confirmTraysMove(body, sender, (email, from) => sendBookingNotice({
         to: email.to, cc: email.cc, subject: email.subject, text: email.text,
         sender: { name: from.name, email: from.email },
         label: 'Kit move', badge: 'Kit move'

@@ -3,6 +3,8 @@ import { Page, Header, Banner, EmptyState, Skeleton, BAND_RAISED } from '../desi
 import { colour, text, space, radius, border, card, site } from '../design/tokens.js'
 import { IconKit, IconSearch } from '../design/icons.jsx'
 import MoveSheet from './kit/MoveSheet.jsx'
+import MoveTraysSheet from './kit/MoveTraysSheet.jsx'
+import { traysAway } from '../kit/loanSets.js'
 import KitDetail from './kit/KitDetail.jsx'
 import AttachAgreements from './kit/AttachAgreements.jsx'
 import SystemDetail from './kit/SystemDetail.jsx'
@@ -83,6 +85,8 @@ export default function KitRoom({ user, onBack, openKit = '' }) {
   // One tray moved on its own, from its Move button in the kit (Brent, 20 Nov 2026).
   const [moveTrays, setMoveTrays] = useState(null)
   const [moveTo, setMoveTo] = useState('')
+  // Trays from several sets in one move (Brent, 21 Dec 2026).
+  const [movingTrays, setMovingTrays] = useState(null)
   const [dragging, setDragging] = useState(null)   // { kit, x, y, over }
   const [order, setOrder] = useState(null)
   const [attaching, setAttaching] = useState(false)
@@ -210,7 +214,9 @@ export default function KitRoom({ user, onBack, openKit = '' }) {
     for (const g of systems) for (const [p, n] of Object.entries(traysByPlace(g.kits))) out[p] = (out[p] || 0) + n
     return out
   }, [systems])
-  const setupDue = data && (unchecked > 0 || !data.settings?.emailsOn)
+  // The ⚙ dot also says a tray is away past its case (Brent, 21 Dec 2026).
+  const traysOverdue = useMemo(() => traysAway(kits, data?.today || '').some(a => a.stale && a.caseDate), [kits, data?.today])
+  const setupDue = data && (unchecked > 0 || !data.settings?.emailsOn || traysOverdue)
 
   return (
     <Page>
@@ -327,6 +333,11 @@ export default function KitRoom({ user, onBack, openKit = '' }) {
           onCouriers={() => setEditingCouriers(true)}
           onAgreements={() => setAttaching(true)}
           onFill={() => setFilling(true)}
+          onBringBack={a => {
+            const kit = kits.find(k => k.id === a.kitId)
+            if (!kit) return
+            setSettings(false); setMoveTo(a.setAt); setMoveTrays(a.trays); setMoving(kit)
+          }}
           onGoneBack={l => {
             if (!window.confirm(l.kind === 'loan' ? `Has ${l.name} gone back? It comes off the kit room (the history keeps a line).` : `Is ${l.name} back at the office?`)) return
             act(`gone:${l.id}`, () => post('loan-gone', { kitId: l.id }))
@@ -348,6 +359,7 @@ export default function KitRoom({ user, onBack, openKit = '' }) {
           onClose={() => setOpenSystem('')} onChanged={load}
           onAddTray={() => setAddingTray({ system: openGroup })}
           onMoveTray={(kit, trays, to = '') => { setMoveTo(to); setMoveTrays(trays); setMoving(kit) }}
+          onMoveTrays={parts => setMovingTrays({ system: openGroup.name, parts })}
           onMoveKit={kit => { setMoveTo(''); setMoveTrays(null); setMoving(kit) }}
           onKitDetails={kit => { setOpenFocus(''); setOpen(kit) }}
           onSayMove={() => setSaying(true)} />
@@ -363,6 +375,11 @@ export default function KitRoom({ user, onBack, openKit = '' }) {
       {addingTray && (
         <AddTraySheet system={addingTray.system} systems={systems} post={post}
           onClose={() => setAddingTray(null)} onDone={load} />
+      )}
+      {movingTrays && (
+        <MoveTraysSheet system={movingTrays.system} picks={movingTrays.parts} couriers={data?.couriers || []} onMoved={load} user={user}
+          emailsOn={Boolean(data?.settings?.emailsOn)} today={data?.today} post={post}
+          onClose={() => setMovingTrays(null)} onDone={() => { setMovingTrays(null); load() }} />
       )}
       {moving && (
         <MoveSheet kit={{ ...moving, name: setLabel(moving) || systemOf(moving), at: moveTrays?.length ? movingFrom(moving, moveTrays) : moving.at }} initialTo={moveTo} initialTrays={moveTrays} couriers={data?.couriers || []} onMoved={load} user={user} emailsOn={Boolean(data?.settings?.emailsOn)} today={data?.today}
