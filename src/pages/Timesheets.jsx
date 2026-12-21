@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { useBackLayer } from '../backButton.js'
+import { useLiveRefresh } from '../liveRefresh.js'
 import { Page, Header, Overlay } from '../design/Shell.jsx'
 import { colour as tokenColour, text as typeToken } from '../design/tokens.js'
 import { useIsDesktop } from '../design/viewport.js'
 import { toilOverflow, overtimeOverflow, overtimeKeyOf, contractFor, fortnightBalance, spreadShortfall } from '../timesheetRules.js'
 import { holidaysAmong } from '../publicHolidays.js'
 import { workPatternFor } from '../staffConfig.js'
-import { weekendDaysOf, onCallAdHoc, onCallOpenOn } from '../clinicalPlan/onCall.js'
+import { onCallAdHoc } from '../clinicalPlan/onCall.js'
 import { TOIL_TAKEN, earnsToil, totalOf, toilTakenCheck } from '../timesheetLeave.js'
 
 
@@ -28,6 +29,23 @@ const STANDARD_DAY = 7.6
 // ─── Helpers (mirror api/_timesheetValidate.js) ──────────────
 
 function round2(n) { return Math.round(n * 100) / 100 }
+
+/**
+ * The on-call row with the roster laid in (Brent, 21 Dec 2026): every day the
+ * person has not changed is the calendar's; their own days stand, 0 included.
+ */
+export function withRoster(entries, roster, own) {
+  const mine = new Set(own || [])
+  const row = Object.fromEntries(Object.entries(roster || {}).filter(([d, h]) => !mine.has(d) && Number(h) > 0))
+  for (const d of mine) {
+    if (entries?.on_call && d in entries.on_call) row[d] = entries.on_call[d]
+    else row[d] = 0
+  }
+  const next = { ...entries }
+  if (Object.keys(row).length) next.on_call = row
+  else delete next.on_call
+  return next
+}
 
 function computeTotals(entries, categories, days) {
   const byDay = {}, byCategory = {}
@@ -439,6 +457,11 @@ export default function Timesheets({ user, onBack, actAs = null }) {
   // amended and the person filing is the one who knows whether it was them.
   const [onCall, setOnCall] = useState(null)
   const [onCallDone, setOnCallDone] = useState(false)
+  // The on-call days the person changed themselves (Brent, 21 Dec 2026).
+  // Every other day is the calendar's roster, read again every minute.
+  const [onCallOwn, setOnCallOwnState] = useState([])
+  const ownRef = useRef([])
+  const setOnCallOwn = useCallback(list => { ownRef.current = list; setOnCallOwnState(list) }, [])
   // What this person has in the TOIL bank. Worked out by the app from the
   // timesheets it has filed and the TOIL leave it has sent to Xero, because
   // Xero accrues nothing from a timesheet line.
@@ -468,6 +491,34 @@ export default function Timesheets({ user, onBack, actAs = null }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { boot() }, [demo])
 
+  // The roster again every minute while the timesheet is open and in view.
+  useLiveRefresh(() => { if (period?.start && stage === 'entry' && !actAs) loadCallIns(period.start) }, [period?.start, stage, actAs])
+
+  // The calendar's on-call roster and the call-ins it implies. Read when the
+  // timesheet opens and again every minute it is in view, so a swap or cover
+  // entered in the calendar reaches the timesheet (Brent, 21 Dec 2026: "the
+  // portal as a single source of truth"). Days the person changed stay theirs.
+  function loadCallIns(periodStart) {
+    return fetch(`/api/timesheet/agent?action=callins&periodStart=${periodStart}${asQ}`, { headers: authHeaders })
+      .then(r => r.json())
+      .then(d => {
+        if (d.error) return
+        setCallIns(d.suggestions || [])
+        setOnCall(d.onCall || null)
+        if (d.onCall) setEntries(prev => withRoster(prev, d.onCall.byDay || {}, ownRef.current))
+        // Logged on the server just now (Brent, 7 Nov 2026): put the same
+        // call-ins on the grid on screen, which was read before they were.
+        if (d.logged?.length) {
+          setEntries(prev => {
+            const row = { ...(prev.call_in || {}) }
+            for (const c of d.logged) row[c.day] = (Number(row[c.day]) || 0) + 1
+            return { ...prev, call_in: row }
+          })
+        }
+      })
+      .catch(() => {})
+  }
+
   async function boot(periodStart) {
     setLoading(true); setError('')
     try {
@@ -478,7 +529,7 @@ export default function Timesheets({ user, onBack, actAs = null }) {
       setCategories(data.categories)
       setPeriod(data.period)
       setChoices(data.choices || [])
-      setEntries({}); setSavedAt('')
+      setEntries({}); setSavedAt(''); setOnCallOwn([])
       setCallIns([]); setOnCall(null); setLeaveDays({}); setToilRoom(null)
       setPeriodLeave({ rows: [], pending: [], total: 0, byDay: {} })
       setStage('entry'); setDryRunResult(null); setSubmitted(null)
@@ -491,40 +542,11 @@ export default function Timesheets({ user, onBack, actAs = null }) {
       if (hasDraft) {
         setEntries(draftRes.draft.entries || {})
         setSavedAt(draftRes.draft.savedAt || '')
+        setOnCallOwn(Array.isArray(draftRes.draft.onCallOwn) ? draftRes.draft.onCallOwn : [])
       }
       setHistory(mineRes.records || [])
 
-      fetch(`/api/timesheet/agent?action=callins&periodStart=${data.period.start}${asQ}`, { headers: authHeaders })
-        .then(r => r.json())
-        .then(d => {
-          setCallIns(d.suggestions || [])
-          setOnCall(d.onCall || null)
-          // On-call hours are the roster's (Brent, 14 Nov 2026) — put on the
-          // grid as the calendar has them, replacing anything there.
-          if (d.onCall) {
-            // A weekend claimed off the roster (13 Dec 2026) stays from the draft.
-            setEntries(prev => {
-              const roster = d.onCall.byDay || {}
-              const kept = Object.fromEntries(Object.entries(prev.on_call || {})
-                .filter(([day, v]) => Number(v) > 0 && !roster[day]))
-              // Over Christmas (16 Dec 2026) the person's own hours stand —
-              // a 0 they typed included; the roster only fills untouched days.
-              const own = Object.fromEntries(Object.entries(prev.on_call || {})
-                .filter(([day]) => onCallOpenOn(day)))
-              return { ...prev, on_call: { ...kept, ...roster, ...own } }
-            })
-          }
-          // Logged on the server just now (Brent, 7 Nov 2026): put the same
-          // call-ins on the grid on screen, which was read before they were.
-          if (d.logged?.length) {
-            setEntries(prev => {
-              const row = { ...(prev.call_in || {}) }
-              for (const c of d.logged) row[c.day] = (Number(row[c.day]) || 0) + 1
-              return { ...prev, call_in: row }
-            })
-          }
-        })
-        .catch(() => {})
+      loadCallIns(data.period.start)
       fetch(`/api/timesheet/agent?action=toil${asQ}`, { headers: authHeaders })
         .then(r => r.json()).then(d => setToil(d.me || null)).catch(() => {})
       fetch(`/api/timesheet/agent?action=leavedays&periodStart=${data.period.start}${asQ}`, { headers: authHeaders })
@@ -582,6 +604,7 @@ export default function Timesheets({ user, onBack, actAs = null }) {
 
   const setCell = useCallback((categoryKey, day, value) => {
     remember(`${categoryKey}|${day}`)
+    if (categoryKey === 'on_call' && !ownRef.current.includes(day)) setOnCallOwn([...ownRef.current, day].sort())
     setEntries(prev => {
       const next = { ...prev, [categoryKey]: { ...(prev[categoryKey] || {}) } }
       // TOIL taken on a day comes off the ordinary hours already there — the
@@ -597,15 +620,15 @@ export default function Timesheets({ user, onBack, actAs = null }) {
           if (!Object.keys(next[ordinaryKey]).length) delete next[ordinaryKey]
         }
       }
-      // A Christmas on-call day cleared is kept as 0, so the roster does not
-      // put it back when the screen is opened again (16 Dec 2026).
-      if (!value && categoryKey === 'on_call' && onCallOpenOn(day)) next[categoryKey][day] = 0
+      // An on-call day the person changes is theirs from then on — cleared
+      // is kept as 0, so the roster does not put it back (21 Dec 2026).
+      if (!value && categoryKey === 'on_call') next[categoryKey][day] = 0
       else if (!value) delete next[categoryKey][day]
       else next[categoryKey][day] = value
       if (!Object.keys(next[categoryKey]).length) delete next[categoryKey]
       return next
     })
-  }, [remember])
+  }, [remember, setOnCallOwn])
 
   function addToCell(categoryKey, day, delta) {
     const current = Number(entries[categoryKey]?.[day] || 0)
@@ -682,7 +705,7 @@ export default function Timesheets({ user, onBack, actAs = null }) {
       const res = await fetch('/api/timesheet/agent?action=draft', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders },
-        body: JSON.stringify({ periodStart: period.start, entries })
+        body: JSON.stringify({ periodStart: period.start, entries, onCallOwn })
       })
       const data = await res.json()
       if (data.error) throw new Error(data.error)
@@ -697,7 +720,7 @@ export default function Timesheets({ user, onBack, actAs = null }) {
       const res = await fetch('/api/timesheet/agent?action=submit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders },
-        body: JSON.stringify({ as: actAs || undefined, dryRun: dryRun || undefined, periodStart: period.start, entries: takesToil && toilTakenTotal ? { ...filed, [TOIL_TAKEN]: toilTaken } : filed, bankToil: !claimOvertime, overflowAs: claimOvertime ? 'overtime' : 'toil', toilInto: toilInto || undefined })
+        body: JSON.stringify({ as: actAs || undefined, dryRun: dryRun || undefined, periodStart: period.start, entries: takesToil && toilTakenTotal ? { ...filed, [TOIL_TAKEN]: toilTaken } : filed, bankToil: !claimOvertime, overflowAs: claimOvertime ? 'overtime' : 'toil', toilInto: toilInto || undefined, onCallOwn })
       })
       const data = await res.json()
       if (data.error) throw new Error(data.error)
@@ -1092,17 +1115,16 @@ export default function Timesheets({ user, onBack, actAs = null }) {
             them. */}
         {/* No on-call note (Brent, 15 Nov 2026): it is automatic — the row on
             the grid is enough. */}
-        {onCallCategory && !onCallTyped && (period?.days || []).some(onCallOpenOn) && (
-          <div data-on-call-christmas style={{ fontSize: 12.5, color: NAVY, lineHeight: 1.45, marginBottom: 8, padding: '8px 10px', borderRadius: 10, background: '#f4eefa' }}>
-            <strong>Christmas on call:</strong> type your own on-call hours for each day
-            (from 5pm = 7h, a whole day = 24h, until 7:30am = 7.5h). The roster's hours
-            are there to start with — change or clear them. Erin checks them before approving.
-          </div>
-        )}
         {onCallCategory && !onCallTyped && (
           <div data-on-call-hint style={{ fontSize: 12.5, color: MUTED, lineHeight: 1.45, marginBottom: 8 }}>
-            On call a weekend that isn't on the roster? Tap <strong style={{ color: NAVY }}>+</strong> on
-            that weekend's on-call row — the whole weekend is added, and Erin checks it.
+            <strong style={{ color: NAVY }}>On call</strong> comes from the roster on the
+            calendar and keeps up with it. If a day was different, change it — your hours
+            stand from then on, and Erin sees what you changed.
+            {onCallOwn.length > 0 && (
+              <> <button type="button" data-on-call-reset onClick={() => { setOnCallOwn([]); setEntries(prev => withRoster(prev, onCall?.byDay || {}, [])) }}
+                style={{ background: 'none', border: 'none', padding: 0, color: TEAL, fontWeight: 700, fontSize: 12.5, cursor: 'pointer', fontFamily: 'inherit' }}>
+                Put the roster back</button></>
+            )}
           </div>
         )}
 
@@ -1192,38 +1214,6 @@ export default function Timesheets({ user, onBack, actAs = null }) {
                           −
                         </button>
                       )}
-                    </div>
-                  )
-                }
-                // The roster's hours: shown, never typed (14 Nov 2026).
-                if (cat.key === 'on_call' && !onCallTyped && !onCallOpenOn(day)) {
-                  const fromRoster = Boolean(onCall?.byDay?.[day])
-                  const span = fromRoster ? {} : weekendDaysOf(day, period?.days || [])
-                  const cellStyle = { minHeight: 44, borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, fontWeight: 700, color: value ? tint : MUTED, background: value ? '#f4eefa' : 'transparent', border: `1px dashed ${value ? 'rgba(142,36,170,0.35)' : BORDER}` }
-                  // A weekend the roster does not show (April, 13 Dec 2026):
-                  // a tap claims the whole weekend at the roster's hours, a
-                  // second tap takes it off. Erin sees the claim.
-                  if (!fromRoster && Object.keys(span).length) {
-                    return (
-                      <button key={day} type="button" data-on-call-claim={day}
-                        aria-label={value ? `Take the on-call weekend of ${day} off` : `I was on call the weekend of ${day}`}
-                        onClick={() => setEntries(prev => {
-                          const row = { ...(prev.on_call || {}) }
-                          const on = !(Number(row[day]) > 0)
-                          for (const [d, h] of Object.entries(span)) {
-                            if (onCall?.byDay?.[d]) continue
-                            if (on) row[d] = h; else delete row[d]
-                          }
-                          return { ...prev, on_call: row }
-                        })}
-                        style={{ ...cellStyle, cursor: 'pointer', fontFamily: 'inherit', borderStyle: value ? 'solid' : 'dashed', padding: 0 }}>
-                        {value || '+'}
-                      </button>
-                    )
-                  }
-                  return (
-                    <div key={day} data-on-call-cell style={cellStyle}>
-                      {value || '·'}
                     </div>
                   )
                 }

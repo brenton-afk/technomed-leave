@@ -327,6 +327,8 @@ async function handleDraft(req, res, session) {
   if (before?.periodStart === period.start && before.autoCallIns) draft.autoCallIns = before.autoCallIns
   if (before?.periodStart === period.start && before.offCallIns) draft.offCallIns = before.offCallIns
   if (before?.periodStart === period.start && before.onCallRoster) draft.onCallRoster = before.onCallRoster
+  const own = ownDays(req.body?.onCallOwn)
+  if (own) draft.onCallOwn = own
   await saveTimesheetDraft(staff.email, draft)
   const calendar = earnsToil(staff.email)
     ? await toilOnCalendar(staff, period, cleanToilTaken(draft.entries[TOIL_TAKEN], period.days))
@@ -370,7 +372,7 @@ async function handleSubmit(req, res, session) {
   if (isDemo(req.body?.categories) || isDemo(categories)) {
     return res.status(400).json({ error: 'Those are demonstration pay items and cannot be filed.' })
   }
-  const roster = await withRosterOnCall(normaliseEntries(req.body?.entries, categories, period.days), staff, period)
+  const roster = await withRosterOnCall(normaliseEntries(req.body?.entries, categories, period.days), staff, period, periodEvents, { own: ownDays(req.body?.onCallOwn) })
   const entered = roster.entries
 
   // TOIL taken (Brent, 12 Nov 2026): only for those who earn it, never more
@@ -478,6 +480,7 @@ async function handleSubmit(req, res, session) {
     entries,
     onCallClaimed: roster.claimed,
     ...(roster.changed?.length ? { onCallChanged: roster.changed } : {}),
+    ...(roster.own ? { onCallOwn: roster.own } : {}),
     categories: categories.map(c => ({ key: c.key, label: c.label, unit: c.unit, earningsRateID: c.earningsRateID })),
     totals: check.totals,
     warnings: [
@@ -568,7 +571,7 @@ async function periodEvents(period) {
  * anybody else's is emptied. A roster that cannot be read leaves the row
  * empty with a warning for Erin rather than trusting what was sent.
  */
-export async function withRosterOnCall(entries, staff, period, read = periodEvents) {
+export async function withRosterOnCall(entries, staff, period, read = periodEvents, { own } = {}) {
   const out = { ...entries }
   const typed = out.on_call || {}
   delete out.on_call
@@ -594,6 +597,20 @@ export async function withRosterOnCall(entries, staff, period, read = periodEven
     if (Object.keys(merged).length) out.on_call = merged
     return { entries: out, warning, claimed: [], changed: [] }
   }
+  // The calendar is the roster, every day of the year, and the person may
+  // change any day (Brent, 21 Dec 2026: "anything entered into the calendar
+  // is also updated in the timesheet with regards to on call … not locked.
+  // And staff can edit it if they need to"). `own` lists the days the person
+  // changed themselves: those stand as typed (blank is 0); every other day is
+  // the roster as it is now. Erin sees each day that differs.
+  if (Array.isArray(own)) {
+    const mine = new Set(own.filter(d => period.days.includes(d)))
+    const ownRow = Object.fromEntries(period.days.filter(d => mine.has(d)).map(d => [d, Number(typed[d]) || 0]))
+    const changes = changedFromRoster(ownRow, byDay, [...mine])
+    const merged = { ...Object.fromEntries(Object.entries(byDay).filter(([d]) => !mine.has(d))), ...changes.byDay }
+    if (Object.keys(merged).length) out.on_call = merged
+    return { entries: out, warning, claimed: [], changed: changes.changed, own: [...mine].sort() }
+  }
   // Over Christmas (Brent, 16 Dec 2026) what the person typed stands on
   // those days, blank included; Erin sees each day that differs from the
   // roster. See ON_CALL_OPEN in src/clinicalPlan/onCall.js.
@@ -609,8 +626,28 @@ const shortDay = d => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-AU', { w
 
 /** The line Erin sees for each weekend claimed off the roster. */
 /** Erin's line for on-call hours changed from the roster over Christmas. */
-export const openChangeWarning = changed => `On-call hours changed from the roster over Christmas (${changed
+export const openChangeWarning = changed => `On-call hours changed from the roster (${changed
   .map(c => `${shortDay(c.day)} ${c.hours}h${c.roster ? `, roster ${c.roster}h` : ''}`).join('; ')}) — check before approving`
+
+/** Days the screen says the person changed themselves; null from an older screen. */
+export function ownDays(list) {
+  if (!Array.isArray(list)) return null
+  return [...new Set(list.map(String).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)))].sort()
+}
+
+/** The person's own on-call days (0–24h) and how each differs from the roster. */
+export function changedFromRoster(ownRow, roster, days) {
+  const byDay = {}
+  const changed = []
+  for (const d of [...days].sort()) {
+    const v = Number(ownRow[d])
+    const hours = v > 0 && v <= 24 ? v : 0
+    if (hours) byDay[d] = hours
+    const was = Number(roster?.[d]) || 0
+    if (hours !== was) changed.push({ day: d, hours, roster: was })
+  }
+  return { byDay, changed }
+}
 
 export const claimWarning = w => `On call ${shortDay(w.from)} – ${shortDay(w.to)} (${w.hours}h) claimed — not on the roster, check before approving`
 
@@ -1333,6 +1370,21 @@ async function handleDecide(req, res) {
     }
   }
 
+  // On call follows the calendar up to approval (Brent, 21 Dec 2026): a day
+  // the person did not change themselves takes the roster as it is now, so a
+  // swap or cover made after they submitted is paid as the calendar says.
+  // Not when Erin has edited the hours — those are decided as they stand.
+  let onCallNow = null
+  if (!entries && Array.isArray(record.onCallOwn) && paidOnCall(email) && !onCallAdHoc(email)) {
+    try {
+      const again = await withRosterOnCall(finalEntries, staff || { email, firstName: record.staffName }, periodFor(record.periodStart), periodEvents, { own: record.onCallOwn })
+      if (!again.warning && JSON.stringify(again.entries.on_call || {}) !== JSON.stringify(finalEntries.on_call || {})) {
+        onCallNow = { was: finalEntries.on_call || {}, now: again.entries.on_call || {} }
+        finalEntries = again.entries
+      }
+    } catch { /* as submitted */ }
+  }
+
   // Overtime claimed at double time must be decided (Brent, 14 Nov 2026):
   // paid as claimed, or banked as TOIL on the same days.
   const claimed = record.overtimeClaim?.status === 'pending' ? record.overtimeClaim : null
@@ -1367,10 +1419,17 @@ async function handleDecide(req, res) {
       warnings: [...(record.warnings || []).filter(w => !/banked as TOIL$/.test(w)),
         `Worked out again at approval${Math.abs(recalc.leaveNow - recalc.leaveWas) >= 0.01 ? ` (leave changed after submitting: ${recalc.leaveWas}h → ${recalc.leaveNow}h)` : ''}: Ordinary ${recalc.was.ordinary}h → ${recalc.now.ordinary}h, TOIL Accrued ${recalc.was.toil}h → ${recalc.now.toil}h`]
     } : {}),
+    ...(onCallNow ? { onCallAtApproval: onCallNow } : {}),
     status: 'approved',
     editedByAdmin: edited,
     decidedBy: admin.email,
     decidedAt: new Date().toISOString()
+  }
+
+  if (onCallNow) {
+    const total = row => Object.values(row).reduce((n, h) => n + Number(h || 0), 0)
+    approvedRecord.warnings = [...(approvedRecord.warnings || []),
+      `On call updated from the calendar at approval: ${total(onCallNow.was)}h → ${total(onCallNow.now)}h`]
   }
 
   // TOIL taken is checked against the balance again — it may have moved since
