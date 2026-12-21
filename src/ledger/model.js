@@ -413,6 +413,42 @@ export function sortCases(rows) {
     || (shown(a, 'patient')).localeCompare(shown(b, 'patient')))
 }
 
+// ── The same surname twice in a week (Toni, 21 Dec 2026) ─────────────────────
+// "Where there are two or more cases during the same week with the same
+// surname, can the portal also please include the patient's first name. This
+// helps for both billing and resupply tracking purposes." The portal holds a
+// surname only, so the first name is typed into its own field (not a column of
+// Toni's sheet, so importing is unchanged), and asked for only where needed.
+export const FIRST_NAME = 'firstName'
+
+/** The Monday of a YYYY-MM-DD day's week, as YYYY-MM-DD (calendar maths only). */
+function weekMonday(date) {
+  const d = new Date(`${date}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7)
+  return d.toISOString().slice(0, 10)
+}
+
+/** Ids of live cases sharing a surname with another live case that Monday-to-Sunday week. Pure. */
+export function sameSurnameInWeek(rows) {
+  const groups = new Map()
+  for (const r of rows || []) {
+    if (!r?.date || r.calendar?.cancelled) continue
+    const key = surnameKey(shown(r, 'patient'))
+    if (!key) continue
+    const k = `${weekMonday(r.date)}|${key}`
+    if (!groups.has(k)) groups.set(k, [])
+    groups.get(k).push(r.id)
+  }
+  return new Set([...groups.values()].filter(ids => ids.length > 1).flat())
+}
+
+/** The patient as the tracker writes it: "Surname, First" once a first name is typed. Pure. */
+export function patientLabel(row) {
+  const patient = shown(row, 'patient')
+  const first = clean(row?.f?.[FIRST_NAME] || '')
+  return first && patient ? `${patient}, ${first}` : patient
+}
+
 /** What a field shows: typed, else what the portal knows. */
 export function shown(row, field) {
   return row.f?.[field] || row.auto?.[field]?.value || ''
@@ -809,7 +845,7 @@ export function matchesSearch(row, q) {
 }
 
 // ── Editing ─────────────────────────────────────────────────────────────────
-export const EDITABLE = new Set([...COLUMNS.map(c => c.key), 'dateText', ...DISTS.map(d => CHASED(d.key))])
+export const EDITABLE = new Set([...COLUMNS.map(c => c.key), FIRST_NAME, 'dateText', ...DISTS.map(d => CHASED(d.key))])
 
 /**
  * One field changed by one person. `expect` is the value they saw: a
@@ -852,7 +888,7 @@ export function exportTable(rows, { isAdmin }) {
   const cols = COLUMNS.filter(c => isAdmin || !c.admin)
   const header = [...cols.map(c => c.header), 'Brainlab', ...(isAdmin ? ['Brainlab billing'] : []), 'Back order chased', 'Calendar']
   const body = rows.map(row => [
-    ...cols.map(c => c.key === 'date' ? (row.date || row.f?.dateText || '') : shown(row, c.key)),
+    ...cols.map(c => c.key === 'date' ? (row.date || row.f?.dateText || '') : c.key === 'patient' ? patientLabel(row) : shown(row, c.key)),
     row.brainlab?.label || '',
     ...(isAdmin ? [row.brainlab ? `${row.brainlab.billing}${row.brainlab.amount ? ` · $${row.brainlab.amount}` : ''}` : ''] : []),
     DISTS.filter(d => row.f?.[CHASED(d.key)]).map(d => `${d.name} ${row.f[CHASED(d.key)]}`).join('; '),

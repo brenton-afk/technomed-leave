@@ -9,14 +9,15 @@
 // else's change meanwhile is asked about (Use theirs / Keep mine).
 
 import React, { useEffect, useRef, useState } from 'react'
-import { COLUMNS, shown, monthOf } from '../../ledger/model.js'
+import { COLUMNS, shown, monthOf, FIRST_NAME } from '../../ledger/model.js'
 import { colour, text, space, radius, border } from '../../design/tokens.js'
 
 const READ_ONLY = new Set(['date'])
 
 /** The columns a viewer sees, in the sheet's order. Pure. */
 export function sheetColumns(isAdmin) {
-  return COLUMNS.filter(c => isAdmin || !c.admin)
+  // The first name sits beside the patient (Toni, 21 Dec 2026) — the portal's own, not a column of her sheet.
+  return COLUMNS.filter(c => isAdmin || !c.admin).flatMap(c => c.key === 'patient' ? [c, { key: FIRST_NAME, header: 'First name' }] : [c])
 }
 
 /** Where a key press moves to, or null to stay. Pure. */
@@ -39,7 +40,7 @@ const seedOf = row => ({ eventId: row.eventId, date: row.date, ...Object.fromEnt
 const OPEN_W = 56
 const FROZEN = { date: { left: OPEN_W, width: 104 }, patient: { left: OPEN_W + 104, width: 150 } }
 
-export default function SheetGrid({ rows, isAdmin, call, onSaved, onOpen, colourOf }) {
+export default function SheetGrid({ rows, isAdmin, call, onSaved, onOpen, colourOf, sameSurname }) {
   const cols = sheetColumns(isAdmin)
   const [edit, setEdit] = useState(null)       // { row, col, draft }
   const [conflict, setConflict] = useState(null) // { row, field, mine, theirs }
@@ -129,6 +130,7 @@ export default function SheetGrid({ rows, isAdmin, call, onSaved, onOpen, colour
                   const editing = edit && edit.row === ri && edit.col === ci
                   const typed = r.f?.[c.key] || ''
                   const auto = !typed && r.auto?.[c.key]?.value
+                  const ask = c.key === FIRST_NAME && !typed && sameSurname?.has(r.id)
                   return (
                     <td key={c.key} data-sheet-cell={c.key} style={{ ...td, ...frozen(c.key, bg), outline: editing ? `2px solid ${colour.accent}` : 'none', outlineOffset: -2 }}
                       onClick={() => !editing && begin(ri, ci)}>
@@ -139,6 +141,7 @@ export default function SheetGrid({ rows, isAdmin, call, onSaved, onOpen, colour
                         : (
                           <span data-auto={auto ? 'yes' : undefined} title={typed || auto || undefined} style={{ ...cellText, color: auto ? colour.inkMuted : (c.key === 'surgeon' && tint ? tint.ink : colour.ink), fontWeight: c.key === 'patient' ? 600 : undefined, fontStyle: auto ? 'italic' : 'normal', cursor: READ_ONLY.has(c.key) ? 'default' : 'text' }}>
                             {c.key === 'date' ? (r.date || r.f?.dateText || '') : (typed || auto || '')}
+                            {ask && <span data-first-name-ask style={{ color: colour.warning, fontStyle: 'italic' }}>Same surname this week — add</span>}
                           </span>
                         )}
                     </td>

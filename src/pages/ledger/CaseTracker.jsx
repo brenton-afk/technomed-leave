@@ -14,7 +14,8 @@ import { useLiveRefresh } from '../../liveRefresh.js'
 import { todayStr } from '../../clinicalPlan/week.js'
 import {
   DISTS, shown, distributorsOn, distributorStatus, matchesSearch, needsSomething, monthLabel, stepMonth,
-  normaliseHospital, dayMonth, OVERDUE_DAYS, isComplete, RESUPPLY_OVERDUE_DAYS, DIST, monthOf
+  normaliseHospital, dayMonth, OVERDUE_DAYS, isComplete, RESUPPLY_OVERDUE_DAYS, DIST, monthOf,
+  patientLabel, sameSurnameInWeek, FIRST_NAME
 } from '../../ledger/model.js'
 import CaseSheet from './CaseSheet.jsx'
 import SalesReports from './SalesReports.jsx'
@@ -111,6 +112,8 @@ export default function CaseTracker({ user, onBack, startTab = 'cases' }) {
     && (!hideComplete || !isComplete(r, { today }))), [data, q, hospital, dist, needs, hideComplete, today, isAdmin])
   // Tapping a surgeon in the key shows only their cases (Brent, 13 Dec 2026).
   // Newest first by default, oldest first on a tap (Brent, 18 Dec 2026).
+  // Two cases in a week with one surname: the first name is asked for (Toni, 21 Dec 2026).
+  const twins = useMemo(() => sameSurnameInWeek(data?.rows || []), [data])
   const rows = useMemo(() => byDate(surgeon ? others.filter(r => shown(r, 'surgeon') === surgeon) : others, order), [others, surgeon, order])
 
   async function importNow() {
@@ -211,10 +214,10 @@ export default function CaseTracker({ user, onBack, startTab = 'cases' }) {
                   <FilterButton on={view === 'sheet'} onClick={() => setView('sheet')} data-view="sheet">Spreadsheet — edit cells</FilterButton>
                 </div>
                 {view === 'sheet'
-                  ? <SheetGrid rows={rows} isAdmin={isAdmin} call={call} onSaved={saved} onOpen={openCase} colourOf={caseColours} />
-                  : <CaseTable rows={rows} today={today} isAdmin={isAdmin} onOpen={openCase} />}
+                  ? <SheetGrid rows={rows} isAdmin={isAdmin} call={call} onSaved={saved} onOpen={openCase} colourOf={caseColours} sameSurname={twins} />
+                  : <CaseTable rows={rows} today={today} isAdmin={isAdmin} onOpen={openCase} twins={twins} />}
               </>
-              : <><SurgeonKey rows={others} chosen={surgeon} onChoose={setSurgeon} /><CaseCards rows={rows} today={today} isAdmin={isAdmin} onOpen={openCase} /></>)}
+              : <><SurgeonKey rows={others} chosen={surgeon} onChoose={setSurgeon} /><CaseCards rows={rows} today={today} isAdmin={isAdmin} onOpen={openCase} twins={twins} /></>)}
 
             {data && (
               <div data-ledger-footer style={{ display: 'flex', flexWrap: 'wrap', gap: space.sm, alignItems: 'center', marginTop: space.lg, ...text('caption'), color: colour.inkFaint }}>
@@ -236,7 +239,7 @@ export default function CaseTracker({ user, onBack, startTab = 'cases' }) {
       </Body>
 
       {open && (
-        <CaseSheet row={open} isAdmin={isAdmin} today={today} call={call} token={user?.token || ''}
+        <CaseSheet row={open} sameSurname={twins.has(open.id)} isAdmin={isAdmin} today={today} call={call} token={user?.token || ''}
           onSaved={saved} onRefresh={load} onClose={() => setOpen(null)} />
       )}
     </Page>
@@ -280,9 +283,11 @@ function BrainlabChip({ row, isAdmin }) {
 // Brent, 16 Dec 2026: "the sage for Thani needs to be true sage and the basil
 // colour for gupta needs to be darker". The portal's pale wash pushes both
 // Google greens to the same bright mint, so here they have their own.
+// Google Calendar's own Sage (#33b679) and Basil (#0b8043) (Brent, 21 Dec 2026:
+// "It needs to be the actual sage colour from Google calendar").
 export const TRACKER_COLOURS = {
-  Thani: { bar: '#87A96B', ink: '#4F6B3A', wash: '#DDE5D3' },
-  Gupta: { bar: '#0B6E3A', ink: '#064A26', wash: '#A9D2B4' }
+  Thani: { bar: '#33B679', ink: '#1C7A4C', wash: '#D3F0E2' },
+  Gupta: { bar: '#0B8043', ink: '#075A2F', wash: '#AED3BC' }
 }
 export const surgeonColours = surgeon => {
   if (TRACKER_COLOURS[surgeon]) return TRACKER_COLOURS[surgeon]
@@ -415,7 +420,15 @@ function Cancelled({ row }) {
     ? <span data-cancelled style={{ ...text('micro'), color: colour.danger, marginLeft: 6 }}>CANCELLED</span> : null
 }
 
-function CaseTable({ rows, today, isAdmin, onOpen }) {
+/** ", First" once typed; a prompt while the surname repeats that week without one. */
+function FirstName({ row, twins }) {
+  const first = row.f?.[FIRST_NAME]
+  if (first) return <span data-first-name style={{ ...text('bodyStrong'), color: colour.ink }}>, {first}</span>
+  if (!twins?.has(row.id)) return null
+  return <div data-first-name-ask style={{ ...text('caption'), color: colour.warning, fontStyle: 'italic' }}>Same surname this week — add the first name</div>
+}
+
+function CaseTable({ rows, today, isAdmin, onOpen, twins }) {
   const th = { ...text('micro'), color: colour.inkFaint, textTransform: 'uppercase', textAlign: 'left', padding: `${space.sm}px ${space.sm}px`, borderBottom: border.hairline, position: 'sticky', top: 0, background: colour.surface, whiteSpace: 'nowrap' }
   const td = { padding: `${space.sm}px ${space.sm}px`, borderBottom: border.hairlineSoft, verticalAlign: 'top' }
   return (
@@ -428,7 +441,7 @@ function CaseTable({ rows, today, isAdmin, onOpen }) {
           {rows.map(r => (
             <tr key={r.id} data-case-row={r.id} data-complete={isComplete(r, { today }) ? 'yes' : 'no'} onClick={() => onOpen(r)} style={{ cursor: 'pointer', ...rowLook(r, today) }}>
               <td style={{ ...td, whiteSpace: 'nowrap', ...text('body'), borderLeft: `5px solid ${isComplete(r, { today }) ? COMPLETE_BAR : caseColours(r).bar}` }}>{r.date ? fmtDate(r.date) : (r.f.dateText || 'No date')}</td>
-              <td style={td}><Value row={r} field="patient" strong /><Cancelled row={r} /></td>
+              <td style={td}><Value row={r} field="patient" strong /><FirstName row={r} twins={twins} /><Cancelled row={r} /></td>
               <td style={{ ...td, maxWidth: 260 }}><Value row={r} field="procedure" /></td>
               <td style={{ ...td, maxWidth: 180 }}><Value row={r} field="system" /></td>
               <td style={{ ...td, maxWidth: 160 }}><Value row={r} field="supply" /></td>
@@ -445,13 +458,13 @@ function CaseTable({ rows, today, isAdmin, onOpen }) {
   )
 }
 
-function CaseCards({ rows, today, isAdmin, onOpen }) {
+function CaseCards({ rows, today, isAdmin, onOpen, twins }) {
   return (
     <div data-ledger-cards style={{ display: 'grid', gap: space.sm }}>
       {rows.map(r => (
         <Card key={r.id} data-case-row={r.id} data-complete={isComplete(r, { today }) ? 'yes' : 'no'} onClick={() => onOpen(r)} style={{ padding: space.md, cursor: 'pointer', ...rowLook(r, today), borderLeft: `5px solid ${isComplete(r, { today }) ? COMPLETE_BAR : caseColours(r).bar}` }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: space.sm, alignItems: 'baseline' }}>
-            <div style={{ minWidth: 0 }}><Value row={r} field="patient" strong /><Cancelled row={r} /></div>
+            <div style={{ minWidth: 0 }}><Value row={r} field="patient" strong /><FirstName row={r} twins={twins} /><Cancelled row={r} /></div>
             <div style={{ ...text('caption'), color: colour.inkFaint, whiteSpace: 'nowrap' }}>{r.date ? fmtDate(r.date) : 'No date'}</div>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginTop: 2 }}>
@@ -501,7 +514,7 @@ function ResupplyOwed({ data, onOpen }) {
             {list.map(i => (
               <Card key={`${i.row.id}-${i.dist}`} data-owed-item={i.state} onClick={() => onOpen(i.row)} style={{ padding: space.md, cursor: 'pointer', borderLeft: `5px solid ${caseColours(i.row).bar}` }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: space.sm, flexWrap: 'wrap', alignItems: 'baseline' }}>
-                  <span style={{ ...text('bodyStrong'), color: colour.ink }}>{shown(i.row, 'patient')} · <span style={{ color: caseColours(i.row).ink }}>{shown(i.row, 'surgeon')}</span></span>
+                  <span style={{ ...text('bodyStrong'), color: colour.ink }}>{patientLabel(i.row)} · <span style={{ color: caseColours(i.row).ink }}>{shown(i.row, 'surgeon')}</span></span>
                   <span style={{ ...text('caption'), color: colour.inkFaint }}>{i.row.date ? fmtDate(i.row.date) : ''} · {normaliseHospital(shown(i.row, 'hospital')).code || shown(i.row, 'hospital')}</span>
                 </div>
                 <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginTop: 4 }}>
@@ -602,7 +615,7 @@ function Owing({ data, onOpen, call, onChanged }) {
                 <div key={key(i)} data-owing-row={i.status} style={{ borderTop: n ? border.hairlineSoft : 'none', borderLeft: `4px solid ${caseColours(i.row).bar}`, padding: `${space.sm}px ${space.md}px` }}>
                   <div style={{ display: 'flex', gap: space.sm, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
                     <button type="button" onClick={() => onOpen(i.row)} style={{ border: 'none', background: 'transparent', padding: 0, cursor: 'pointer', textAlign: 'left', font: 'inherit', minWidth: 0, flex: '1 1 200px' }}>
-                      <span style={{ ...text('bodyStrong'), color: colour.ink }}>{shown(i.row, 'patient')}</span>{' '}
+                      <span style={{ ...text('bodyStrong'), color: colour.ink }}>{patientLabel(i.row)}</span>{' '}
                       <span style={{ ...text('body'), color: caseColours(i.row).ink }}>{shown(i.row, 'surgeon')}</span>
                       <span style={{ ...text('caption'), color: colour.inkFaint }}> · {fmtDate(i.row.date)} · {normaliseHospital(shown(i.row, 'hospital')).code || shown(i.row, 'hospital')}</span>
                     </button>
@@ -642,7 +655,7 @@ function Owing({ data, onOpen, call, onChanged }) {
               {data.leftOut.map((i, n) => (
                 <button key={`${i.row.id}|${i.dist}`} type="button" onClick={() => onOpen(i.row)}
                   style={{ display: 'block', width: '100%', textAlign: 'left', font: 'inherit', border: 'none', borderTop: n ? border.hairlineSoft : 'none', background: 'transparent', padding: `${space.sm}px ${space.md}px`, cursor: 'pointer' }}>
-                  <span style={{ ...text('body'), color: colour.ink }}>{shown(i.row, 'patient')} · {shown(i.row, 'surgeon')} · {fmtDate(i.row.date)} · {DIST[i.dist]?.name}</span>
+                  <span style={{ ...text('body'), color: colour.ink }}>{patientLabel(i.row)} · {shown(i.row, 'surgeon')} · {fmtDate(i.row.date)} · {DIST[i.dist]?.name}</span>
                   <span style={{ ...text('caption'), color: colour.inkFaint }}> — {i.why}</span>
                 </button>
               ))}

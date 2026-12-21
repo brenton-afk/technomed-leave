@@ -36,9 +36,10 @@ import StockGate from './pages/stock/StockGate.jsx'
 import RecordingBar from './pages/projects/RecordingBar.jsx'
 import { colour, text, font, radius } from './design/tokens.js'
 import { useIsDesktop } from './design/viewport.js'
+import { isOfficeAdmin } from './officeAccess.js'
 import {
   IconScan, IconCases, IconKit, IconMe, IconOffice, IconChat, IconTasks, IconFolder,
-  IconStock, IconPayslip, IconLock, IconBack
+  IconStock, IconPayslip, IconLock, IconBack, IconFile, IconWallet
 } from './design/icons.jsx'
 import { useNewBuild, applyWhenSafe } from './appVersion.js'
 import { useOnline } from './online.js'
@@ -57,6 +58,12 @@ import { startBackButton, pushPage, replacePage, backTo } from './backButton.js'
 // Depth is {tab, sub}: a tab shows its hub, a sub shows one screen with a back
 // arrow. Still state rather than routes — the app has never had a router, and
 // adding one for two levels would not earn its keep.
+
+// Rows of their own in the computer's sidebar for Brent, Toni and Erin.
+const SIDE_LINKS = [
+  { sub: 'casetracker', label: 'Case tracker', Icon: IconFile },
+  { sub: 'billing', label: 'Case billing', Icon: IconWallet }
+]
 
 const TABS = [
   { id: 'cases', label: 'Cases', Icon: IconCases },
@@ -424,6 +431,7 @@ export default function App() {
   }
 
   const tabs = TABS.filter(t => !t.adminOnly || user.isAdmin)
+  const sideLinks = isOfficeAdmin(user.email) ? SIDE_LINKS : []
 
   /**
    * A command somebody has read and tapped.
@@ -746,8 +754,10 @@ export default function App() {
             Done here rather than in CSS because these styles are inline, and an
             inline style cannot be overridden by a media query. */}
         {tabs.map(({ id, label, desktopLabel, Icon }) => {
-          // Admin's sections are opened from Office, so Office stays lit there.
-          const active = nav.tab === id || (id === 'office' && nav.tab === 'admin')
+          // Admin's sections are opened from Office, so Office stays lit there
+          // — but not on a screen that has its own row in the sidebar.
+          const own = desktop && sideLinks.some(l => l.sub === nav.sub && nav.tab === 'office')
+          const active = !own && (nav.tab === id || (id === 'office' && nav.tab === 'admin'))
           return (
             <button key={id} onClick={() => navigate({ tab: id })}
               aria-current={active ? 'page' : undefined}
@@ -782,6 +792,31 @@ export default function App() {
             </button>
           )
         })}
+        {/* Case tracker and Case billing have their own rows on a computer
+            (Brent, 21 Dec 2026: "move the case tracker and Case billing to the
+            left hand menu for Brent, Toni and Erin. So it's not inside the
+            business operations hub"). A phone keeps them in the hub. */}
+        {desktop && sideLinks.length > 0 && (
+          <div data-side-links style={{ borderTop: `1px solid ${colour.line}`, marginTop: 8, paddingTop: 8, display: 'flex', flexDirection: 'column' }}>
+            {sideLinks.map(({ sub, label, Icon }) => {
+              const active = nav.tab === 'office' && nav.sub === sub
+              return (
+                <button key={sub} data-side-link={sub} onClick={() => navigate({ tab: 'office', sub })}
+                  aria-current={active ? 'page' : undefined}
+                  style={{
+                    display: 'flex', alignItems: 'center', gap: 12,
+                    padding: '11px 14px', borderRadius: radius.control,
+                    background: active ? colour.accentSoft : 'transparent',
+                    border: 'none', cursor: 'pointer', textAlign: 'left',
+                    color: active ? colour.accentDeep : colour.inkMuted, font: 'inherit'
+                  }}>
+                  <span style={{ display: 'inline-flex' }}><Icon size={20} strokeWidth={active ? 2.1 : 1.6} /></span>
+                  <span style={{ ...text('bodyStrong'), letterSpacing: '0.1px', fontWeight: active ? 700 : 500 }}>{label}</span>
+                </button>
+              )
+            })}
+          </div>
+        )}
       </nav>
     </div>
   )
