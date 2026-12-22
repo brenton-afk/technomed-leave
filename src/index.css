@@ -98,6 +98,22 @@ body {
   }
 }
 
+/* The fix for that short viewport (Brent, 22 Dec 2026: "Look at the cricket
+   australia app"). A home-screen app whose document is taller than the short
+   viewport makes iOS grow the viewport to the whole screen (WebKit 301108; the
+   fix frappe-ui and others ship). Capped so an opaque status bar never makes
+   the page a status bar too tall, and the page itself never scrolls — #root is
+   the only scroller. If iOS does not grow it, the extra height is below what is
+   drawn and nothing changes; tm-short-viewport still covers the strip. */
+@media (display-mode: standalone) {
+  html {
+    min-height: min(100lvh, calc(100% + env(safe-area-inset-top, 0px)));
+  }
+  html, body {
+    overflow: hidden;
+  }
+}
+
 html.tm-short-viewport {
   background: #ffffff;
   --tm-bar-bg: #ffffff;

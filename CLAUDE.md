@@ -99,6 +99,13 @@ Three details are load-bearing:
   sets an inline navy on `<html>` for the first paint) and sets `--tm-bar-bg`
   white and `--tm-bottom-inset: 0px`, which the tab bar reads, so the strip
   below is part of a solid white bar. Never size anything past the viewport.
+- **Trying to close the strip** (Brent, 22 Dec 2026: "Look at the cricket
+  australia app"): in standalone, `html` gets `min-height: min(100lvh,
+  calc(100% + env(safe-area-inset-top)))` with html and body `overflow:
+  hidden` (index.css) — a document taller than the short viewport makes iOS
+  grow it to the screen (WebKit 301108, the frappe-ui fix). Not checked on a
+  device; if iOS does not grow it nothing changes, and `tm-short-viewport`
+  falls away by itself once `innerHeight` reaches the screen.
 - **The clock and the strip below the bar** (Brent, 6 Nov 2026, second
   report). A navy `.tm-status-cover` (height `env(safe-area-inset-top)`, over
   the top of the shell) stops scrolled content showing under the clock. And
