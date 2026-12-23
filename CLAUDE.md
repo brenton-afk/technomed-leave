@@ -5962,6 +5962,21 @@ only where the person's pay items include `call_in`. The screen shows
 "✓ Call-in logged" with the hours buttons for double time past five hours and
 "Take it off". A rep on the booking who was **not** on call is still only
 offered it (tap to add).
+**Christmas on call: any case, any time** (Brent, 24 Dec 2026: "If people are
+on call, eg during Christmas they should be paid a call in any day or time
+during their on call period, that they attend a case" — Aimee's 8am case on
+23 Dec, office shut, was not logged). In an `ON_CALL_OPEN` window
+(`onCall.js`), a case the person attended (their name on the booking) inside
+their on-call hours (a block entry's own times, `blockSpan` in `callInsFor`;
+a plain weekend entry, the whole day) is a call-in whatever the clock says
+(`christmas: true`, auto-logged). `hobart()` now reads Hobart time with
+daylight saving (it was a fixed +10). A call-in found after the timesheet was
+submitted is added to the **submitted** record (`withCallInsAdded` /
+`addCallInsToSubmitted` in `api/timesheet/agent.js`, a warning, `callInsAdded`)
+so approval sends it; an approved one is never changed. `sweepCallIns` runs in
+the hourly `job=payrun` cron for every person paid call-ins, so nobody has to
+open their timesheet. `clinicalPlan/callInChristmas.test.js`,
+`api/callInSubmitted.test.js`.
 **Only people paid call-ins** see either (`paidCallIns`: on timesheets and
 `call_in` among their pay items) — Brent attends cases as a director and is
 not paid them (7 Nov 2026).

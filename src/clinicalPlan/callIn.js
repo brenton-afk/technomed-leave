@@ -1,5 +1,5 @@
 import { readBooking } from './parse.js'
-import { whoIsOnCall, weekendHours, blockHours } from './onCall.js'
+import { whoIsOnCall, weekendHours, blockHours, onCallOpenOn } from './onCall.js'
 
 // ─── Being called in ─────────────────────────────────────────────────────────
 // A call-in is a case attended outside ordinary hours by whoever was on call.
@@ -55,10 +55,29 @@ export function isAttendableCase(event) {
   return Boolean(read?.patient && read?.surgeon)
 }
 
-/** The Hobart hour and date of an event, whatever zone the server is in. */
+/** The Hobart hour, minute, date and weekday of an instant — daylight saving
+ *  included (a fixed +10 read a summer 8am as 7am). */
+const HOBART = new Intl.DateTimeFormat('en-AU', {
+  timeZone: 'Australia/Hobart', hourCycle: 'h23',
+  year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short'
+})
+const WEEKDAYS = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }
 function hobart(startsAt) {
-  const at = new Date(new Date(startsAt).getTime() + 10 * 3600 * 1000)
-  return { hour: at.getUTCHours(), date: at.toISOString().slice(0, 10), weekday: at.getUTCDay() }
+  const p = Object.fromEntries(HOBART.formatToParts(new Date(startsAt)).map(x => [x.type, x.value]))
+  return {
+    hour: Number(p.hour) % 24,
+    minute: Number(p.minute),
+    date: `${p.year}-${p.month}-${p.day}`,
+    weekday: WEEKDAYS[p.weekday]
+  }
+}
+
+/** Whether a start time falls inside a day's on-call hours `{from, to}`. */
+function inSpan(span, startsAt) {
+  if (!span) return false
+  const { hour, minute } = hobart(startsAt)
+  const h = hour + minute / 60
+  return h >= span.from && h < span.to
 }
 
 /** Whether it falls outside ordinary hours, which is what makes it askable. */
@@ -87,23 +106,44 @@ export function callInsFor(events, person, days, { onCallEntries = [] } = {}) {
   const firstName = person?.firstName
   if (!firstName) return []
 
-  // The weekends this person was on call, as a set of dates.
+  // The weekends this person was on call, as a set of dates — and, for a
+  // block with its own times (the Christmas roster), the hours of each day it
+  // covers, so a case can be placed inside it.
   const theirWeekends = new Set()
+  const blockSpan = {}
   for (const entry of onCallEntries) {
     const who = whoIsOnCall(entry?.title)
     if (who?.email !== person.email) continue
-    for (const date of Object.keys(blockHours(entry) || weekendHours(entry.date))) theirWeekends.add(date)
+    const block = blockHours(entry)
+    for (const date of Object.keys(block || weekendHours(entry.date))) theirWeekends.add(date)
+    if (block) {
+      const dates = Object.keys(block).sort()
+      for (const d of dates) {
+        const from = d === dates[0] ? 24 - block[d] : 0
+        const to = d === dates[dates.length - 1] && dates.length > 1 ? block[d] : 24
+        blockSpan[d] = { from, to }
+      }
+    }
   }
 
   const found = []
   for (const event of events || []) {
-    if (!isAttendableCase(event) || !isOutOfHours(event)) continue
-    const { hour, date } = hobart(event.start.dateTime)
+    if (!isAttendableCase(event)) continue
+    const { hour, minute, date } = hobart(event.start.dateTime)
     if (!inPeriod.has(date)) continue
 
     const read = readBooking(event.summary || '', event.description || '')
     const reps = read?.reps?.length ? read.reps : (read?.rep ? [read.rep] : [])
     const attended = reps.some(r => String(r).toLowerCase() === firstName.toLowerCase())
+    // Christmas on call (Brent, 24 Dec 2026: "If people are on call, eg during
+    // Christmas they should be paid a call in any day or time during their on
+    // call period, that they attend a case"). In an ON_CALL_OPEN window, a
+    // case the on-call person attended inside their on-call hours is a
+    // call-in whatever the clock says — the office is shut, so 8am is not a
+    // working day.
+    const christmas = attended && onCallOpenOn(date) && inSpan(blockSpan[date], event.start.dateTime)
+      || attended && onCallOpenOn(date) && !blockSpan[date] && theirWeekends.has(date)
+    if (!christmas && !isOutOfHours(event)) continue
     // Attributed to somebody else: not this person's to claim.
     if (reps.length && !attended) continue
     // Nobody recorded, and not their weekend either.
@@ -113,16 +153,16 @@ export function callInsFor(events, person, days, { onCallEntries = [] } = {}) {
       id: event.id,
       day: date,
       title: event.summary || 'Case',
-      time: `${String(hour).padStart(2, '0')}:${String(new Date(
-        new Date(event.start.dateTime).getTime() + 10 * 3600 * 1000).getUTCMinutes()).padStart(2, '0')}`,
+      time: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
       location: event.location || null,
       // Why it is being asked about, so the prompt can say.
-      reason: attended ? 'you are down as the rep' : 'your on-call weekend',
+      reason: christmas ? 'you were on call (Christmas)' : attended ? 'you are down as the rep' : 'your on-call weekend',
       // On call that day as well (Brent, 7 Nov 2026: "Mat gets a call-in
       // logged for pt White"). The roster and the booking agree, so the
       // portal logs it on their timesheet rather than asking.
       onCall: theirWeekends.has(date),
-      auto: theirWeekends.has(date)
+      auto: theirWeekends.has(date),
+      christmas: Boolean(christmas)
     })
   }
   return found

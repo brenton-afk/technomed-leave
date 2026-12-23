@@ -713,8 +713,8 @@ export function paidCallIns(staff) {
 export async function logCallIns(staff, period, auto) {
   if (!auto.length || !paidCallIns(staff)) return []
   const filed = (await getAllTimesheets(100))
-    .some(r => r.email === staff.email && r.periodStart === period.start && r.status !== 'rejected')
-  if (filed) return []
+    .find(r => r.email === staff.email && r.periodStart === period.start && r.status !== 'rejected')
+  if (filed) return filed.status === 'submitted' ? addCallInsToSubmitted(staff, period, auto) : []
   const draft = await getTimesheetDraft(staff.email, period.start)
   const base = draft?.periodStart === period.start
     ? draft
@@ -731,6 +731,74 @@ export async function logCallIns(staff, period, auto) {
     savedAt: new Date().toISOString()
   })
   return fresh.map(({ id, day, title, time }) => ({ id, day, title, time }))
+}
+
+/**
+ * The submitted record with these call-ins added. Pure. Already-logged ids and
+ * ones taken off are skipped; returns null when there is nothing new.
+ */
+export function withCallInsAdded(record, auto, at = new Date().toISOString()) {
+  const done = new Set([...(record.autoCallIns || []), ...(record.offCallIns || [])])
+  const fresh = (auto || []).filter(s => !done.has(s.id) && (record.days || []).includes(s.day))
+  if (!fresh.length) return null
+  const row = { ...(record.entries?.call_in || {}) }
+  for (const c of fresh) row[c.day] = (Number(row[c.day]) || 0) + 1
+  const totals = record.totals
+    ? {
+        ...record.totals,
+        byCategory: { ...(record.totals.byCategory || {}), call_in: (Number(record.totals.byCategory?.call_in) || 0) + fresh.length },
+        callouts: (Number(record.totals.callouts) || 0) + fresh.length
+      }
+    : record.totals
+  const words = fresh.map(c => `${c.day.slice(8)}/${c.day.slice(5, 7)}`).join(', ')
+  return {
+    record: {
+      ...record,
+      entries: { ...(record.entries || {}), call_in: row },
+      totals,
+      autoCallIns: [...(record.autoCallIns || []), ...fresh.map(c => c.id)],
+      callInsAdded: [...(record.callInsAdded || []), ...fresh.map(c => ({ id: c.id, day: c.day, title: c.title, at }))],
+      warnings: [...(record.warnings || []), `Call-in added after submitting (${words}) — a case attended while on call`]
+    },
+    fresh
+  }
+}
+
+/**
+ * A call-in found after the timesheet went in but before it is approved
+ * (Brent, 24 Dec 2026: "Make sure Aimee's time sheet reflects that case
+ * yesterday as a call in"). Added to the submitted record, so approval sends
+ * it to Xero with the rest; an approved timesheet is never changed here.
+ */
+async function addCallInsToSubmitted(staff, period, auto) {
+  const record = await getTimesheet('submitted', staff.email, period.start)
+  if (!record || record.status !== 'submitted') return []
+  const out = withCallInsAdded(record, auto)
+  if (!out) return []
+  await saveTimesheet('submitted', out.record)
+  return out.fresh.map(({ id, day, title, time }) => ({ id, day, title, time, addedToSubmitted: true }))
+}
+
+/**
+ * Every person paid call-ins, for these periods: the call-ins the calendar
+ * says they are owed, logged on their draft (or their submitted timesheet).
+ * Run hourly, so nobody has to open their timesheet for it. Never throws.
+ */
+export async function sweepCallIns(periods) {
+  const out = {}
+  for (const period of periods) {
+    try {
+      const { events, onCallEntries } = await periodEvents(period)
+      for (const staff of STAFF.filter(s => paidCallIns(s))) {
+        const auto = callInsFor(events, staff, period.days, { onCallEntries }).filter(s => s.auto)
+        const logged = await logCallIns(staff, period, auto)
+        if (logged.length) out[`${staff.firstName} ${period.start}`] = logged.map(l => l.day)
+      }
+    } catch (err) {
+      console.error('call-in sweep', period.start, err.message)
+    }
+  }
+  return out
 }
 
 // ─── An after-hours call-in tapped on the case (Brent, 16 Nov 2026) ─────────

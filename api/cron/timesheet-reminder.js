@@ -24,6 +24,7 @@ import { archiveChat } from '../_chatArchive.js'
 import { resourceCatalogue } from '../_resources.js'
 import { refreshPriceBook } from '../_priceStore.js'
 import { sweepStocktakeSoon } from '../_stocktakeCopy.js'
+import { sweepCallIns } from '../timesheet/agent.js'
 import { checkProjectsInbox, syncInstrumentFiles } from '../_instrumentSheet.js'
 
 // ─── The two daily runs ──────────────────────────────────────────────────────
@@ -118,7 +119,9 @@ export default async function handler(req, res) {
     }
     // Ben's stock-take copies of the week's Signus usages (until 7pm Fri 4 Dec 2026).
     const stocktake = await sweepStocktakeSoon().catch(err => ({ error: err.message }))
-    return res.status(200).json({ ran: 'payrun', periods: out, stocktake })
+    // Call-ins owed, logged without anyone opening their timesheet (Brent, 24 Dec 2026).
+    const callIns = await sweepCallIns(periods.map(start => periodForDay(start))).catch(err => ({ error: err.message }))
+    return res.status(200).json({ ran: 'payrun', periods: out, stocktake, callIns })
   }
 
   // Overnight (Vercel Pro, Brent 6 Nov 2026): yesterday's chat to the Dropbox
