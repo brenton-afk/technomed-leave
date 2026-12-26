@@ -38,12 +38,29 @@ export function viewportShortfall({ installed, innerHeight, screenWidth, screenH
   return short > 0 && short <= MAX_SHORTFALL ? short : 0
 }
 
+/**
+ * The height the page is really drawn at. Since the standalone min-height fix
+ * (22 Dec 2026) iOS grows the viewport to the whole glass, but innerHeight can
+ * keep reporting the short one — so the frame itself (#root, 100dvh) and the
+ * visual viewport are measured too, and the tallest wins. Brent, 27 Dec 2026:
+ * the frame had reached the glass while the class still took the bar's
+ * home-indicator padding away, and the tab labels sat on the indicator.
+ */
+export function drawnHeight(win = window) {
+  const frame = win.document?.getElementById?.('root')
+  return Math.max(
+    Number(win.innerHeight) || 0,
+    Number(win.visualViewport?.height) || 0,
+    Number(frame?.offsetHeight) || 0
+  )
+}
+
 export function watchAppHeight(win = window) {
   const root = win.document.documentElement
   const apply = () => {
     const short = viewportShortfall({
       installed: isInstalled(win),
-      innerHeight: win.innerHeight,
+      innerHeight: drawnHeight(win),
       screenWidth: win.screen?.width,
       screenHeight: win.screen?.height,
       portrait: win.innerHeight >= win.innerWidth
@@ -57,8 +74,13 @@ export function watchAppHeight(win = window) {
   apply()
   win.addEventListener('resize', apply)
   win.addEventListener('orientationchange', apply)
+  win.visualViewport?.addEventListener?.('resize', apply)
+  // iOS grows the viewport a moment after launch, often without a resize.
+  const timers = [250, 1000, 3000].map(ms => win.setTimeout?.(apply, ms))
   return () => {
     win.removeEventListener('resize', apply)
     win.removeEventListener('orientationchange', apply)
+    win.visualViewport?.removeEventListener?.('resize', apply)
+    timers.forEach(t => t && win.clearTimeout?.(t))
   }
 }

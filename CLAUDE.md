@@ -105,7 +105,11 @@ Three details are load-bearing:
   hidden` (index.css) — a document taller than the short viewport makes iOS
   grow it to the screen (WebKit 301108, the frappe-ui fix). Not checked on a
   device; if iOS does not grow it nothing changes, and `tm-short-viewport`
-  falls away by itself once `innerHeight` reaches the screen.
+  falls away by itself once `innerHeight` reaches the screen. **It worked, and the bar then sat on the home indicator** (Brent, 27 Dec 2026):
+  iOS grew the frame to the glass while `innerHeight` still read short, so the
+  class kept the bar's padding at 0. `drawnHeight` in `appHeight.js` takes the
+  tallest of `innerHeight`, the visual viewport and `#root`'s height, re-checked
+  at 250ms, 1s and 3s and on a visual-viewport resize.
 - **The clock and the strip below the bar** (Brent, 6 Nov 2026, second
   report). A navy `.tm-status-cover` (height `env(safe-area-inset-top)`, over
   the top of the shell) stops scrolled content showing under the clock. And

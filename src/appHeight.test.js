@@ -67,6 +67,17 @@ describe('the canvas colour', () => {
     stop()
   })
 
+  it('gives the bar its padding back once the frame reaches the glass (27 Dec 2026)', () => {
+    const frame = document.createElement('div')
+    frame.id = 'root'
+    Object.defineProperty(frame, 'offsetHeight', { value: 852 })
+    document.body.appendChild(frame)
+    const stop = watchAppHeight(fakeWindow(793))
+    expect(document.documentElement.classList.contains('tm-short-viewport')).toBe(false)
+    stop()
+    frame.remove()
+  })
+
   it('stays navy when it is not', () => {
     const stop = watchAppHeight(fakeWindow(852))
     expect(document.documentElement.classList.contains('tm-short-viewport')).toBe(false)
