@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { withCallInsAdded } from './timesheet/agent.js'
+import { withCallInsAdded, withCallInsTakenBack } from './timesheet/agent.js'
 
 const record = {
   email: 'someone@example.com', periodStart: '2026-12-14', status: 'submitted',
@@ -27,5 +27,23 @@ describe('a call-in found after the timesheet went in', () => {
 
   it('not for a day outside the fortnight', () => {
     expect(withCallInsAdded(record, [{ ...call, day: '2026-12-29' }])).toBeNull()
+  })
+})
+
+describe('withCallInsTakenBack', () => {
+  const rec = {
+    days: ['2026-12-21'], entries: { call_in: { '2026-12-21': 2 } },
+    totals: { byCategory: { call_in: 2 }, callouts: 2 },
+    autoCallIns: ['bad', 'tapped'], callInsTappedBy: { tapped: 'Ben' }
+  }
+  it('takes off a call-in the portal logged', () => {
+    const out = withCallInsTakenBack(rec, [{ id: 'bad', day: '2026-12-21' }])
+    expect(out.record.entries.call_in['2026-12-21']).toBe(1)
+    expect(out.record.autoCallIns).toEqual(['tapped'])
+    expect(out.record.totals.callouts).toBe(1)
+    expect(out.record.warnings[0]).toMatch(/taken off \(21\/12\)/)
+  })
+  it('never one tapped on the case', () => {
+    expect(withCallInsTakenBack(rec, [{ id: 'tapped', day: '2026-12-21' }])).toBeNull()
   })
 })
