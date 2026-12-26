@@ -5977,6 +5977,13 @@ so approval sends it; an approved one is never changed. `sweepCallIns` runs in
 the hourly `job=payrun` cron for every person paid call-ins, so nobody has to
 open their timesheet. `clinicalPlan/callInChristmas.test.js`,
 `api/callInSubmitted.test.js`.
+**…only inside their on-call hours** (Brent, 26 Dec 2026: Mat's 10am case on
+Mon 21 Dec was logged — his weekend ended 7am). A plain weekend entry now has
+hours per day like a block (17:00 Friday to 07:00 Monday, from `weekendHours`);
+the first version counted the whole Monday. The hourly sweep takes back a
+call-in it logged for an attended daytime Christmas case that is no longer owed
+(`christmasDaytimeCases`, `withCallInsTakenBack` — draft or submitted, never
+approved, never one tapped on the case; a warning on a submitted record).
 **Only people paid call-ins** see either (`paidCallIns`: on timesheets and
 `call_in` among their pay items) — Brent attends cases as a director and is
 not paid them (7 Nov 2026).

@@ -114,15 +114,17 @@ export function callInsFor(events, person, days, { onCallEntries = [] } = {}) {
   for (const entry of onCallEntries) {
     const who = whoIsOnCall(entry?.title)
     if (who?.email !== person.email) continue
-    const block = blockHours(entry)
-    for (const date of Object.keys(block || weekendHours(entry.date))) theirWeekends.add(date)
-    if (block) {
-      const dates = Object.keys(block).sort()
-      for (const d of dates) {
-        const from = d === dates[0] ? 24 - block[d] : 0
-        const to = d === dates[dates.length - 1] && dates.length > 1 ? block[d] : 24
-        blockSpan[d] = { from, to }
-      }
+    // Each day's on-call hours, from a Christmas block's own times or the
+    // weekend's (17:00 Friday to 07:00 Monday) — a Monday case at 10am is
+    // after on call ended (Brent, 26 Dec 2026: Mat's 21 Dec case).
+    const hours = blockHours(entry) || weekendHours(entry.date)
+    const dates = Object.keys(hours).sort()
+    for (const d of dates) {
+      theirWeekends.add(d)
+      const from = d === dates[0] ? 24 - hours[d] : 0
+      const to = d === dates[dates.length - 1] && dates.length > 1 ? hours[d] : 24
+      const had = blockSpan[d]
+      blockSpan[d] = had ? { from: Math.min(had.from, from), to: Math.max(had.to, to) } : { from, to }
     }
   }
 
@@ -142,7 +144,6 @@ export function callInsFor(events, person, days, { onCallEntries = [] } = {}) {
     // call-in whatever the clock says — the office is shut, so 8am is not a
     // working day.
     const christmas = attended && onCallOpenOn(date) && inSpan(blockSpan[date], event.start.dateTime)
-      || attended && onCallOpenOn(date) && !blockSpan[date] && theirWeekends.has(date)
     if (!christmas && !isOutOfHours(event)) continue
     // Attributed to somebody else: not this person's to claim.
     if (reps.length && !attended) continue
@@ -166,4 +167,27 @@ export function callInsFor(events, person, days, { onCallEntries = [] } = {}) {
     })
   }
   return found
+}
+
+/**
+ * Cases this person attended on a Christmas on-call day during ordinary hours.
+ * Each is a call-in only if it fell inside their on-call hours (callInsFor
+ * decides). Used to take back one logged by the first version of the rule,
+ * which counted the whole of a weekend's Monday (Brent, 26 Dec 2026: Mat's
+ * 10am case on Mon 21 Dec — his on call ended at 7am).
+ */
+export function christmasDaytimeCases(events, person, days) {
+  const inPeriod = new Set(days || [])
+  const name = String(person?.firstName || '').toLowerCase()
+  if (!name) return []
+  const out = []
+  for (const event of events || []) {
+    if (!isAttendableCase(event) || isOutOfHours(event)) continue
+    const { date } = hobart(event.start.dateTime)
+    if (!inPeriod.has(date) || !onCallOpenOn(date)) continue
+    const read = readBooking(event.summary || '', event.description || '')
+    const reps = read?.reps?.length ? read.reps : (read?.rep ? [read.rep] : [])
+    if (reps.some(r => String(r).toLowerCase() === name)) out.push({ id: event.id, day: date })
+  }
+  return out
 }

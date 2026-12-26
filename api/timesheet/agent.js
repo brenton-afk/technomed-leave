@@ -31,7 +31,7 @@ import { toilOverflow, overtimeOverflow, overtimeToToil, contractFor, toilSplit 
 import {
   onCallHoursFor, totalHours as onCallTotal, paidOnCall, paysCallIns, claimedWeekends, onCallAdHoc, openOnCall, onCallOpenOn
 } from '../../src/clinicalPlan/onCall.js'
-import { callInsFor, COVERED_HOURS } from '../../src/clinicalPlan/callIn.js'
+import { callInsFor, christmasDaytimeCases, COVERED_HOURS } from '../../src/clinicalPlan/callIn.js'
 import { periodFor, currentPeriod, recentPeriods, isValidPeriodStart, periodChoices } from '../_fortnight.js'
 import { getGoogleToken, getCalendarId, CALENDAR_SCOPE_READONLY, syncToilCalendar } from '../_googleCalendar.js'
 import { sendTimesheetSubmittedEmail, sendTimesheetDecisionEmail } from '../_email.js'
@@ -780,6 +780,62 @@ async function addCallInsToSubmitted(staff, period, auto) {
 }
 
 /**
+ * The draft or submitted timesheet without these logged call-ins. Pure. Only
+ * ones the portal logged by itself — never one tapped on the case (kept in
+ * callInsTappedBy) — and never on an approved timesheet. Returns null when
+ * nothing comes off.
+ */
+export function withCallInsTakenBack(record, wrong, at = new Date().toISOString()) {
+  const tapped = record.callInsTappedBy || {}
+  const logged = new Set(record.autoCallIns || [])
+  const gone = (wrong || []).filter(c => logged.has(c.id) && !tapped[c.id])
+  if (!gone.length) return null
+  const row = { ...(record.entries?.call_in || {}) }
+  for (const c of gone) {
+    row[c.day] = Math.max(0, (Number(row[c.day]) || 0) - 1)
+    if (!row[c.day]) delete row[c.day]
+  }
+  const ids = new Set(gone.map(c => c.id))
+  const next = {
+    ...record,
+    entries: { ...(record.entries || {}), call_in: row },
+    autoCallIns: [...logged].filter(id => !ids.has(id)),
+    callInsAdded: (record.callInsAdded || []).filter(c => !ids.has(c.id)),
+    takenBackCallIns: [...(record.takenBackCallIns || []), ...gone.map(c => ({ ...c, at }))]
+  }
+  if (record.totals) {
+    next.totals = {
+      ...record.totals,
+      byCategory: { ...(record.totals.byCategory || {}), call_in: Math.max(0, (Number(record.totals.byCategory?.call_in) || 0) - gone.length) },
+      callouts: Math.max(0, (Number(record.totals.callouts) || 0) - gone.length)
+    }
+    const words = gone.map(c => `${c.day.slice(8)}/${c.day.slice(5, 7)}`).join(', ')
+    next.warnings = [...(record.warnings || []), `Call-in taken off (${words}) — the case was after on call ended`]
+  }
+  return { record: next, gone }
+}
+
+async function takeBackCallIns(staff, period, wrong) {
+  const filed = (await getAllTimesheets(100))
+    .find(r => r.email === staff.email && r.periodStart === period.start && r.status !== 'rejected')
+  if (filed) {
+    if (filed.status !== 'submitted') return []
+    const record = await getTimesheet('submitted', staff.email, period.start)
+    if (!record || record.status !== 'submitted') return []
+    const out = withCallInsTakenBack(record, wrong)
+    if (!out) return []
+    await saveTimesheet('submitted', out.record)
+    return out.gone
+  }
+  const draft = await getTimesheetDraft(staff.email, period.start)
+  if (draft?.periodStart !== period.start) return []
+  const out = withCallInsTakenBack(draft, wrong)
+  if (!out) return []
+  await saveTimesheetDraft(staff.email, { ...out.record, savedAt: new Date().toISOString() })
+  return out.gone
+}
+
+/**
  * Every person paid call-ins, for these periods: the call-ins the calendar
  * says they are owed, logged on their draft (or their submitted timesheet).
  * Run hourly, so nobody has to open their timesheet for it. Never throws.
@@ -793,6 +849,10 @@ export async function sweepCallIns(periods) {
         const auto = callInsFor(events, staff, period.days, { onCallEntries }).filter(s => s.auto)
         const logged = await logCallIns(staff, period, auto)
         if (logged.length) out[`${staff.firstName} ${period.start}`] = logged.map(l => l.day)
+        const owed = new Set(auto.map(a => a.id))
+        const wrong = christmasDaytimeCases(events, staff, period.days).filter(c => !owed.has(c.id))
+        const back = wrong.length ? await takeBackCallIns(staff, period, wrong) : []
+        if (back.length) out[`${staff.firstName} ${period.start} taken back`] = back.map(b => b.day)
       }
     } catch (err) {
       console.error('call-in sweep', period.start, err.message)

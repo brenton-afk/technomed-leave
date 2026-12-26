@@ -49,3 +49,23 @@ describe('Christmas on call: any case attended while on call is a call-in', () =
     expect(isOutOfHours(ev('b', 'x', '2026-11-18T08:00:00+11:00'))).toBe(false)
   })
 })
+
+describe('a weekend on call ends 7am Monday (Mat, 21 Dec 2026)', () => {
+  const mat = { firstName: 'Mat', email: 'mat@technomed.com.au' }
+  const weekend = [{ date: '2026-12-18', title: 'Mat on Call 5:00pm Fri - 7:30am Mon' }]
+  const ev = (id, iso) => ({ id, summary: `Example DIPLOMAT - Fowler (Mat)`, description: 'Surgeon: Fowler\nPatient: Example',
+    start: { dateTime: iso }, end: { dateTime: iso } })
+  const days = ['2026-12-18', '2026-12-19', '2026-12-20', '2026-12-21']
+  it('a 10am Monday case is not a call-in', () => {
+    const r = callInsFor([ev('a', '2026-12-21T10:00:00+11:00')], mat, days, { onCallEntries: weekend })
+    expect(r).toEqual([])
+  })
+  it('a 2pm Saturday case is', () => {
+    const r = callInsFor([ev('b', '2026-12-19T14:00:00+11:00')], mat, days, { onCallEntries: weekend })
+    expect(r.map(x => x.christmas)).toEqual([true])
+  })
+  it('a 3pm Friday case is not; 6pm Friday is', () => {
+    const r = callInsFor([ev('c', '2026-12-18T15:00:00+11:00'), ev('d', '2026-12-18T18:00:00+11:00')], mat, days, { onCallEntries: weekend })
+    expect(r.map(x => x.id)).toEqual(['d'])
+  })
+})
