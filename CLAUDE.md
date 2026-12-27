@@ -1108,9 +1108,6 @@ booking id — the same id the automatic logging uses, so never two; off takes
 it away and is remembered (`offCallIns`) so the automatic logging does not put
 it back; refused (409) once that fortnight is submitted. Anyone signed in may
 tap it for the person who went; who tapped is kept (`callInsTappedBy`).
-A held tap on an iPhone selected the chip's words (Ben, 27 Dec 2026): every
-button is `user-select: none` (index.css); the chip says "Saving…" while it
-saves and a failure shows under the chips (`data-callin-error`), not at the top.
 
 ### System suggestions and Brainlab billing (Brent, 3 Nov 2026)
 
