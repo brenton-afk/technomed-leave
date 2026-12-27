@@ -5988,6 +5988,19 @@ the first version counted the whole Monday. The hourly sweep takes back a
 call-in it logged for an attended daytime Christmas case that is no longer owed
 (`christmasDaytimeCases`, `withCallInsTakenBack` — draft or submitted, never
 approved, never one tapped on the case; a warning on a submitted record).
+**Admins edit a waiting timesheet themselves** (Brent, 27 Dec 2026: "I need
+to be able to tap timesheet cells and edit them myself … The call in on 21/12
+for Mat is still there. How am I supposed to edit it"). Admin → Timesheets, an
+open waiting card has **✎ Edit hours** (`data-edit-hours`): every pay item's
+fortnight as tappable boxes (`data-edit-cell="{key}:{day}"`, changed ones
+amber), **Save changes** (`data-save-hours`) → `action=decide` with
+`decision: 'save'` and `entries` — normalised and validated as on approval,
+`adminCorrected` (pure) keeps it waiting with `editedByAdmin`, `adminEdits`
+(who, when, each cell was → now) and a warning "Changed by Brent: Call-in
+21/12: 1 → 0". From then on the hours stand as set: the hourly call-in sweep
+neither adds nor takes back on that record, approval does not re-read on call
+from the calendar, and the TOIL split treats the hours as typed. An approved
+timesheet is not edited here. `src/pages/admin/editHours.test.jsx`.
 **Only people paid call-ins** see either (`paidCallIns`: on timesheets and
 `call_in` among their pay items) — Brent attends cases as a director and is
 not paid them (7 Nov 2026).

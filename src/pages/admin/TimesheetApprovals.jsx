@@ -462,6 +462,10 @@ export default function TimesheetApprovals({ user }) {
   // Pay or bank, per timesheet with overtime claimed.
   const [otChoice, setOtChoice] = useState({})
   const [tryAs, setTryAs] = useState(null)
+  // Tap a cell and change it (Brent, 27 Dec 2026): the timesheet being
+  // corrected and its hours as typed so far.
+  const [editKey, setEditKey] = useState(null)
+  const [editEntries, setEditEntries] = useState({})
   useBackLayer(Boolean(tryAs), () => { setTryAs(null); load() })
 
   const authHeaders = useMemo(() => ({ Authorization: `Bearer ${user?.token || ''}` }), [user])
@@ -508,6 +512,31 @@ export default function TimesheetApprovals({ user }) {
       if (body.error) throw new Error(body.error)
       if (body.emailError) setError(`Saved, but the notification email failed: ${body.emailError}`)
       setRejectFor(null); setReason(''); setOpen(null)
+      await load()
+    } catch (err) { setError(err.message) }
+    setBusy('')
+  }
+
+  function startEdit(record) {
+    setEditKey(`${record.email}-${record.periodStart}`)
+    setEditEntries(JSON.parse(JSON.stringify(record.entries || {})))
+  }
+
+  function setCell(cat, day, value) {
+    setEditEntries(prev => ({ ...prev, [cat]: { ...(prev[cat] || {}), [day]: value } }))
+  }
+
+  async function saveEdit(record) {
+    setBusy(record.email + 'save'); setError('')
+    try {
+      const res = await fetch('/api/timesheet/agent?action=decide', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({ email: record.email, periodStart: record.periodStart, decision: 'save', entries: editEntries })
+      })
+      const body = await res.json()
+      if (body.error) throw new Error(body.error)
+      setEditKey(null)
       await load()
     } catch (err) { setError(err.message) }
     setBusy('')
@@ -691,7 +720,7 @@ export default function TimesheetApprovals({ user }) {
                   )}
                 </div>
               </div>
-              {record.editedByAdmin && <div style={{ fontSize: 11, color: AMBER, marginTop: 5 }}>Edited before approval</div>}
+              {record.editedByAdmin && <div style={{ fontSize: 11, color: AMBER, marginTop: 5 }}>{record.status === 'submitted' ? 'Hours changed by an admin' : 'Edited before approval'}</div>}
               {record.rejectionReason && <div style={{ fontSize: 11.5, color: '#c0392b', marginTop: 5 }}>Returned: {record.rejectionReason}</div>}
               {record.status === 'submitted' && flagsFor(record).length > 0 && (
                 <div data-flags style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 7 }}>
@@ -718,7 +747,18 @@ export default function TimesheetApprovals({ user }) {
 
             {isOpen && (
               <div style={{ borderTop: `1px solid ${BORDER}`, padding: '12px 15px', background: '#fafbfd' }}>
-                {(record.categories || []).filter(c => record.totals?.byCategory?.[c.key]).map(c => (
+                {record.status === 'submitted' && editKey !== key && (
+                  <button data-edit-hours onClick={() => startEdit(record)}
+                    style={{ width: '100%', padding: 10, marginBottom: 10, background: 'white', color: NAVY, border: `1px solid ${BORDER}`, borderRadius: 8, fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
+                    ✎ Edit hours
+                  </button>
+                )}
+                {editKey === key && (
+                  <div data-editing-hours style={{ background: '#fff8e6', color: '#8a5a00', borderRadius: 8, padding: 10, fontSize: 12, lineHeight: 1.5, marginBottom: 10 }}>
+                    Tap a day and type the right number (0 or blank to take it off). Save keeps the timesheet waiting for approval, with your changes noted on it.
+                  </div>
+                )}
+                {(record.categories || []).filter(c => editKey === key || record.totals?.byCategory?.[c.key]).map(c => (
                   <div key={c.key} style={{ marginBottom: 10 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
                       <strong style={{ color: NAVY }}>{c.label}</strong>
@@ -739,6 +779,23 @@ export default function TimesheetApprovals({ user }) {
                             {days.map((d, i) => {
                               const v = record.entries?.[c.key]?.[d]
                               const weekend = i >= 5
+                              if (editKey === key) {
+                                const typed = editEntries[c.key]?.[d]
+                                const changed = Number(typed || 0) !== Number(v || 0)
+                                return (
+                                  <label key={d} style={{
+                                    textAlign: 'center', borderRadius: 6, padding: '4px 0',
+                                    background: changed ? '#fff1cc' : weekend ? 'rgba(4,39,70,0.04)' : 'white',
+                                    border: `1px solid ${changed ? AMBER : BORDER}`
+                                  }}>
+                                    <div style={{ color: MUTED, fontSize: 10.5 }}>{DAY_NAMES[i]}</div>
+                                    <div style={{ color: MUTED, fontSize: 10.5 }}>{dayLabel(d).split(' ').slice(1).join(' ')}</div>
+                                    <input data-edit-cell={`${c.key}:${d}`} inputMode="decimal" aria-label={`${c.label} ${dayLabel(d)}`}
+                                      value={typed ?? ''} onChange={e => setCell(c.key, d, e.target.value.replace(/[^0-9.]/g, ''))}
+                                      style={{ width: '100%', boxSizing: 'border-box', border: 'none', background: 'transparent', textAlign: 'center', fontSize: 16, fontWeight: 700, color: NAVY, padding: '2px 0' }} />
+                                  </label>
+                                )
+                              }
                               return (
                                 <div key={d} style={{
                                   textAlign: 'center', borderRadius: 6, padding: '4px 0',
@@ -774,7 +831,20 @@ export default function TimesheetApprovals({ user }) {
                   </div>
                 )}
 
-                {record.status === 'submitted' && (
+                {editKey === key && (
+                  <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+                    <button data-save-hours onClick={() => saveEdit(record)} disabled={busy === record.email + 'save'}
+                      style={{ flex: 2, padding: 12, background: NAVY, color: 'white', border: 'none', borderRadius: 8, fontSize: 13.5, fontWeight: 700, cursor: 'pointer', opacity: busy === record.email + 'save' ? 0.7 : 1 }}>
+                      {busy === record.email + 'save' ? 'Saving…' : 'Save changes'}
+                    </button>
+                    <button data-cancel-edit onClick={() => setEditKey(null)}
+                      style={{ flex: 1, padding: 12, background: 'white', color: MUTED, border: `1px solid ${BORDER}`, borderRadius: 8, fontSize: 13.5, fontWeight: 600, cursor: 'pointer' }}>
+                      Cancel
+                    </button>
+                  </div>
+                )}
+
+                {record.status === 'submitted' && editKey !== key && (
                   <div style={{ display: 'flex', gap: 8 }}>
                     <button onClick={() => decide(record, 'approve')} disabled={busy === record.email + 'approve' || (record.overtimeClaim?.status === 'pending' && !otChoice[key])}
                       style={{ flex: 2, padding: 12, background: TEAL, color: 'white', border: 'none', borderRadius: 8, fontSize: 13.5, fontWeight: 700, cursor: 'pointer', opacity: busy === record.email + 'approve' ? 0.7 : 1 }}>

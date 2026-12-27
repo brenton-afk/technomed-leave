@@ -773,6 +773,8 @@ export function withCallInsAdded(record, auto, at = new Date().toISOString()) {
 async function addCallInsToSubmitted(staff, period, auto) {
   const record = await getTimesheet('submitted', staff.email, period.start)
   if (!record || record.status !== 'submitted') return []
+  // Hours an admin corrected stand as they set them (Brent, 27 Dec 2026).
+  if (record.editedByAdmin) return []
   const out = withCallInsAdded(record, auto)
   if (!out) return []
   await saveTimesheet('submitted', out.record)
@@ -821,7 +823,7 @@ async function takeBackCallIns(staff, period, wrong) {
   if (filed) {
     if (filed.status !== 'submitted') return []
     const record = await getTimesheet('submitted', staff.email, period.start)
-    if (!record || record.status !== 'submitted') return []
+    if (!record || record.status !== 'submitted' || record.editedByAdmin) return []
     const out = withCallInsTakenBack(record, wrong)
     if (!out) return []
     await saveTimesheet('submitted', out.record)
@@ -1418,6 +1420,34 @@ async function handleList(req, res) {
   })
 }
 
+/**
+ * A submitted timesheet with an admin's corrected hours. Pure. Each cell that
+ * changed is a line in `adminEdits` and a warning, so the change is on the
+ * record for whoever approves it.
+ */
+export function adminCorrected(record, entries, totals, admin, at = new Date().toISOString()) {
+  const before = record.entries || {}
+  const changes = []
+  for (const key of new Set([...Object.keys(before), ...Object.keys(entries)])) {
+    for (const day of new Set([...Object.keys(before[key] || {}), ...Object.keys(entries[key] || {})])) {
+      const was = Number(before[key]?.[day] || 0)
+      const now = Number(entries[key]?.[day] || 0)
+      if (was !== now) changes.push({ key, day, was, now })
+    }
+  }
+  const label = k => (record.categories || []).find(c => c.key === k)?.label || k
+  const who = admin.name || admin.email
+  const words = changes.map(c => `${label(c.key)} ${c.day.slice(8)}/${c.day.slice(5, 7)}: ${c.was} → ${c.now}`).join('; ')
+  return {
+    ...record,
+    entries,
+    totals,
+    editedByAdmin: true,
+    adminEdits: [...(record.adminEdits || []), { by: admin.email, byName: who, at, changes }],
+    warnings: [...(record.warnings || []), `Changed by ${who}: ${words}`]
+  }
+}
+
 async function handleDecide(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   const admin = await requireAdmin(req, res)
@@ -1425,7 +1455,7 @@ async function handleDecide(req, res) {
 
   const { email, periodStart, decision, reason, entries, overtime } = req.body || {}
   if (!email || !periodStart) throw badRequest('email and periodStart are required')
-  if (!['approve', 'reject', 'clear'].includes(decision)) throw badRequest('decision must be approve, reject or clear')
+  if (!['approve', 'reject', 'clear', 'save'].includes(decision)) throw badRequest('decision must be approve, reject, clear or save')
 
   const record = await getTimesheet('submitted', email, periodStart)
   if (!record) return res.status(404).json({ error: 'Timesheet not found' })
@@ -1461,6 +1491,20 @@ async function handleDecide(req, res) {
   const staff = getStaffByEmail(email)
   const rates = await fetchEarningsRates()
   const categories = categoriesForStaff(rates, email)
+
+  // Save an admin's corrections without approving (Brent, 27 Dec 2026: "I
+  // need to be able to tap timesheet cells and edit them myself"). The record
+  // stays waiting; approval then sends it as corrected.
+  if (decision === 'save') {
+    if (!entries || typeof entries !== 'object') throw badRequest('entries are required to save changes')
+    const cleanEntries = normaliseEntries(entries, categories, record.days)
+    const check = validate(cleanEntries, categories, record.days)
+    if (!check.ok) return res.status(400).json({ error: check.errors[0], errors: check.errors })
+    if (JSON.stringify(cleanEntries) === JSON.stringify(record.entries || {})) return res.status(200).json({ record, unchanged: true })
+    const saved = adminCorrected(record, cleanEntries, check.totals, admin)
+    await saveTimesheet('submitted', saved)
+    return res.status(200).json({ record: saved })
+  }
   let finalEntries = entries
     ? normaliseEntries(entries, categories, record.days)
     : record.entries
@@ -1487,7 +1531,7 @@ async function handleDecide(req, res) {
       const advance = live.toil?.byDay || {}
       toilTakenNow = Object.fromEntries(Object.entries(toilTakenNow).filter(([d]) => !advance[d]))
     }
-    const split = toilSplit({ entries: entries ? finalEntries : record.entries, moved: entries ? [] : (record.toilOverflow?.moved || []),
+    const split = toilSplit({ entries: entries ? finalEntries : record.entries, moved: (entries || record.editedByAdmin) ? [] : (record.toilOverflow?.moved || []),
       categories, days: record.days, contract: contractFor(email), leaveHours: now + totalOf(toilTakenNow) })
     if (split && JSON.stringify(split.entries) !== JSON.stringify(finalEntries)) {
       finalEntries = split.entries
@@ -1503,7 +1547,7 @@ async function handleDecide(req, res) {
   // swap or cover made after they submitted is paid as the calendar says.
   // Not when Erin has edited the hours — those are decided as they stand.
   let onCallNow = null
-  if (!entries && Array.isArray(record.onCallOwn) && paidOnCall(email) && !onCallAdHoc(email)) {
+  if (!entries && !record.editedByAdmin && Array.isArray(record.onCallOwn) && paidOnCall(email) && !onCallAdHoc(email)) {
     try {
       const again = await withRosterOnCall(finalEntries, staff || { email, firstName: record.staffName }, periodFor(record.periodStart), periodEvents, { own: record.onCallOwn })
       if (!again.warning && JSON.stringify(again.entries.on_call || {}) !== JSON.stringify(finalEntries.on_call || {})) {
@@ -1532,7 +1576,7 @@ async function handleDecide(req, res) {
   const check = validate(finalEntries, categories, record.days)
   if (!check.ok) return res.status(400).json({ error: check.errors[0], errors: check.errors })
 
-  const edited = entries ? JSON.stringify(finalEntries) !== JSON.stringify(record.entries) : false
+  const edited = Boolean(record.editedByAdmin) || (entries ? JSON.stringify(finalEntries) !== JSON.stringify(record.entries) : false)
   const approvedRecord = {
     ...record,
     staffName: staff?.name || record.staffName,
