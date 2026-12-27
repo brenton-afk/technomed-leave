@@ -571,6 +571,7 @@ export default function EditBooking({
   // { Ben: true, … } for the people paid call-ins, read from their drafts.
   const [callIns, setCallIns] = useState({})
   const [callInBusy, setCallInBusy] = useState('')
+  const [callInError, setCallInError] = useState('')
   // What else is booked on the day this booking is headed for. Refetched when
   // the date changes, because moving a booking onto a day whose kit is already
   // committed is the same clash as booking a second one there.
@@ -1499,7 +1500,7 @@ export default function EditBooking({
                             <button key={name} type="button" aria-pressed={on} disabled={callInBusy === name}
                               aria-label={`After-hours call-in for ${name}`}
                               onClick={async () => {
-                                setCallInBusy(name); setError('')
+                                setCallInBusy(name); setCallInError('')
                                 try {
                                   const res = await fetch('/api/timesheet/agent?action=case-callin', {
                                     method: 'POST', headers: { 'Content-Type': 'application/json', ...auth },
@@ -1511,7 +1512,7 @@ export default function EditBooking({
                                   // Called in means they attended: tick them too, for Save.
                                   if (data.on) setReps(list => (list.includes(name) ? list : [...list, name]))
                                 } catch (err) {
-                                  setError(err.message)
+                                  setCallInError(`${name}: ${err.message}`)
                                 } finally {
                                   setCallInBusy('')
                                 }
@@ -1522,11 +1523,16 @@ export default function EditBooking({
                                 color: on ? 'white' : colour.inkMuted,
                                 border: `1px solid ${on ? colour.warning : colour.line}`
                               }}>
-                              {on ? '✓ ' : ''}{name} · after-hours call-in
+                              {callInBusy === name ? 'Saving… ' : on ? '✓ ' : ''}{name} · after-hours call-in
                             </button>
                           )
                         })}
                       </div>
+                      {callInError && (
+                        <span data-callin-error style={{ ...text('caption'), color: colour.danger, display: 'block', marginTop: 4 }}>
+                          {callInError}
+                        </span>
+                      )}
                       <span style={{ ...text('caption'), color: colour.inkFainter, display: 'block', marginTop: 2 }}>
                         Called in from home — adds a call-in to their timesheet for that day, and ticks them as attended
                       </span>
