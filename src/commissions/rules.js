@@ -62,5 +62,21 @@ export const PEOPLE = [
   }
 ]
 
+/**
+ * Boost used in orthopaedic cases (Brent, 28 Dec 2026). Device invoices all
+ * Boost on one line, so it reads as spine; these say which part is Jeremy's.
+ * Each is counted in the one sales month named, so it is paid once.
+ *   `from`  the row it comes off — only where that row's invoice is in the
+ *           month; without `from` nobody else's commission changes.
+ *   `of`    the month the sale was in, when it is paid late.
+ * No patient names here: the Device billing document identifies the case.
+ */
+export const MOVES = [
+  // RHH 20 Aug 2026, Device billing doc 93965466. Mat is not charged for it.
+  { month: '2026-11', invoice: 'INV-2019', of: '2026-08', to: 'boost_ultrafibres', sales: 3800, tm: 456 },
+  // Calvary 25 Nov 2026, Device billing doc 94043060: off Mat's spine, to Jeremy.
+  { month: '2026-11', invoice: 'INV-2077', from: 'boost', to: 'boost_ultrafibres', sales: 2750, tm: 330 }
+]
+
 /** Plain rules — the shape stored in Redis and edited on the screen. */
 export const DEFAULT_RULES = { version: 1, rows: ROWS, people: PEOPLE }

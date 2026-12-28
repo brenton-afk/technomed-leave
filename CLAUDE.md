@@ -4698,6 +4698,12 @@ brenton@; everyone else a plain 404, `mayUseCommissions` in
   September's Signus invoice (19 Oct) as a correction — $372k of "October"
   sales (Brent, 15 Nov 2026). `expected` rows with nothing are listed as missing.
   `calc.test.js` reproduces September 2026 exactly (Mat $12,546.44).
+- **Boost in orthopaedic cases is Jeremy's** (Brent, 28 Dec 2026). Device
+  invoices all Boost on one line, which reads as spine, so `MOVES` in
+  `src/commissions/rules.js` lists each ortho case by invoice and Device
+  billing doc (never a patient's name): the month it is paid in, and the row
+  it comes off, if any. Added by hand each month for now — check Device's
+  report for Boost used by surgeons who are not spine.
 - **What to type into Xero** (Brent, 29 Nov 2026: "I need the total sales
   amounts for each section … AND the commission amount so I can enter the
   total amount into Xero which then uses the respective rate"): each person's

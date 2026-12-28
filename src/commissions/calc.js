@@ -6,6 +6,7 @@
 // Pure, so the September 2026 workbook can be reproduced in a test.
 
 import { calcDateFor, monthPlus } from './schedule.js'
+import { MOVES } from './rules.js'
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
 const r2 = n => Math.round(n * 100) / 100
@@ -48,7 +49,7 @@ const live = inv => !['VOIDED', 'DELETED', 'DRAFT'].includes(String(inv.status |
  * @param counted  Set of "invoiceId:lineIndex" already paid in an earlier month
  * @returns {{ sources, people, missing }}
  */
-export function commissionsFor({ salesMonth, invoices, rules, counted = new Set() }) {
+export function commissionsFor({ salesMonth, invoices, rules, counted = new Set(), moves = MOVES }) {
   const { rows, people } = rules
   const sources = []
   for (const inv of invoices.filter(live)) {
@@ -81,6 +82,19 @@ export function commissionsFor({ salesMonth, invoices, rules, counted = new Set(
         tm: r2(Number(line.amount) || 0), sales: salesIn(line.description)
       })
     })
+  }
+
+  // Boost that belongs to another row — see MOVES in rules.js.
+  for (const m of moves.filter(x => x.month === salesMonth)) {
+    const key = `move:${m.invoice}:${m.to}:${m.tm}`
+    if (counted.has(key)) continue
+    if (m.from) {
+      const src = sources.find(s => s.row === m.from && s.invoice === m.invoice && s.tm >= m.tm)
+      if (!src) continue
+      src.tm = r2(src.tm - m.tm)
+      if (src.sales != null) src.sales = r2(src.sales - m.sales)
+    }
+    sources.push({ key, row: m.to, invoice: m.invoice, month: m.of || salesMonth, adjustment: m.of ? true : undefined, tm: m.tm, sales: m.sales })
   }
 
   const rowById = Object.fromEntries(rows.map(r => [r.id, r]))
