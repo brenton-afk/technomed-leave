@@ -10,12 +10,19 @@
 // Rows are tried in order, so the specific come before the general.
 // `expected` rows are invoiced every month; one with nothing is said.
 
+import { DEFAULT_SURGEONS } from './boost.js'
+
 export const ROWS = [
   { id: 'signus', expected: true, label: 'Signus Australia', contact: 'signus australia', tmRate: 0.30 },
   { id: 'device_mariner', expected: true, label: 'Device Technologies Implants (Mariner, Northstar, Reef TO)', contact: 'device technologies', words: 'mariner|northstar|reef', tmRate: 0.25 },
   { id: 'device_shoreline', expected: true, label: 'Device Technologies Implants (Shoreline, Icotec)', contact: 'device technologies', words: 'shoreline|icotec', tmRate: 0.225 },
   { id: 'boost_ultrafibres', label: 'Boost Ultrafibres', contact: 'device technologies', words: 'ultra ?fib', tmRate: 0.12 },
   { id: 'boost', expected: true, label: 'Boost Allograft (Spine)', contact: 'device technologies', words: 'boost', tmRate: 0.12 },
+  // Not invoice lines: the Boost above, split by surgeon from Device's sales
+  // report (src/commissions/boost.js, Brent 28 Dec 2026). `split` keeps them
+  // from matching an invoice line themselves.
+  { id: 'boost_ortho', split: true, label: 'Boost Allograft (Orthopaedic surgeons)', contact: '^$', tmRate: 0.12 },
+  { id: 'boost_cmf', split: true, label: 'Boost Allograft (CMF surgeons)', contact: '^$', tmRate: 0.12 },
   { id: 'nuvasive', expected: true, label: 'Nuvasive', contact: 'globus|nuvasive', tmRate: 0.27 },
   { id: 'e4', expected: true, label: 'E4 Surgical', contact: 'e4 surgical', tmRate: 0.30 },
   { id: 'evomed_capital', label: 'Evomed Capital', contact: 'evomed', words: 'capital', tmRate: 0.07 },
@@ -32,7 +39,9 @@ export const ROWS = [
   { id: 'lateral', expected: true, label: 'Lateral Medical', contact: 'calvary lenah valley', items: 'jackson spinal kit|shoulder stabilisation kit|beach chair', tmRate: 0.20, ownSales: true }
 ]
 
-const SPINE = ['signus', 'device_mariner', 'device_shoreline', 'boost', 'nuvasive', 'e4', 'kt_support', 'kt_crosslinks', 'kt_dtbv_all', 'kt_dtbv_jpw']
+// Ultrafibres is Boost too: split by surgeon with it (ortho to Jeremy, spine to
+// Mat — Brent, 28 Dec 2026).
+const SPINE = ['signus', 'device_mariner', 'device_shoreline', 'boost', 'boost_ultrafibres', 'nuvasive', 'e4', 'kt_support', 'kt_crosslinks', 'kt_dtbv_all', 'kt_dtbv_jpw']
 
 /** Each person: which rows pay them, at what rate, on what, into which Xero pay item. */
 export const PEOPLE = [
@@ -43,7 +52,10 @@ export const PEOPLE = [
       { row: 'evomed', rate: 0.10, base: 'sales', payItem: 'Commissions Evomed' },
       { row: 'evomed_capital', rate: 0.03, base: 'sales', payItem: 'Commissions Evomed' },
       { row: 'novus', rate: 0.15, base: 'tm', payItem: 'Commission Novus Surgical' },
-      { row: 'lateral', rate: 0.01, base: 'sales', payItem: 'Commissions Lateral Medical' }
+      { row: 'lateral', rate: 0.01, base: 'sales', payItem: 'Commissions Lateral Medical' },
+      // Boost for CMF surgeons, 30% of TechnoMed's, from 1 Jan 2027; before
+      // that CMF Boost stays in spine (Brent, 28 Dec 2026).
+      { row: 'boost_cmf', rate: 0.30, base: 'tm', payItem: 'Commissions Boost CMF', from: '2027-01-01' }
     ]
   },
   {
@@ -52,7 +64,9 @@ export const PEOPLE = [
     // (Brent, 15 Nov 2026).
     rates: [
       { row: 'jj_capital', rate: 0.30, base: 'tm', payItem: 'Commissions J&J Capital' },
-      { row: 'boost_ultrafibres', rate: 0.10, base: 'tm', payItem: 'Commissions Boost Ultrafibres' },
+      // Boost for orthopaedic surgeons, Ultrafibres included, split from
+      // Device's report (Brent, 28 Dec 2026). Set `until` to end it.
+      { row: 'boost_ortho', rate: 0.20, base: 'tm', payItem: 'Commissions Boost Ortho', until: '' },
       { row: 'matortho', rate: 0.30, base: 'tm', payItem: 'Commissions Mat Ortho' }
     ]
   },
@@ -63,4 +77,33 @@ export const PEOPLE = [
 ]
 
 /** Plain rules — the shape stored in Redis and edited on the screen. */
-export const DEFAULT_RULES = { version: 1, rows: ROWS, people: PEOPLE }
+export const DEFAULT_RULES = { version: 1, rows: ROWS, people: PEOPLE, surgeons: DEFAULT_SURGEONS, boostSplit: true }
+
+/**
+ * Rules saved before the Boost split (28 Dec 2026), brought up to it: the two
+ * split rows, Ultrafibres into Mat's spine, Jeremy's Ultrafibres 10% replaced
+ * by Boost Ortho at 20%, Mat's CMF Boost from 2027, and the surgeon list.
+ * Everything Brent edited is kept. Pure; a no-op on rules already upgraded.
+ */
+export function upgradeRules(rules) {
+  if (!rules || rules.boostSplit) return rules
+  const rows = [...rules.rows]
+  for (const id of ['boost_ortho', 'boost_cmf']) {
+    if (!rows.some(r => r.id === id)) rows.splice(rows.findIndex(r => r.id === 'boost') + 1, 0, ROWS.find(r => r.id === id))
+  }
+  const people = rules.people.map(p => {
+    const def = PEOPLE.find(d => d.email === p.email)
+    let rates = [...p.rates]
+    if (p.email === 'jeremy@technomed.com.au') {
+      rates = rates.filter(r => r.row !== 'boost_ultrafibres')
+      if (!rates.some(r => r.row === 'boost_ortho')) rates.push(def.rates.find(r => r.row === 'boost_ortho'))
+    }
+    if (p.email === 'mat@technomed.com.au') {
+      const spine = rates.find(r => r.row === 'boost')
+      if (spine && !rates.some(r => r.row === 'boost_ultrafibres')) rates.splice(rates.indexOf(spine) + 1, 0, { ...spine, row: 'boost_ultrafibres' })
+      if (!rates.some(r => r.row === 'boost_cmf')) rates.push(def.rates.find(r => r.row === 'boost_cmf'))
+    }
+    return { ...p, rates }
+  })
+  return { ...rules, rows, people, surgeons: rules.surgeons || DEFAULT_SURGEONS, boostSplit: true }
+}

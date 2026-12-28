@@ -2,7 +2,7 @@ import { listInstrumentQuoteEmails, readInstrumentQuote, draftInstrumentQuote, c
 import { requireAdmin, requireOfficeAdmin, requireSession } from '../_auth.js'
 import { mayPreviewStock } from '../_stockPreview.js'
 import { brainlabMonth, decide, draftBrainlabInvoice } from '../_brainlabMonth.js'
-import { mayUseCommissions, getRules, saveRules, getRun, listRuns, runCommissions, approveRun } from '../_commissions.js'
+import { mayUseCommissions, getRules, saveRules, getRun, listRuns, runCommissions, approveRun, uploadBoostReport, assignBoostLine, addAdjustment, removeAdjustment } from '../_commissions.js'
 import { nextSalesMonth, paymentDateFor, calcDateFor } from '../../src/commissions/schedule.js'
 import { todayStr } from '../../src/clinicalPlan/week.js'
 import { listSupplierQuotes, readSupplierQuote, saveSupplierPo, dismissSupplierQuote } from '../_supplierPos.js'
@@ -411,6 +411,22 @@ async function handleCommissions(action, req, res, session) {
     }
     if (action === 'commission-approve' && req.method === 'POST') {
       return res.status(200).json({ run: await approveRun(String(body.month || ''), { by: session.email }) })
+    }
+    // Boost by surgeon and adjustments (Brent, 28 Dec 2026).
+    if (action === 'commission-boost' && req.method === 'POST') {
+      const month = String(body.month || '')
+      const buffer = Buffer.from(String(body.file || ''), 'base64')
+      if (!buffer.length) return res.status(400).json({ error: 'Choose the report' })
+      return res.status(200).json({ run: await uploadBoostReport(month, buffer, { by: session.email, file: body.name }) })
+    }
+    if (action === 'commission-boost-assign' && req.method === 'POST') {
+      return res.status(200).json({ run: await assignBoostLine(String(body.month || ''), String(body.key || ''), String(body.specialty || ''), { by: session.email }) })
+    }
+    if (action === 'commission-adjust' && req.method === 'POST') {
+      const month = String(body.month || '')
+      if (body.remove) return res.status(200).json({ run: await removeAdjustment(month, String(body.remove), { by: session.email }) })
+      const me = STAFF.find(p => p.email === session.email)
+      return res.status(200).json({ run: await addAdjustment(month, body.adjustment, { by: session.email, byName: me?.name }) })
     }
     if (action === 'commission-rules') {
       if (req.method === 'PUT') return res.status(200).json({ rules: await saveRules(body.rules, session.email) })

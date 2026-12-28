@@ -4713,6 +4713,38 @@ brenton@; everyone else a plain 404, `mayUseCommissions` in
   (Evomed implants 10%, capital 3%) the box adds "Enter in Xero's {pay item}
   (10%)" — `enterFor(commission, rate)`, the amount that at the pay item's own
   rate gives the same commission to the cent (`data-commission-enter`).
+- **Boost by surgeon** (Brent, 28 Dec 2026). Device's invoice has one Boost
+  line and no surgeon; Device's monthly report (Technomed Agent.xlsx) has one per
+  case. On a draft run, **Upload Device's sales report** (`commission-boost`,
+  read by `readSalesWorkbook`) keeps only the ABT- lines — billing doc, billing
+  date, hospital, surgeon, code, sales, never the patient — at
+  `commission:boost:{month}`, lines counted by **billing date**. Each line's
+  TechnoMed commission is sales × Device's 12%; the surgeon's specialty from the
+  editable list (`rules.surgeons`, `DEFAULT_SURGEONS` in
+  `src/commissions/boost.js`, aliases as whole words — IBBET, PETERS-WILKE)
+  decides: **ortho → Jeremy 20%, "Commissions Boost Ortho"** (row
+  `boost_ortho`, never Mat; `until` on his rate ends it); **CMF → Mat 30%,
+  "Commissions Boost CMF"** from 1 Jan 2027 (row `boost_cmf`, `from`), before
+  that spine; **spine** stays in Mat's spine. Ultrafibres is split with it
+  (Jeremy's old Ultrafibres 10% is gone). Spine is Xero's Boost figure less the
+  rest, so the split always adds up to the invoice; the report's total and the
+  difference are shown, never block. A blank or unknown surgeon is never
+  guessed: it waits for **Choose…** (`commission-boost-assign`) and, like a
+  month with Boost and no report, is a `blocker` — Approve is refused (409).
+  `splitBoost` / `peopleFor` (pure) work a draft out again from `run.sources`
+  without Xero. Rules saved before are brought up by `upgradeRules`. A rate
+  entry may carry `from` / `until` (`rateActive` against the sales month).
+- **Adjustments** (same day): on a draft, person, pay item, TechnoMed amount
+  (negative allowed), rate, reason (`commission-adjust`, `addAdjustment` /
+  `removeAdjustment`), kept on the run with who and when, carried through Read
+  Xero again, shown on screen and as "Adjustment — reason · Added by …" in the
+  workbook. One may name the Device billing doc it pays (`paidCase`): that line
+  on a later report goes to nobody (`paidAheadBefore`, "Already paid").
+  November 2026: Jamieson ($2,750 Boost, ortho surgeon) is split to Jeremy
+  automatically; Wilkinson's Aug case (INV-2019, doc 93965466) is an
+  adjustment, $456 at 20%. `src/commissions/boost.test.js` reproduces Mat
+  $12,926.47, Jeremy $201.30, Toni $504; `api/commissionAdjust.test.js`,
+  `admin/commissionBoost.test.jsx`.
 - **Approve** files each person's workbook in Dropbox as before
   (`/Admin/Accounts/Finances/Commissions/{Mat|Jeremy|Toni} Commissions/
   … {Month YYYY}.xlsx`, `keep`) and locks the month. **Nothing is written to
