@@ -23,7 +23,8 @@ import {
 import { redis, redisSetBody } from '../_redis.js'
 import { takeCancelledOutOfXero } from '../_leaveXeroRemove.js'
 import {
-  TOIL_TAKEN, earnsToil, leaveForPeriod, cancelledStillInXero, cleanToilTaken, totalOf, toilTakenCheck, runsOf, futureDays
+  TOIL_TAKEN, earnsToil, leaveForPeriod, cancelledStillInXero, cleanToilTaken, totalOf, toilTakenCheck, runsOf, futureDays,
+  SPECIAL_TAKEN, specialLeaveTypeFor, specialTakenCheck
 } from '../../src/timesheetLeave.js'
 import { toilBalanceFor, compareWithXero, toilLedgerFor, leaveOnDays } from '../../src/clinicalPlan/toil.js'
 import { normaliseEntries, validate, totals } from '../_timesheetValidate.js'
@@ -391,6 +392,21 @@ async function handleSubmit(req, res, session) {
   const takenTwice = Object.keys(toilTaken).filter(d => advanceToil[d]).sort()
   for (const d of takenTwice) delete toilTaken[d]
 
+  // Special leave (Brent, 28 Dec 2026): only for someone whose contract has it,
+  // never over the balance, and never on a day that already carries leave —
+  // Xero refuses a second application on the same day.
+  const specialType = specialLeaveTypeFor(staff.email)
+  const specialTaken = specialType ? cleanToilTaken(req.body?.entries?.[SPECIAL_TAKEN], period.days) : {}
+  if (totalOf(specialTaken) > 0) {
+    const clash = Object.keys(specialTaken).filter(d => toilTaken[d] || periodLeave.byDay?.[d]).sort()
+    if (clash.length) {
+      return res.status(400).json({ error: `There is already leave or TOIL on ${clash.join(', ')} — take special leave off ${clash.length === 1 ? 'that day' : 'those days'}, or change the other leave first.` })
+    }
+    const room = await specialRoom(staff, { except: period.start })
+    const check = specialTakenCheck({ taken: totalOf(specialTaken), balance: room.balance, alreadyClaimed: room.claimed })
+    if (!check.ok) return res.status(400).json({ error: check.error, available: check.available })
+  }
+
   if (totalOf(toilTaken) > 0) {
     const room = await toilRoom(staff, { except: period.start })
     const check = toilTakenCheck({ taken: totalOf(toilTaken), balance: room.balance, alreadyClaimed: room.claimed })
@@ -400,7 +416,7 @@ async function handleSubmit(req, res, session) {
   // Ordinary hours past a full-time contract go to TOIL — the same split the
   // screen showed before submit. See src/timesheetRules.js. Leave and TOIL
   // taken both come off the contract: neither is time worked.
-  const leaveHours = periodLeave.total + totalOf(toilTaken)
+  const leaveHours = periodLeave.total + totalOf(toilTaken) + totalOf(specialTaken)
   // Banked unless the person chose to keep the extra hours as paid hours when
   // the screen asked (Brent, 14 Nov 2026) — `bankToil: false`.
   // Or claimed as overtime at double time, for Erin to approve (Brent, 14 Nov
@@ -452,6 +468,7 @@ async function handleSubmit(req, res, session) {
       })),
       notOnTimesheet: notOnTimesheet(entries, categories, period.days),
       toilTaken: totalOf(toilTaken),
+      specialTaken: totalOf(specialTaken),
       overtimeClaim: overtimeClaim ? { hours: overtimeClaim.hours } : null,
       toilBanked: overflow.moved.length ? overflow.excess : 0,
       warnings: [...check.warnings, ...(roster.warning ? [roster.warning] : []), ...roster.claimed.map(claimWarning), ...(roster.changed?.length ? [openChangeWarning(roster.changed)] : [])],
@@ -508,6 +525,7 @@ async function handleSubmit(req, res, session) {
     overtimeClaim,
     leave: { rows: periodLeave.rows, toil: periodLeave.toil || null, byDay: periodLeave.byDay, pending: periodLeave.pending, total: periodLeave.total, notes: periodLeave.notes, source: periodLeave.source, xeroError: periodLeave.xeroError || undefined },
     toilTaken,
+    ...(specialType ? { specialTaken } : {}),
     status: 'submitted',
     xero,
     submittedAt: new Date().toISOString(),
@@ -1239,11 +1257,17 @@ async function handleLeaveDays(req, res, session) {
     toil = { balance: room.balance, claimed: room.claimed, source: room.source,
       available: room.balance === null ? null : Math.round((room.balance - room.claimed) * 100) / 100 }
   }
+  let special = null
+  if (specialLeaveTypeFor(who.email)) {
+    const room = await specialRoom(who, { except: start })
+    special = { ...room, available: room.balance === null ? null : Math.round((room.balance - room.claimed) * 100) / 100 }
+  }
   return res.status(200).json({
     days: leaveOnDays({ leave, email: who.email, days: period.days }),
     leave: periodLeave,
     earnsToil: earnsToil(who.email),
-    toil
+    toil,
+    special
   })
 }
 
@@ -1323,6 +1347,29 @@ async function toilRoom(person, { except = '' } = {}) {
   return { balance, claimed: Math.round(claimed * 100) / 100, source }
 }
 
+/**
+ * How much special leave this person can take: the balance of their own Xero
+ * leave type, less what is on timesheets awaiting approval or approved in the
+ * last fortnight, as toilRoom. Null when Xero cannot say — then none is taken.
+ */
+async function specialRoom(person, { except = '' } = {}) {
+  const wanted = specialLeaveTypeFor(person.email)
+  const plain = n => String(n || '').toLowerCase().replace(/\s+/g, ' ').trim()
+  let balance = null
+  try {
+    const { token, tenantId } = await getXeroToken()
+    const employee = await findStaffInXero(token, tenantId, person)
+    const held = await leaveBalances(token, tenantId, employee.EmployeeID)
+    balance = (held?.all || []).find(b => plain(b.name) === plain(wanted))?.hours ?? null
+  } catch { /* unknown: refused by specialTakenCheck */ }
+  const cutoff = new Date(Date.now() - 15 * 86400000).toISOString().slice(0, 10)
+  const claimed = (await getAllTimesheets(200))
+    .filter(t => String(t.email).toLowerCase() === person.email.toLowerCase() && t.periodStart !== except)
+    .filter(t => t.status === 'submitted' || (t.status === 'approved' && String(t.periodEnd) >= cutoff))
+    .reduce((s, t) => s + totalOf(t.specialTaken), 0)
+  return { balance, claimed: Math.round(claimed * 100) / 100 }
+}
+
 /** Future TOIL days on the leave calendar, kept in step with the timesheet. */
 async function toilOnCalendar(person, period, toilTaken) {
   const key = `toilcal:${person.email}:${period.start}`
@@ -1346,26 +1393,37 @@ async function toilOnCalendar(person, period, toilTaken) {
  * store (source 'timesheet') so the TOIL balance and ledger count it. Each run
  * is done once: what Xero already accepted is remembered on the record.
  */
-async function sendToilTaken(record, staff) {
-  const done = { ...(record.toilLeave?.done || {}) }
+const sendToilTaken = (record, staff) => sendTaken(record, staff, {
+  taken: record.toilTaken, sent: record.toilLeave, leaveType: 'TOIL', word: 'TOIL',
+  // Toni's TOIL is two balances in Xero (15 Nov 2026); taken from admin.
+  leaveTypeName: staff.toilLeaveType || undefined
+})
+
+/** Special leave the same way, as the person's own Xero leave type (28 Dec 2026). */
+const sendSpecialTaken = (record, staff) => sendTaken(record, staff, {
+  taken: record.specialTaken, sent: record.specialLeave, leaveType: 'SPECIAL', word: 'Special leave',
+  leaveTypeName: specialLeaveTypeFor(staff.email) || undefined
+})
+
+async function sendTaken(record, staff, { taken, sent, leaveType, leaveTypeName, word }) {
+  const done = { ...(sent?.done || {}) }
   const errors = []
-  for (const run of runsOf(record.toilTaken)) {
+  for (const run of runsOf(taken)) {
     const key = run[0].date
     if (done[key]) continue
     try {
       const result = await submitToXero({
-        name: staff.name, startDate: run[0].date, endDate: run[run.length - 1].date, leaveType: 'TOIL',
-        // Toni's TOIL is two balances in Xero (15 Nov 2026); taken from admin.
-        leaveTypeName: staff.toilLeaveType || undefined,
-        reason: `TOIL taken on the timesheet for ${record.periodStart} to ${record.periodEnd}`,
+        name: staff.name, startDate: run[0].date, endDate: run[run.length - 1].date, leaveType,
+        leaveTypeName,
+        reason: `${word} taken on the timesheet for ${record.periodStart} to ${record.periodEnd}`,
         hours: run
       })
       const id = `ts-${staff.email.split('@')[0]}-${key}-${Math.random().toString(36).slice(2, 7)}`
       const application = {
-        id, email: staff.email, name: staff.name, division: staff.division, leaveType: 'TOIL',
+        id, email: staff.email, name: staff.name, division: staff.division, leaveType,
         startDate: run[0].date, endDate: run[run.length - 1].date, hours: run,
         totalHours: Math.round(run.reduce((s, d) => s + d.hours, 0) * 100) / 100,
-        reason: `TOIL taken on timesheet ${record.periodStart}`, status: 'approved', source: 'timesheet',
+        reason: `${word} taken on timesheet ${record.periodStart}`, status: 'approved', source: 'timesheet',
         xero: { ok: true, id: result?.leaveApplicationID || null, at: new Date().toISOString() },
         createdAt: new Date().toISOString()
       }
@@ -1388,8 +1446,9 @@ async function handleToilRetry(req, res) {
   const record = await getTimesheet('submitted', email, periodStart)
   if (!record || record.status !== 'approved') return res.status(404).json({ error: 'No approved timesheet to send TOIL for' })
   const staff = getStaffByEmail(email)
-  const toilLeave = await sendToilTaken(record, staff)
-  const next = { ...record, toilLeave }
+  const next = { ...record }
+  if (totalOf(record.toilTaken) > 0) next.toilLeave = await sendToilTaken(record, staff)
+  if (totalOf(record.specialTaken) > 0) next.specialLeave = await sendSpecialTaken(record, staff)
   await saveTimesheet('submitted', next)
   await saveTimesheet('approved', next)
   return res.status(200).json({ record: next })
@@ -1532,7 +1591,7 @@ async function handleDecide(req, res) {
       toilTakenNow = Object.fromEntries(Object.entries(toilTakenNow).filter(([d]) => !advance[d]))
     }
     const split = toilSplit({ entries: entries ? finalEntries : record.entries, moved: (entries || record.editedByAdmin) ? [] : (record.toilOverflow?.moved || []),
-      categories, days: record.days, contract: contractFor(email), leaveHours: now + totalOf(toilTakenNow) })
+      categories, days: record.days, contract: contractFor(email), leaveHours: now + totalOf(toilTakenNow) + totalOf(record.specialTaken) })
     if (split && JSON.stringify(split.entries) !== JSON.stringify(finalEntries)) {
       finalEntries = split.entries
       if (live) leaveNow = live
@@ -1615,6 +1674,15 @@ async function handleDecide(req, res) {
     }
   }
 
+  const takingSpecial = totalOf(approvedRecord.specialTaken)
+  if (takingSpecial > 0) {
+    const room = await specialRoom(staff || { email, name: record.staffName }, { except: record.periodStart })
+    const check = specialTakenCheck({ taken: takingSpecial, balance: room.balance, alreadyClaimed: room.claimed })
+    if (!check.ok) {
+      return res.status(400).json({ error: `${record.staffName}: ${check.error.replace(/^You have/, 'has')} Return the timesheet to have it corrected.` })
+    }
+  }
+
   // Push the approval to Xero before recording it, so an approved record always
   // means Xero agrees.
   const refusedAtSubmit = approvedRecord.xero?.refusedRateIds || []
@@ -1640,6 +1708,8 @@ async function handleDecide(req, res) {
   // Then the TOIL taken, as TOIL leave in Xero. A failure does not undo the
   // approval: it is said on the timesheet with Try again.
   if (taking > 0) approvedRecord.toilLeave = await sendToilTaken(approvedRecord, staff || { email, name: record.staffName })
+
+  if (takingSpecial > 0) approvedRecord.specialLeave = await sendSpecialTaken(approvedRecord, staff || { email, name: record.staffName })
 
   // Banked TOIL does not reach the Xero balance by itself — listed for Erin
   // to add as a leave accrual on the payslip (Claude in Chrome's audit).
@@ -1793,7 +1863,7 @@ async function handleToilAudit(req, res) {
       const advance = live.toil?.byDay || {}
       const typed = totalOf(Object.fromEntries(Object.entries(r.toilTaken || {}).filter(([d]) => !advance[d])))
       const categories = categoriesForStaff(rates, r.email)
-      const split = r.overtimeClaim ? null : toilSplit({ entries: r.entries, moved: r.toilOverflow?.moved || [], categories, days: r.days, contract: contractFor(r.email), leaveHours: now + typed })
+      const split = r.overtimeClaim ? null : toilSplit({ entries: r.entries, moved: r.toilOverflow?.moved || [], categories, days: r.days, contract: contractFor(r.email), leaveHours: now + typed + totalOf(r.specialTaken) })
       found.push({ name: r.staffName, email: r.email, periodStart: r.periodStart, leaveWas: was, leaveNow: now,
         was: split?.was || null, should: split?.now || null, settled: r.leaveChangeSettled || null, overtimeClaim: Boolean(r.overtimeClaim) })
     } catch (err) {

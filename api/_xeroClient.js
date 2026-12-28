@@ -15,7 +15,8 @@ export const FALLBACK_LEAVE_TYPE_IDS = {
 const LEAVE_TYPE_PATTERNS = {
   ANNUAL_LEAVE: /annual/i,
   SICK: /personal|sick/i,
-  TOIL: /toil|lieu/i
+  TOIL: /toil|lieu/i,
+  SPECIAL: /special/i
 }
 
 // Tokens are stored as four short keys, raw (not base64). Upstash carries
@@ -212,6 +213,9 @@ export async function toilPartsInXero(token, tenantId, employeeId) {
 export function classifyLeave(name) {
   const text = String(name || '').toLowerCase()
   if (/toil|lieu/.test(text)) return 'toil'
+  // Before annual: "Special Leave (Public Holidays)" has "holiday" in it and
+  // is not annual leave (28 Dec 2026).
+  if (/special/.test(text)) return 'other'
   if (/annual|holiday/.test(text)) return 'annual'
   // Xero's standard type is "Personal/Carer's Leave"; people call it sick
   // leave. Both spellings have to land in the same bucket or the portal shows
@@ -295,7 +299,7 @@ export async function listLeaveTypes(token, tenantId) {
 // Xero's exact names (Claude in Chrome's audit, 15 Nov 2026). A loose match
 // found "Annual Leave PT" before "Annual Leave"; the exact name is tried first,
 // archived types never.
-export const LEAVE_TYPE_NAMES = { ANNUAL_LEAVE: 'Annual Leave', SICK: "Personal/Carer's Leave", TOIL: 'TOIL' }
+export const LEAVE_TYPE_NAMES = { ANNUAL_LEAVE: 'Annual Leave', SICK: "Personal/Carer's Leave", TOIL: 'TOIL', SPECIAL: 'Special Leave (Public Holidays)' }
 const plainName = n => String(n || '').toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[\u2013\u2014]/g, '-').replace(/\s+/g, ' ').trim()
 const isCurrent = t => (t?.CurrentRecord ?? t?.currentRecord) !== false
 

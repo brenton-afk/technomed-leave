@@ -8,7 +8,8 @@ import { emailShell, para, factsPanel, bullets, button, aside, signoff, shellFro
 const LEAVE_LABELS = {
   'ANNUAL_LEAVE': 'Annual Leave',
   'SICK': 'Personal / Sick Leave',
-  'TOIL': 'Time Off In Lieu (TOIL)'
+  'TOIL': 'Time Off In Lieu (TOIL)',
+  'SPECIAL': 'Special Leave'
 }
 
 const VARIANTS = {

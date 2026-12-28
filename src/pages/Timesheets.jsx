@@ -8,7 +8,7 @@ import { toilOverflow, overtimeOverflow, overtimeKeyOf, contractFor, fortnightBa
 import { holidaysAmong } from '../publicHolidays.js'
 import { workPatternFor } from '../staffConfig.js'
 import { onCallAdHoc } from '../clinicalPlan/onCall.js'
-import { TOIL_TAKEN, earnsToil, totalOf, toilTakenCheck } from '../timesheetLeave.js'
+import { TOIL_TAKEN, SPECIAL_TAKEN, earnsToil, specialLeaveTypeFor, specialTakenCheck, totalOf, toilTakenCheck } from '../timesheetLeave.js'
 
 
 // Points at the shared tokens rather than redefining them, so this screen
@@ -473,6 +473,7 @@ export default function Timesheets({ user, onBack, actAs = null }) {
   // as rows on the grid (Brent, 12 Nov 2026), and what TOIL can be taken.
   const [periodLeave, setPeriodLeave] = useState({ rows: [], pending: [], total: 0, byDay: {} })
   const [toilRoom, setToilRoom] = useState(null)
+  const [specialRoom, setSpecialRoom] = useState(null)
   // Every pay item, invented, so the whole screen can be looked at. Brent's own
   // Xero template has one rate on it, so without this the screen he checks is
   // not the screen anybody uses.
@@ -530,7 +531,7 @@ export default function Timesheets({ user, onBack, actAs = null }) {
       setPeriod(data.period)
       setChoices(data.choices || [])
       setEntries({}); setSavedAt(''); setOnCallOwn([])
-      setCallIns([]); setOnCall(null); setLeaveDays({}); setToilRoom(null)
+      setCallIns([]); setOnCall(null); setLeaveDays({}); setToilRoom(null); setSpecialRoom(null)
       setPeriodLeave({ rows: [], pending: [], total: 0, byDay: {} })
       setStage('entry'); setDryRunResult(null); setSubmitted(null)
 
@@ -554,6 +555,7 @@ export default function Timesheets({ user, onBack, actAs = null }) {
           setLeaveDays(d.days || {})
           if (d.leave) setPeriodLeave(d.leave)
           setToilRoom(d.toil || null)
+          setSpecialRoom(d.special || null)
         }).catch(() => {})
     } catch (err) {
       setError(err.message)
@@ -609,8 +611,8 @@ export default function Timesheets({ user, onBack, actAs = null }) {
       const next = { ...prev, [categoryKey]: { ...(prev[categoryKey] || {}) } }
       // TOIL taken on a day comes off the ordinary hours already there — the
       // same hours cannot be worked and taken off.
-      if (categoryKey === TOIL_TAKEN) {
-        const more = round2(Number(value || 0) - Number(prev[TOIL_TAKEN]?.[day] || 0))
+      if (categoryKey === TOIL_TAKEN || categoryKey === SPECIAL_TAKEN) {
+        const more = round2(Number(value || 0) - Number(prev[categoryKey]?.[day] || 0))
         const ordinaryKey = Object.keys(prev).find(k => k.startsWith('ordinary') && prev[k]?.[day])
         if (more > 0 && ordinaryKey) {
           const left = round2(Math.max(0, Number(prev[ordinaryKey][day]) - more))
@@ -650,7 +652,7 @@ export default function Timesheets({ user, onBack, actAs = null }) {
       const cell = { ...(prev[ordinary.key] || {}) }
       weekDays.forEach((d, i) => {
         const usual = pattern?.kind === 'fixed' ? Number(pattern.days[i] || 0) : (i < 5 ? STANDARD_DAY : 0)
-        const off = Number(periodLeave.byDay?.[d] ?? leaveDays[d]?.hours ?? 0) + Number(prev[TOIL_TAKEN]?.[d] || 0)
+        const off = Number(periodLeave.byDay?.[d] ?? leaveDays[d]?.hours ?? 0) + Number(prev[TOIL_TAKEN]?.[d] || 0) + Number(prev[SPECIAL_TAKEN]?.[d] || 0)
         const worked = round2(Math.max(0, usual - off))
         if (worked > 0) cell[d] = worked
         else if (usual > 0) delete cell[d]
@@ -670,16 +672,23 @@ export default function Timesheets({ user, onBack, actAs = null }) {
   const advanceToil = periodLeave.toil?.byDay || {}
   const advanceToilTotal = round2(Number(periodLeave.toil?.total || 0))
   const toilCheck = toilTakenCheck({ taken: toilTakenTotal, balance: toilRoom?.balance ?? null, alreadyClaimed: toilRoom?.claimed || 0 })
-  const leaveTotal = round2(Number(periodLeave.total || 0) + toilTakenTotal)
+  // Special leave (Brent, 28 Dec 2026): Erin's 6 days in place of public
+  // holidays, typed here and sent to Xero as leave on approval.
+  const takesSpecial = Boolean(specialLeaveTypeFor(user?.email))
+  const specialTaken = takesSpecial ? (entries[SPECIAL_TAKEN] || {}) : {}
+  const specialTotal = totalOf(specialTaken)
+  const specialCheck = specialTakenCheck({ taken: specialTotal, balance: specialRoom?.balance ?? null, alreadyClaimed: specialRoom?.claimed || 0 })
+  const takenOk = toilCheck.ok && specialCheck.ok
+  const leaveTotal = round2(Number(periodLeave.total || 0) + toilTakenTotal + specialTotal)
   const overflow = useMemo(() => toilOverflow({
     entries, categories, days, contract: contractFor(user?.email),
-    leaveHours: Number(periodLeave.total || 0) + toilTakenTotal
-  }), [entries, categories, days, user?.email, periodLeave, toilTakenTotal])
+    leaveHours: Number(periodLeave.total || 0) + toilTakenTotal + specialTotal
+  }), [entries, categories, days, user?.email, periodLeave, toilTakenTotal, specialTotal])
   // Over or under the fortnight — asked on review (Brent, 14 Nov 2026).
   const [fortnightChoice, setFortnightChoice] = useState(null)
   const balance = useMemo(() => takesToil
-    ? fortnightBalance({ entries, categories, contract: contractFor(user?.email), leaveHours: Number(periodLeave.total || 0), toilTaken: toilTakenTotal })
-    : { kind: 'none', hours: 0 }, [takesToil, entries, categories, user?.email, periodLeave, toilTakenTotal])
+    ? fortnightBalance({ entries, categories, contract: contractFor(user?.email), leaveHours: Number(periodLeave.total || 0) + specialTotal, toilTaken: toilTakenTotal })
+    : { kind: 'none', hours: 0 }, [takesToil, entries, categories, user?.email, periodLeave, toilTakenTotal, specialTotal])
   const claimOvertime = balance.kind === 'over' && fortnightChoice === 'overtime'
   const canOvertime = !!overtimeKeyOf(categories)
   // Toni banks TOIL in admin or science, as she chooses (14 Nov 2026).
@@ -688,13 +697,13 @@ export default function Timesheets({ user, onBack, actAs = null }) {
     .map(c => ({ key: c.key, short: c.key === 'toil_toni_admin' ? 'admin' : 'science' })), [categories])
   const toilInto = String(fortnightChoice || '').startsWith('bank:') ? fortnightChoice.slice(5) : null
   const overtime = useMemo(() => claimOvertime
-    ? overtimeOverflow({ entries, categories, days, contract: contractFor(user?.email), leaveHours: Number(periodLeave.total || 0) + toilTakenTotal })
-    : null, [claimOvertime, entries, categories, days, user?.email, periodLeave, toilTakenTotal])
+    ? overtimeOverflow({ entries, categories, days, contract: contractFor(user?.email), leaveHours: Number(periodLeave.total || 0) + toilTakenTotal + specialTotal })
+    : null, [claimOvertime, entries, categories, days, user?.email, periodLeave, toilTakenTotal, specialTotal])
   // Over: banked as TOIL unless overtime is asked for — no answer needed.
   const needsAnswer = balance.kind === 'under' && !fortnightChoice
   const banked = useMemo(() => toilInto
-    ? toilOverflow({ entries, categories, days, contract: contractFor(user?.email), leaveHours: Number(periodLeave.total || 0) + toilTakenTotal, into: toilInto })
-    : overflow, [toilInto, overflow, entries, categories, days, user?.email, periodLeave, toilTakenTotal])
+    ? toilOverflow({ entries, categories, days, contract: contractFor(user?.email), leaveHours: Number(periodLeave.total || 0) + toilTakenTotal + specialTotal, into: toilInto })
+    : overflow, [toilInto, overflow, entries, categories, days, user?.email, periodLeave, toilTakenTotal, specialTotal])
   // Banked as TOIL by default; overtime only when asked for.
   const filed = overtime ? overtime.entries : banked.entries
   const filedTotals = useMemo(() => computeTotals(filed, categories, days), [filed, categories, days])
@@ -720,7 +729,7 @@ export default function Timesheets({ user, onBack, actAs = null }) {
       const res = await fetch('/api/timesheet/agent?action=submit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders },
-        body: JSON.stringify({ as: actAs || undefined, dryRun: dryRun || undefined, periodStart: period.start, entries: takesToil && toilTakenTotal ? { ...filed, [TOIL_TAKEN]: toilTaken } : filed, bankToil: !claimOvertime, overflowAs: claimOvertime ? 'overtime' : 'toil', toilInto: toilInto || undefined, onCallOwn })
+        body: JSON.stringify({ as: actAs || undefined, dryRun: dryRun || undefined, periodStart: period.start, entries: { ...filed, ...(takesToil && toilTakenTotal ? { [TOIL_TAKEN]: toilTaken } : {}), ...(specialTotal ? { [SPECIAL_TAKEN]: specialTaken } : {}) }, bankToil: !claimOvertime, overflowAs: claimOvertime ? 'overtime' : 'toil', toilInto: toilInto || undefined, onCallOwn })
       })
       const data = await res.json()
       if (data.error) throw new Error(data.error)
@@ -806,7 +815,7 @@ export default function Timesheets({ user, onBack, actAs = null }) {
             <span style={{ fontSize: 14, fontWeight: 700, color: NAVY }}>Hours worked</span>
             <strong style={{ fontSize: 16, color: TEAL }}>{filedTotals.totalHours}h</strong>
           </div>
-          {[...(periodLeave.rows || []).map(r => [r.label, r.total]), ...(toilTakenTotal + advanceToilTotal ? [['TOIL taken', round2(toilTakenTotal + advanceToilTotal)]] : [])].map(([label, hours]) => (
+          {[...(periodLeave.rows || []).map(r => [r.label, r.total]), ...(toilTakenTotal + advanceToilTotal ? [['TOIL taken', round2(toilTakenTotal + advanceToilTotal)]] : []), ...(specialTotal ? [['Special leave', specialTotal]] : [])].map(([label, hours]) => (
             <div key={label} data-review-leave={label} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderTop: '1px solid rgba(26,43,74,0.06)' }}>
               <span style={{ fontSize: 14, color: NAVY }}>{label}</span>
               <strong style={{ fontSize: 14, color: NAVY }}>{hours}h</strong>
@@ -820,13 +829,16 @@ export default function Timesheets({ user, onBack, actAs = null }) {
           )}
           {leaveTotal > 0 && (
             <div style={{ fontSize: 12.5, color: MUTED, paddingTop: 6, lineHeight: 1.45 }}>
-              Leave goes to Xero as leave, not on the timesheet{advanceToilTotal ? ` — ${advanceToilTotal}h of your TOIL taken was approved in advance and is already in Xero` : ''}{toilTakenTotal ? `${advanceToilTotal ? '; the other' : ' — your TOIL taken'} ${advanceToilTotal ? `${toilTakenTotal}h is` : 'is'} sent when Erin approves this` : ''}.
+              Leave goes to Xero as leave, not on the timesheet{advanceToilTotal ? ` — ${advanceToilTotal}h of your TOIL taken was approved in advance and is already in Xero` : ''}{toilTakenTotal ? `${advanceToilTotal ? '; the other' : ' — your TOIL taken'} ${advanceToilTotal ? `${toilTakenTotal}h is` : 'is'} sent when Erin approves this` : ''}{specialTotal ? ' — special leave is sent when this timesheet is approved' : ''}.
             </div>
           )}
         </div>
 
         {!toilCheck.ok && (
           <div role="alert" style={{ background: '#fdecea', color: '#c0392b', padding: 12, borderRadius: 10, fontSize: 14, marginBottom: 12, lineHeight: 1.45 }}>{toilCheck.error}</div>
+        )}
+        {!specialCheck.ok && (
+          <div role="alert" style={{ background: '#fdecea', color: '#c0392b', padding: 12, borderRadius: 10, fontSize: 14, marginBottom: 12, lineHeight: 1.45 }}>{specialCheck.error}</div>
         )}
         {/* Over or under the fortnight (Brent, 14 Nov 2026): asked here, and
             the answer goes to Xero — banked TOIL as a TOIL line on the
@@ -840,7 +852,7 @@ export default function Timesheets({ user, onBack, actAs = null }) {
             onOvertime={() => setFortnightChoice('overtime')}
             onShort={() => setFortnightChoice('short')}
             onTake={hours => {
-              const add = spreadShortfall({ hours, email: user?.email, days, entries, categories, leaveByDay: periodLeave.byDay || {}, taken: toilTaken })
+              const add = spreadShortfall({ hours, email: user?.email, days, entries, categories, leaveByDay: { ...(periodLeave.byDay || {}), ...specialTaken }, taken: toilTaken })
               setEntries(prev => {
                 const row = { ...(prev[TOIL_TAKEN] || {}) }
                 for (const [d, h] of Object.entries(add)) row[d] = round2(Number(row[d] || 0) + h)
@@ -851,7 +863,7 @@ export default function Timesheets({ user, onBack, actAs = null }) {
         )}
         {actAs && (
           <div data-preview-actions style={{ marginBottom: 10 }}>
-            <button data-dry-run onClick={() => submit({ dryRun: true })} disabled={busy || !toilCheck.ok || needsAnswer}
+            <button data-dry-run onClick={() => submit({ dryRun: true })} disabled={busy || !takenOk || needsAnswer}
               style={{ width: '100%', padding: 14, background: (busy || needsAnswer) ? '#c8d2dc' : NAVY, color: 'white', border: 'none', borderRadius: 12, fontSize: 16, fontWeight: 700, cursor: 'pointer', marginBottom: 6 }}>
               {busy ? 'Checking…' : 'Dry run — show what Xero would get'}
             </button>
@@ -878,6 +890,7 @@ export default function Timesheets({ user, onBack, actAs = null }) {
                   </div>
                 ))}
                 {dryRunResult.toilTaken > 0 && <div style={{ fontSize: 12.5, color: NAVY, paddingTop: 5 }}>TOIL taken {dryRunResult.toilTaken}h — sent as TOIL leave when approved.</div>}
+                {dryRunResult.specialTaken > 0 && <div style={{ fontSize: 12.5, color: NAVY, paddingTop: 5 }}>Special leave {dryRunResult.specialTaken}h — sent as special leave when approved.</div>}
                 {dryRunResult.overtimeClaim && <div style={{ fontSize: 12.5, color: NAVY, paddingTop: 5 }}>Overtime claimed {dryRunResult.overtimeClaim.hours}h — Erin decides on approval.</div>}
                 {(dryRunResult.notOnTimesheet || []).map(n => <div key={n.key} style={{ fontSize: 12.5, color: '#8a5a00', paddingTop: 5 }}>{n.label}: {n.total} — added in the pay run, not on the timesheet.</div>)}
                 {(dryRunResult.warnings || []).map((w, i) => <div key={i} style={{ fontSize: 12.5, color: '#8a5a00', paddingTop: 5 }}>⚠ {w}</div>)}
@@ -885,8 +898,8 @@ export default function Timesheets({ user, onBack, actAs = null }) {
             )}
           </div>
         )}
-        <button onClick={() => (!actAs || window.confirm(`Submit this timesheet for ${user?.name} to Xero for real?`)) && submit()} disabled={busy || !canSubmit || !toilCheck.ok || needsAnswer}
-          style={{ width: '100%', padding: 16, background: (busy || !canSubmit || !toilCheck.ok || needsAnswer) ? '#c8d2dc' : TEAL, color: 'white', border: 'none', borderRadius: 12, fontSize: 16, fontWeight: 700, cursor: (busy || !canSubmit || !toilCheck.ok) ? 'default' : 'pointer', marginBottom: 10 }}>
+        <button onClick={() => (!actAs || window.confirm(`Submit this timesheet for ${user?.name} to Xero for real?`)) && submit()} disabled={busy || !canSubmit || !takenOk || needsAnswer}
+          style={{ width: '100%', padding: 16, background: (busy || !canSubmit || !takenOk || needsAnswer) ? '#c8d2dc' : TEAL, color: 'white', border: 'none', borderRadius: 12, fontSize: 16, fontWeight: 700, cursor: (busy || !canSubmit || !takenOk) ? 'default' : 'pointer', marginBottom: 10 }}>
           {busy ? 'Submitting to Xero…'
             : actAs ? `Submit for real for ${user?.name?.split(' ')[0] || 'them'}` : canSubmit ? 'Confirm and submit' : 'Not yours to submit'}
         </button>
@@ -904,7 +917,7 @@ export default function Timesheets({ user, onBack, actAs = null }) {
   // day, wrapping to the next row's Monday; ← back; ↑ ↓ change row. Only boxes
   // that take typing are stops — the roster and call-in buttons are skipped.
   function moveFrom(rowKey, day, dir) {
-    const rows = [...categories.map(c => c.key), TOIL_TAKEN]
+    const rows = [...categories.map(c => c.key), TOIL_TAKEN, SPECIAL_TAKEN]
       .filter(k => weekDays.some(d => cellRefs.current[`${k}|${d}`]))
     let r = rows.indexOf(rowKey), c = weekDays.indexOf(day)
     for (let step = 0; step < rows.length * 7; step++) {
@@ -1092,6 +1105,11 @@ export default function Timesheets({ user, onBack, actAs = null }) {
         {takesToil && toilTakenTotal > 0 && !toilCheck.ok && (
           <div role="alert" data-toil-block style={{ background: '#fdecea', color: '#c0392b', borderRadius: 10, padding: '9px 13px', marginBottom: 8, fontSize: 12.5, lineHeight: 1.45 }}>
             {toilCheck.error}
+          </div>
+        )}
+        {specialTotal > 0 && !specialCheck.ok && (
+          <div role="alert" data-special-block style={{ background: '#fdecea', color: '#c0392b', borderRadius: 10, padding: '9px 13px', marginBottom: 8, fontSize: 12.5, lineHeight: 1.45 }}>
+            {specialCheck.error}
           </div>
         )}
 
@@ -1297,6 +1315,29 @@ export default function Timesheets({ user, onBack, actAs = null }) {
             </div>
           )}
 
+          {takesSpecial && (
+            <div data-special-taken-row style={{ display: 'grid', gridTemplateColumns: '84px repeat(7, minmax(0, 1fr))', gap: 3, marginBottom: 3 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', fontSize: 10.5, fontWeight: 600, color: NAVY, lineHeight: 1.2, paddingRight: 4 }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                  <span style={{ width: 7, height: 7, borderRadius: 4, background: PURPLE, flexShrink: 0 }} />Special leave
+                </span>
+                {specialRoom?.available != null && <span style={{ color: MUTED, fontWeight: 400 }}>{specialRoom.available}h available</span>}
+              </div>
+              {weekDays.map((day, i) => (
+                <GridCell key={day}
+                  desktop={desktop}
+                  value={entries[SPECIAL_TAKEN]?.[day]}
+                  tint={PURPLE}
+                  weekend={isWeekend(activeWeek * 7 + i)}
+                  onOpen={() => setPadCell({ categoryKey: SPECIAL_TAKEN, day, dayIndex: activeWeek * 7 + i, value: entries[SPECIAL_TAKEN]?.[day] })}
+                  onSet={raw => setCell(SPECIAL_TAKEN, day, raw === '' ? '' : Number(raw))}
+                  cellRef={el => { cellRefs.current[`${SPECIAL_TAKEN}|${day}`] = el }}
+                  onEnter={() => moveFrom(SPECIAL_TAKEN, day, 'right')}
+                  onMove={dir => moveFrom(SPECIAL_TAKEN, day, dir)} />
+              ))}
+            </div>
+          )}
+
           <div style={{ display: 'grid', gridTemplateColumns: '84px repeat(7, minmax(0, 1fr))', gap: 3, marginTop: 7 }}>
             <div style={{ fontSize: 10.5, fontWeight: 700, color: MUTED, textTransform: 'uppercase', display: 'flex', alignItems: 'center' }}>Day total</div>
             {weekDays.map(day => {
@@ -1336,14 +1377,14 @@ export default function Timesheets({ user, onBack, actAs = null }) {
             </span>
           </div>
         </div>
-        <button onClick={() => { setError(''); setFortnightChoice(null); setStage('review') }} disabled={!totals.totalHours && !totals.callouts && !toilTakenTotal}
+        <button onClick={() => { setError(''); setFortnightChoice(null); setStage('review') }} disabled={!totals.totalHours && !totals.callouts && !toilTakenTotal && !specialTotal}
           style={{ padding: '12px 20px', background: (totals.totalHours || totals.callouts) ? TEAL : 'rgba(255,255,255,0.15)', color: 'white', border: 'none', borderRadius: 10, fontSize: 14, fontWeight: 700, cursor: (totals.totalHours || totals.callouts) ? 'pointer' : 'default' }}>
           Submit
         </button>
       </div>
 
       {padCell && (
-        <NumberPad key={`${padCell.categoryKey}|${padCell.day}`} cell={padCell} categories={[...categories, { key: TOIL_TAKEN, label: 'TOIL taken', unit: 'hours', hint: toilRoom?.available != null ? `${toilRoom.available}h available` : '' }]}
+        <NumberPad key={`${padCell.categoryKey}|${padCell.day}`} cell={padCell} categories={[...categories, { key: TOIL_TAKEN, label: 'TOIL taken', unit: 'hours', hint: toilRoom?.available != null ? `${toilRoom.available}h available` : '' }, { key: SPECIAL_TAKEN, label: 'Special leave', unit: 'hours', hint: specialRoom?.available != null ? `${specialRoom.available}h available` : '' }]}
           onSet={v => setCell(padCell.categoryKey, padCell.day, v)}
           onClose={() => setPadCell(null)}
           onNext={padCell.dayIndex < days.length - 1 ? () => {

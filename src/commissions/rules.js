@@ -76,6 +76,27 @@ export const PEOPLE = [
   }
 ]
 
+/**
+ * Boost used in orthopaedic cases (Brent, 28 Dec 2026). Device invoices all
+ * Boost on one line, so it reads as spine; these say which part is Jeremy's.
+ * Each is counted in the one sales month named, so it is paid once.
+ *   `from`  the row it comes off — only where that row's invoice is in the
+ *           month; without `from` nobody else's commission changes.
+ *   `of`    the month the sale was in, when it is paid late.
+ * No patient names here: the Device billing document identifies the case.
+ */
+export const MOVES = [
+  // Both go to Jeremy's Boost Ortho (20%) since the surgeon split (Brent,
+  // 28 Dec 2026). `doc` is the Device billing doc: a later report line with
+  // it is not paid again.
+  // RHH 20 Aug 2026, Device billing doc 93965466. Mat is not charged for it.
+  { month: '2026-11', invoice: 'INV-2019', of: '2026-08', to: 'boost_ortho', sales: 3800, tm: 456, doc: '93965466', code: 'ABT-AB-DT402', why: 'Boost, orthopaedic, RHH 20 Aug 2026' },
+  // Calvary 25 Nov 2026, Device billing doc 94043060: off Mat's spine, to
+  // Jeremy. On Device's November report (Jamieson, orthopaedic), so once the
+  // report is uploaded the surgeon split moves it and this stands aside.
+  { month: '2026-11', invoice: 'INV-2077', from: 'boost', to: 'boost_ortho', sales: 2750, tm: 330, onlyWithoutReport: true }
+]
+
 /** Plain rules — the shape stored in Redis and edited on the screen. */
 export const DEFAULT_RULES = { version: 1, rows: ROWS, people: PEOPLE, surgeons: DEFAULT_SURGEONS, boostSplit: true }
 

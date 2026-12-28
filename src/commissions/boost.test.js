@@ -42,19 +42,30 @@ const blank = lineKey(boost.lines[0])
 const WILKINSON = { id: 'a1', email: 'jeremy@technomed.com.au', payItem: 'Commissions Boost Ortho', tm: 456, rate: 0.2,
   reason: 'Boost, orthopaedic, Aug 2026 (Device amended report)', paidCase: { billingDoc: '93965466', code: 'ABT-AB-DT402' }, by: 'brenton@technomed.com.au', byName: 'Brenton Lovering' }
 
-describe('November 2026: Boost split by surgeon, with the Wilkinson adjustment', () => {
-  const run = commissionsFor({ salesMonth: '2026-11', invoices: NOV, rules: DEFAULT_RULES, boost, assignments: { [blank]: 'spine' }, adjustments: [WILKINSON] })
+describe('November 2026: Boost split by surgeon, Wilkinson from MOVES', () => {
+  // Wilkinson is MOVES' INV-2019 entry; the Jamieson move stands aside
+  // because the report is uploaded and the split covers it.
+  const run = commissionsFor({ salesMonth: '2026-11', invoices: NOV, rules: DEFAULT_RULES, boost, assignments: { [blank]: 'spine' } })
   const who = name => run.people.find(p => p.name.startsWith(name))
   it('pays Mat $12,926.47, Jeremy $201.30 and Toni $504.00', () => {
     expect(who('Mat').total).toBe(12926.47)
     expect(who('Jeremy').total).toBe(201.3)
     expect(who('Toni').total).toBe(504)
   })
-  it('gives Jeremy 20% of the orthopaedic Boost ($330 → $66) under Commissions Boost Ortho, and the adjustment beside it', () => {
+  it('gives Jeremy 20% of the orthopaedic Boost ($330) and Wilkinson ($456) under Commissions Boost Ortho', () => {
     const j = who('Jeremy')
     expect(j.byPayItem['Commissions Boost Ortho']).toBe(157.2)
-    expect(j.lines.find(x => x.row === 'boost_ortho')).toMatchObject({ tm: 330, amount: 66 })
-    expect(j.lines.find(x => x.adjustmentId === 'a1')).toMatchObject({ tm: 456, amount: 91.2, addedBy: 'Brenton Lovering' })
+    expect(j.lines.find(x => x.row === 'boost_ortho')).toMatchObject({ tm: 786, adjustments: ['INV-2019 (2026-08)'] })
+    expect(run.moved).toEqual(['move:INV-2019:boost_ortho:456'])
+  })
+  it('is the same without the report (the Jamieson move stands in), but cannot be approved', () => {
+    const plain = commissionsFor({ salesMonth: '2026-11', invoices: NOV, rules: DEFAULT_RULES })
+    expect(plain.people.map(p => p.total)).toEqual(run.people.map(p => p.total))
+    expect(plain.blockers[0]).toMatch(/Upload Device's sales report/)
+  })
+  it('an adjustment on the run adds to it, with who added it', () => {
+    const more = commissionsFor({ salesMonth: '2026-11', invoices: NOV, rules: DEFAULT_RULES, boost, assignments: { [blank]: 'spine' }, adjustments: [WILKINSON] })
+    expect(more.people.find(p => p.name.startsWith('Jeremy')).lines.find(x => x.adjustmentId === 'a1')).toMatchObject({ tm: 456, amount: 91.2, addedBy: 'Brenton Lovering' })
   })
   it('takes the orthopaedic Boost out of Mat\'s spine and the split adds up to Xero', () => {
     expect(who('Mat').byPayItem['Commissions Spine']).toBe(2305.25)
@@ -77,7 +88,7 @@ describe('a line with no surgeon, or one the list does not know', () => {
     expect(surgeonFor('DR SOMEONE NEW')).toBeNull()
   })
   it('without the report, Boost is not split and the month cannot be approved', () => {
-    const run = commissionsFor({ salesMonth: '2026-11', invoices: NOV, rules: DEFAULT_RULES })
+    const run = commissionsFor({ salesMonth: '2026-11', invoices: NOV, rules: DEFAULT_RULES, moves: [] })
     expect(run.blockers[0]).toMatch(/Upload Device's sales report/)
     expect(run.people.find(p => p.name.startsWith('Mat')).byPayItem['Commissions Spine']).toBe(2310.2)
   })
@@ -128,8 +139,8 @@ describe('a case an adjustment paid ahead is not paid again', () => {
   it('a later report line with that billing doc goes to nobody', () => {
     const later = { lines: boostLinesFrom([{ row: 2, invoice: '93965466', invoiceDate: '2027-02-10', surgeon: 'DR WILKINSON', code: 'ABT-AB-DT402', qty: 1, sales: 3800 }]) }
     const xero = [inv('d', 'INV-9', 'Device Technologies Australia Pty. Ltd.', '2027-03-20', 'FEB 2027 Comms', [l('Commission on FEBRUARY 2027 BOOST Allograft Product Sales of $3,800.00 @ 12%', 456)])]
-    const run = commissionsFor({ salesMonth: '2027-02', invoices: xero, rules: DEFAULT_RULES, boost: later,
-      paidAhead: [{ billingDoc: '93965466', code: 'ABT-AB-DT402', month: '2026-11', reason: 'Wilkinson' }] })
+    // MOVES' Wilkinson entry names doc 93965466, so nothing else is needed.
+    const run = commissionsFor({ salesMonth: '2027-02', invoices: xero, rules: DEFAULT_RULES, boost: later })
     expect(run.boost.lines[0]).toMatchObject({ to: 'paid', paidIn: { month: '2026-11' } })
     expect(run.people.find(p => p.name.startsWith('Jeremy')).byPayItem['Commissions Boost Ortho'] || 0).toBe(0)
     expect(run.boost.spine).toBe(0)
@@ -155,8 +166,10 @@ describe('rules saved before the split are brought up to it', () => {
 
 describe('peopleFor works a stored run out again without Xero', () => {
   it('gives the same people as the full run', () => {
-    const full = commissionsFor({ salesMonth: '2026-11', invoices: NOV, rules: DEFAULT_RULES, boost, assignments: { [blank]: 'spine' }, adjustments: [WILKINSON] })
-    const again = peopleFor({ salesMonth: '2026-11', sources: full.sources, rules: DEFAULT_RULES, boost, assignments: { [blank]: 'spine' }, adjustments: [WILKINSON] })
+    const full = commissionsFor({ salesMonth: '2026-11', invoices: NOV, rules: DEFAULT_RULES })
+    const again = peopleFor({ salesMonth: '2026-11', sources: full.sources, rules: DEFAULT_RULES, boost, assignments: { [blank]: 'spine' } })
+    // Worked out first without the report (Jamieson by move), then again
+    // with it (Jamieson by the split): same totals, nothing paid twice.
     expect(again.people.map(p => p.total)).toEqual(full.people.map(p => p.total))
     expect(splitBoost({ salesMonth: '2026-11', report: null }).uploaded).toBe(false)
   })

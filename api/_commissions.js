@@ -97,7 +97,7 @@ export async function runCommissions(salesMonth, { by }) {
     status: 'draft', computedAt: new Date().toISOString(), computedBy: by, rulesVersion: rules.version,
     people: result.people, missing: result.missing, boost: result.boost, blockers: result.blockers, adjustments,
     sources: result.sources.map(({ key, row, invoice, month, adjustment, sales, tm }) => ({ key, row, invoice, month, adjustment, sales, tm })),
-    counted: result.sources.map(s => s.key)
+    counted: [...result.sources.map(s => s.key), ...(result.moved || [])]
   }
   await redisSetBody(RUN(salesMonth), JSON.stringify(run))
   await redis('lrem', RUNS, 0, salesMonth)
@@ -129,8 +129,9 @@ async function recompute(salesMonth, run, { by }) {
   const rules = await getRules()
   const boost = await getBoost(salesMonth)
   const result = peopleFor({ salesMonth, sources: run.sources || [], rules, boost, assignments: boost?.assignments || {},
-    adjustments: run.adjustments || [], paidAhead: await paidAheadBefore(salesMonth) })
-  const next = { ...run, people: result.people, boost: result.boost, blockers: result.blockers, rulesVersion: rules.version, changedAt: new Date().toISOString(), changedBy: by }
+    adjustments: run.adjustments || [], paidAhead: await paidAheadBefore(salesMonth), counted: await countedBefore(salesMonth) })
+  const counted = [...(run.counted || []).filter(k => !String(k).startsWith('move:')), ...(result.moved || [])]
+  const next = { ...run, people: result.people, boost: result.boost, blockers: result.blockers, counted, rulesVersion: rules.version, changedAt: new Date().toISOString(), changedBy: by }
   await redisSetBody(RUN(salesMonth), JSON.stringify(next))
   return next
 }

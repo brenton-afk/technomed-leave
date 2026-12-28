@@ -7,6 +7,7 @@
 
 import { calcDateFor, monthPlus } from './schedule.js'
 import { splitBoost, rateActive } from './boost.js'
+import { MOVES } from './rules.js'
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
 const r2 = n => Math.round(n * 100) / 100
@@ -49,7 +50,7 @@ const live = inv => !['VOIDED', 'DELETED', 'DRAFT'].includes(String(inv.status |
  * @param counted  Set of "invoiceId:lineIndex" already paid in an earlier month
  * @returns {{ sources, people, missing }}
  */
-export function commissionsFor({ salesMonth, invoices, rules, counted = new Set(), ...extras }) {
+export function commissionsFor({ salesMonth, invoices, rules, counted = new Set(), moves = MOVES, ...extras }) {
   const { rows, people } = rules
   const sources = []
   for (const inv of invoices.filter(live)) {
@@ -86,7 +87,7 @@ export function commissionsFor({ salesMonth, invoices, rules, counted = new Set(
 
   const missing = rows.filter(r => r.expected && !sources.some(s => s.row === r.id && !s.adjustment) && people.some(p => p.rates.some(x => x.row === r.id)))
     .map(r => r.label)
-  return { sources, missing, ...peopleFor({ salesMonth, sources, rules, ...extras }) }
+  return { sources, missing, ...peopleFor({ salesMonth, sources, rules, moves, counted, ...extras }) }
 }
 
 /** Boost rows on Device's invoice: the whole of the month's Boost, split by surgeon below. */
@@ -99,19 +100,40 @@ export const BOOST_ROWS = ['boost', 'boost_ultrafibres']
  * Xero — so uploading a report, assigning a line or adding an adjustment
  * works the run out again from what it already holds.
  */
-export function peopleFor({ salesMonth, sources, rules, boost = null, assignments = {}, adjustments = [], paidAhead = [] }) {
+export function peopleFor({ salesMonth, sources, rules, boost = null, assignments = {}, adjustments = [], paidAhead = [], moves = MOVES, counted = new Set() }) {
   const { rows, people } = rules
   const rowById = Object.fromEntries(rows.map(r => [r.id, r]))
   const rateOn = r => rateActive(r, salesMonth)
   const all = sources.filter(s => !s.split)
   const xeroBoost = all.filter(s => BOOST_ROWS.includes(s.row) && !s.adjustment)
   const cmfOn = people.some(p => p.rates.some(x => x.row === 'boost_cmf' && rateOn(x)))
+  // A case a move already paid (MOVES in rules.js, with its Device billing
+  // doc) is not paid again when it turns up on a later report.
+  const ahead = [...paidAhead, ...moves.filter(m => m.doc && m.month < salesMonth).map(m => ({ billingDoc: m.doc, code: m.code || '', month: m.month, reason: m.why || 'paid by a move' }))]
   const split = splitBoost({
-    salesMonth, report: boost, assignments, surgeons: rules.surgeons, cmfOn, paidAhead,
+    salesMonth, report: boost, assignments, surgeons: rules.surgeons, cmfOn, paidAhead: ahead,
     deviceRate: Number(rowById.boost?.tmRate) || undefined,
     xero: { sales: r2(xeroBoost.reduce((t, x) => t + (x.sales || 0), 0)), tm: r2(xeroBoost.reduce((t, x) => t + x.tm, 0)) }
   })
-  const used = [...all]
+  const used = all.map(x => ({ ...x }))
+  // Boost that belongs to another row (MOVES in rules.js, from the other
+  // session, 28 Dec 2026), applied here so a draft worked out again never
+  // applies one twice. A move marked `onlyWithoutReport` is a case the
+  // surgeon split covers, so it stands aside once the report is uploaded.
+  const moved = []
+  for (const m of moves.filter(x => x.month === salesMonth)) {
+    const key = `move:${m.invoice}:${m.to}:${m.tm}`
+    if (counted.has(key)) continue
+    if (m.onlyWithoutReport && boost) continue
+    if (m.from) {
+      const src = used.find(x => x.row === m.from && x.invoice === m.invoice && !x.adjustment && x.tm >= m.tm)
+      if (!src) continue
+      src.tm = r2(src.tm - m.tm)
+      if (src.sales != null) src.sales = r2(src.sales - m.sales)
+    }
+    used.push({ key, row: m.to, invoice: m.invoice, month: m.of || salesMonth, adjustment: m.of ? true : undefined, tm: m.tm, sales: m.sales })
+    moved.push(key)
+  }
   if (split.uploaded) {
     // The month's Boost from Xero is replaced by its split: spine stays on
     // the Boost row (Mat's spine base), ortho and CMF become rows of their own,
@@ -176,5 +198,5 @@ export function peopleFor({ salesMonth, sources, rules, boost = null, assignment
   const blockers = []
   if (xeroBoost.some(s => s.tm) && !split.uploaded) blockers.push('Upload Device\'s sales report so Boost can be split by surgeon.')
   if (split.unassigned.length) blockers.push(`${split.unassigned.length} Boost ${split.unassigned.length === 1 ? 'line has' : 'lines have'} no surgeon the portal knows — choose spine, CMF or orthopaedic for ${split.unassigned.length === 1 ? 'it' : 'each'}.`)
-  return { people: out, boost: split, blockers }
+  return { people: out, boost: split, blockers, moved }
 }

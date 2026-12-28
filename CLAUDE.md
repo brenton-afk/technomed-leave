@@ -4699,6 +4699,16 @@ brenton@; everyone else a plain 404, `mayUseCommissions` in
   September's Signus invoice (19 Oct) as a correction — $372k of "October"
   sales (Brent, 15 Nov 2026). `expected` rows with nothing are listed as missing.
   `calc.test.js` reproduces September 2026 exactly (Mat $12,546.44).
+- **Boost in orthopaedic cases is Jeremy's** (Brent, 28 Dec 2026). Device
+  invoices all Boost on one line, which reads as spine, so `MOVES` in
+  `src/commissions/rules.js` lists each ortho case by invoice and Device
+  billing doc (never a patient's name): the month it is paid in, and the row
+  it comes off, if any. Since the surgeon split (below) moves go to
+  `boost_ortho`, are applied in `peopleFor` (so a draft worked out again never
+  applies one twice; applied keys join `run.counted`), a move's `doc` stops a
+  later report paying that case again, and `onlyWithoutReport` makes a move
+  stand aside once Device's report is uploaded (the split covers that case).
+  The split replaces adding moves by hand; keep MOVES for cases on no report.
 - **What to type into Xero** (Brent, 29 Nov 2026: "I need the total sales
   amounts for each section … AND the commission amount so I can enter the
   total amount into Xero which then uses the respective rate"): each person's
@@ -4741,8 +4751,9 @@ brenton@; everyone else a plain 404, `mayUseCommissions` in
   workbook. One may name the Device billing doc it pays (`paidCase`): that line
   on a later report goes to nobody (`paidAheadBefore`, "Already paid").
   November 2026: Jamieson ($2,750 Boost, ortho surgeon) is split to Jeremy
-  automatically; Wilkinson's Aug case (INV-2019, doc 93965466) is an
-  adjustment, $456 at 20%. `src/commissions/boost.test.js` reproduces Mat
+  automatically (its move stands aside); Wilkinson's Aug case (INV-2019, doc
+  93965466) is the MOVES entry, $456 at 20% — not to be added again as an
+  adjustment. `src/commissions/boost.test.js` reproduces Mat
   $12,926.47, Jeremy $201.30, Toni $504; `api/commissionAdjust.test.js`,
   `admin/commissionBoost.test.jsx`.
 - **Approve** files each person's workbook in Dropbox as before
@@ -5843,6 +5854,19 @@ only, kept in step on every draft save and submit, map in
 `toilcal:{email}:{periodStart}`); past days never. Admin → Timesheets shows the
 leave block per timesheet (in Xero ✓ / not), TOIL taken and its Xero status,
 and re-reads leave on open to say if it changed since submission.
+**Special leave taken** (Brent, 28 Dec 2026: "so that she can take a special
+leave day on her timesheet"). Erin's contract (2.7) gives 6 extra paid days a
+year in place of public holidays. `specialLeaveType` on her roster row is the
+exact Xero leave type name ("Special Leave (Public Holidays)"); only someone
+with it gets the **Special leave** row. It works as TOIL taken does:
+`special_taken` in the draft, `specialTaken` on the record, never sent in the
+Xero timesheet, blocked over that type's own Xero balance (`specialRoom`), and
+on approval one Xero leave application per run of days (`sendSpecialTaken`,
+result on `specialLeave`, Try again shares `action=toilretry`). Refused on a
+day that already has TOIL or leave. Not written to the leave calendar. The
+type's name has "holiday" in it, so `classifyLeave` tests "special" before
+annual. Renaming it in Xero means changing `specialLeaveType` too.
+`src/pages/Timesheets.special.test.jsx`, `api/timesheetLeave.test.js`.
 **TOIL applied for in advance is TOIL taken, not a leave row** (Brent, 14 Dec
 2026: Mat's 6.6h TOIL showed lumped with annual leave as "TOIL leave"; "staff
 need the ability to put TOIL Taken hours in adhoc as well as apply for them in
