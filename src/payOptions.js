@@ -33,6 +33,7 @@ export const PAY_ITEMS = {
   toil_toni_admin: 'TOIL — Admin',
   toil_toni_scientific: 'TOIL — Scientific',
   call_in: 'Call-in',
+  call_out: 'Call-out ($450)',
   on_call: 'On-call (roster)'
 }
 
@@ -46,6 +47,9 @@ export const PAY_ITEMS = {
 export const DEFAULT = [
   'ordinary', 'overtime_1_5', 'overtime_double', 'toil_accrued', 'call_in', 'on_call'
 ]
+// `call_out` is the $450 call-out of the 2027 contracts. Nobody enters it: the
+// call-in row is tapped as before and the days from the person's
+// `callOutFrom` move to it on submit (splitCallOuts in src/callOuts.js).
 
 /**
  * Per-person entitlements.
@@ -72,20 +76,21 @@ export const PAY_OPTIONS = {
     note: 'Permanent part-time, 16.5h a week (Mon, Wed, Thu). Admin and scientific hours ad hoc; TOIL in either.'
   },
   'ben@technomed.com.au': {
-    items: ['ordinary', 'overtime_double', 'toil_accrued', 'call_in', 'on_call'],
+    items: ['ordinary', 'overtime_double', 'toil_accrued', 'call_in', 'call_out', 'on_call'],
     reviewed: true,
-    note: 'Full time, 76h a fortnight. Extra hours: TOIL, or double time with Erin\'s approval. On-call roster and call-ins.'
+    note: 'Full time, 76h a fortnight. Extra hours: TOIL (2 for 1 from 8 Jan 2027), or double time with Erin\'s approval. On-call roster; call-outs $450 from 8 Jan 2027.'
   },
   'aimee@technomed.com.au': {
-    items: ['ordinary', 'overtime_double', 'toil_accrued', 'call_in', 'on_call'],
+    items: ['ordinary', 'overtime_double', 'toil_accrued', 'call_in', 'call_out', 'on_call'],
     reviewed: true,
-    note: 'Full time, 76h a fortnight. Extra hours: TOIL, or double time with Erin\'s approval. On-call roster and call-ins.'
+    note: 'Full time, 76h a fortnight. Extra hours: TOIL (2 for 1 from 8 Jan 2027), or double time with Erin\'s approval. On-call roster; call-outs $450 from 8 Jan 2027.'
   },
   'mat@technomed.com.au': {
-    // No overtime in his contract (Brent, 15 Nov 2026) — extra hours are TOIL.
-    items: ['ordinary', 'toil_accrued', 'call_in', 'on_call'],
+    // His 2027 contract (from 1 Jan 2027) adds overtime at double time with
+    // Erin's approval, as Ben's and Aimee's (Brent, 28 Dec 2026).
+    items: ['ordinary', 'overtime_double', 'toil_accrued', 'call_in', 'call_out', 'on_call'],
     reviewed: true,
-    note: 'Full time, 76h a fortnight (director of a division by title only). Extra hours: TOIL (no overtime in his contract). On-call roster and call-ins.'
+    note: 'Full time, 76h a fortnight. Extra hours: TOIL (2 for 1 from 1 Jan 2027), or double time with Erin\'s approval. On-call roster; call-outs $450 from 1 Jan 2027.'
   },
   'april@technomed.com.au': {
     items: ['ordinary', 'call_in', 'on_call'],

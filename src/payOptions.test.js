@@ -17,9 +17,10 @@ describe('nobody\'s entitlement changed when this moved', () => {
     'erin@technomed.com.au': ['ordinary', 'overtime_1_5', 'overtime_double', 'toil_accrued'],
     'toni@technomed.com.au': ['ordinary_toni_admin', 'ordinary_toni_scientific', 'overtime_double',
       'toil_toni_admin', 'toil_toni_scientific', 'toil_accrued'],
-    'ben@technomed.com.au': ['ordinary', 'overtime_double', 'toil_accrued', 'call_in', 'on_call'],
-    'aimee@technomed.com.au': ['ordinary', 'overtime_double', 'toil_accrued', 'call_in', 'on_call'],
-    'mat@technomed.com.au': ['ordinary', 'toil_accrued', 'call_in', 'on_call'], // no overtime (15 Nov 2026)
+    // The 2027 contracts (28 Dec 2026): $450 call-outs, and overtime for Mat.
+    'ben@technomed.com.au': ['ordinary', 'overtime_double', 'toil_accrued', 'call_in', 'call_out', 'on_call'],
+    'aimee@technomed.com.au': ['ordinary', 'overtime_double', 'toil_accrued', 'call_in', 'call_out', 'on_call'],
+    'mat@technomed.com.au': ['ordinary', 'overtime_double', 'toil_accrued', 'call_in', 'call_out', 'on_call'],
     'april@technomed.com.au': ['ordinary', 'call_in', 'on_call']
   }
 

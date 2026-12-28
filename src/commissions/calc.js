@@ -6,6 +6,7 @@
 // Pure, so the September 2026 workbook can be reproduced in a test.
 
 import { calcDateFor, monthPlus } from './schedule.js'
+import { rateApplies } from './rules.js'
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
 const r2 = n => Math.round(n * 100) / 100
@@ -84,13 +85,14 @@ export function commissionsFor({ salesMonth, invoices, rules, counted = new Set(
   }
 
   const rowById = Object.fromEntries(rows.map(r => [r.id, r]))
-  const missing = rows.filter(r => r.expected && !sources.some(s => s.row === r.id && !s.adjustment) && people.some(p => p.rates.some(x => x.row === r.id)))
+  const missing = rows.filter(r => r.expected && !sources.some(s => s.row === r.id && !s.adjustment) && people.some(p => p.rates.some(x => x.row === r.id && rateApplies(x, salesMonth))))
     .map(r => r.label)
 
   const out = people.map(person => {
     const lines = []
     const groups = new Map()
     for (const rate of person.rates) {
+      if (!rateApplies(rate, salesMonth)) continue
       const found = sources.filter(s => s.row === rate.row)
       const base = r2(found.reduce((sum, s) => sum + (rate.base === 'sales' ? (s.sales ?? 0) : s.tm), 0))
       const unknownSales = rate.base === 'sales' && found.some(s => s.sales == null)

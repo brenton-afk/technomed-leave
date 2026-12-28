@@ -10,7 +10,7 @@ import ExcelJS from 'exceljs'
 import { redis, redisSetBody } from './_redis.js'
 import { salesInvoicesWithLines } from './_xeroAccounting.js'
 import { uploadFile } from './_dropbox.js'
-import { DEFAULT_RULES } from '../src/commissions/rules.js'
+import { DEFAULT_RULES, ROWS, MAT_RATES_2027 } from '../src/commissions/rules.js'
 import { commissionsFor } from '../src/commissions/calc.js'
 import { paymentDateFor, calcDateFor, nextSalesMonth, monthPlus, monthName } from '../src/commissions/schedule.js'
 import { todayStr } from '../src/clinicalPlan/week.js'
@@ -28,7 +28,27 @@ export function mayUseCommissions(email, env = process.env) {
 
 export async function getRules() {
   const raw = await redis('get', RULES)
-  return raw ? JSON.parse(raw) : DEFAULT_RULES
+  if (!raw) return DEFAULT_RULES
+  const rules = JSON.parse(raw)
+  const updated = withRuleUpdates(rules)
+  if (updated === rules) return rules
+  try { return await saveRules(updated, RULE_UPDATE_BY) } catch { return updated }
+}
+
+const RULE_UPDATE_BY = 'Mat\'s 2027 contract (Brent, 28 Dec 2026)'
+
+/**
+ * Saved rules brought up to date once: Mat's 2027 contract (his rates by sales
+ * month, MAT_RATES_2027) and the KLS Martin row. Rates someone typed for
+ * other people are left alone. Pure; returns the same object when done.
+ */
+export function withRuleUpdates(rules) {
+  if ((rules.applied || []).includes('mat-2027')) return rules
+  const rows = rules.rows.some(r => r.id === 'kls')
+    ? rules.rows
+    : (() => { const i = rules.rows.findIndex(r => r.id === 'novus'); const kls = ROWS.find(r => r.id === 'kls'); const next = [...rules.rows]; next.splice(i < 0 ? next.length : i, 0, kls); return next })()
+  const people = rules.people.map(p => p.email === 'mat@technomed.com.au' ? { ...p, rates: MAT_RATES_2027 } : p)
+  return { ...rules, rows, people, applied: [...(rules.applied || []), 'mat-2027'] }
 }
 
 /** Rates edited on the screen. A dated copy is kept so a past month can be read with its own. */

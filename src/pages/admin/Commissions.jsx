@@ -242,7 +242,7 @@ function Rates({ call }) {
           <div style={{ fontSize: 13.5, fontWeight: 700, color: NAVY, marginBottom: 4 }}>{p.name}</div>
           {p.rates.map((x, ri) => (
             <div key={`${x.row}-${ri}`} style={{ display: 'grid', gridTemplateColumns: '1fr 70px 130px', gap: 6, alignItems: 'center', fontSize: 12.5, color: NAVY, padding: '3px 0' }}>
-              <span>{label(x.row)} <span style={{ color: MUTED }}>→ {x.payItem}</span></span>
+              <span>{label(x.row)} <span style={{ color: MUTED }}>→ {x.payItem}{x.from || x.until ? ` · ${x.from ? `from ${x.from}` : ''}${x.from && x.until ? ' ' : ''}${x.until ? `to ${x.until}` : ''}` : ''}</span></span>
               <input aria-label={`${p.name} ${label(x.row)} rate`} type="number" step="0.01" value={Math.round(x.rate * 10000) / 100}
                 onChange={e => set(pi, ri, { rate: Number(e.target.value) / 100 })}
                 style={{ padding: '5px 6px', border: `1px solid ${BORDER}`, borderRadius: 6, fontSize: 16 }} />

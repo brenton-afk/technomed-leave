@@ -148,12 +148,28 @@ export function toilOverflow({ entries, categories, days, contract, leaveHours =
       fromDay = round2(fromDay + take)
     }
     if (fromDay > 0) {
-      next[toil.key] = { ...(next[toil.key] || {}), [day]: round2(Number(next[toil.key]?.[day] || 0) + fromDay) }
-      moved.push({ day, hours: fromDay })
+      // The 2027 contracts bank TOIL at double time — one hour over the
+      // fortnight is two hours of TOIL (Brent, 28 Dec 2026). Overtime claimed
+      // at double time (`into`) is paid at 2× by its Xero rate, so it moves
+      // hour for hour.
+      const banked = into ? fromDay : round2(fromDay * toilRateOn(contract, day))
+      next[toil.key] = { ...(next[toil.key] || {}), [day]: round2(Number(next[toil.key]?.[day] || 0) + banked) }
+      moved.push(banked === fromDay ? { day, hours: fromDay } : { day, hours: fromDay, banked })
     }
   }
   for (const key of Object.keys(next)) if (!Object.keys(next[key]).length) delete next[key]
-  return { entries: next, excess, moved: moved.reverse(), toilKey: toil.key, limit }
+  const banked = round2(moved.reduce((s, m) => s + (m.banked ?? m.hours), 0))
+  return { entries: next, excess, banked, moved: moved.reverse(), toilKey: toil.key, limit }
+}
+
+/**
+ * How many hours of TOIL one hour over the fortnight banks on a day: 2 from
+ * the start of a 2027 contract (`toilRate`, `toilRateFrom`), else 1. Pure.
+ */
+export function toilRateOn(contract, day) {
+  const rate = Number(contract?.toilRate || 1)
+  if (rate === 1) return 1
+  return !contract.toilRateFrom || String(day) >= contract.toilRateFrom ? rate : 1
 }
 
 // ─── Overtime at double time, approved by Erin (Brent, 14 Nov 2026) ──────────
@@ -206,10 +222,12 @@ export function undoToilOverflow(entries, moved = [], categories = []) {
   const next = Object.fromEntries(Object.entries(entries || {}).map(([k, v]) => [k, { ...v }]))
   const ordinary = (categories || []).filter(c => c.kind === 'ordinary').map(c => c.key)
   const toilKeys = (categories || []).filter(c => c.kind === 'toil' || c.key === 'toil_accrued').map(c => c.key)
-  for (const { day, hours } of moved || []) {
-    const from = toilKeys.find(k => Number(next[k]?.[day] || 0) >= hours - 0.001)
+  for (const { day, hours, banked } of moved || []) {
+    // Banked at double time, the TOIL line holds twice what came off ordinary.
+    const off = banked ?? hours
+    const from = toilKeys.find(k => Number(next[k]?.[day] || 0) >= off - 0.001)
     if (!from || !ordinary.length) continue
-    const left = round2(Number(next[from][day]) - hours)
+    const left = round2(Number(next[from][day]) - off)
     if (left > 0) next[from][day] = left; else delete next[from][day]
     const to = ordinary.find(k => next[k]?.[day]) || ordinary[0]
     next[to] = { ...(next[to] || {}), [day]: round2(Number(next[to]?.[day] || 0) + hours) }
@@ -228,7 +246,7 @@ export function toilReconcile({ entries, moved = [], categories = [], contract, 
   const ordinary = (categories || []).filter(c => c.kind === 'ordinary').map(c => c.key)
   const worked = round2(ordinary.reduce((s, k) => s + Object.values(base[k] || {}).reduce((t, v) => t + Number(v || 0), 0), 0))
   const limit = contract?.fortnightHours ? round2(Math.max(0, contract.fortnightHours - Number(leaveTotal || 0) - Number(typed || 0))) : null
-  const banked = limit === null || !contract?.overflowToToil ? 0 : round2(Math.max(0, worked - limit))
+  const banked = limit === null || !contract?.overflowToToil ? 0 : round2(Math.max(0, worked - limit) * Number(contract?.toilRate || 1))
   const taken = round2(Number(advance || 0) + Number(typed || 0))
   const end = balance === null || balance === undefined ? null : round2(Number(balance) + banked - taken)
   return { worked, limit, banked, taken, start: balance ?? null, end }
@@ -256,7 +274,7 @@ export function toilSplit({ entries, moved = [], categories = [], days, contract
   return {
     entries: over.entries,
     moved: over.moved,
-    banked: over.moved.length ? round2(over.excess) : 0,
+    banked: over.moved.length ? round2(over.banked ?? over.excess) : 0,
     limit: round2(Math.max(0, contract.fortnightHours - Number(leaveHours || 0))),
     was: { ordinary: sumKeys(entries, ordinary), toil: sumKeys(entries, toil) },
     now: { ordinary: sumKeys(over.entries, ordinary), toil: sumKeys(over.entries, toil) }

@@ -5675,6 +5675,28 @@ double time, TOIL in either — on "Bank as TOIL" she picks admin or science
 (casual): ordinary, call-in, on-call (`paidOnCall`). Jeremy is salaried — no
 timesheet. **A call-in is $250 however long** — the "how long were you there /
 double time past five hours" step is gone.
+**The 2027 contracts** (Brent, 28 Dec 2026; Erin's contracts for Mat from
+1 Jan, Ben and Aimee from 8 Jan 2027). **Call-outs $450** (up to five hours;
+hours past five typed on Overtime — Double that day): `callOutFrom` on the
+roster row, `src/callOuts.js` — the call-in row is tapped as before and
+`splitCallOuts` moves the days from that date onto the Xero rate **"Call-out
+($450)"** (category `call_out`, `hidden`, in `PAY_OPTIONS`) on submit and on an
+approval with edited hours; April stays on "Call in" ($250). Without that Xero
+rate nothing moves and the record warns. **TOIL two for one**: the contract
+`toil2027(from)` (`toilRate: 2`, `toilRateFrom`) — `toilOverflow` banks
+`hours × toilRateOn(contract, day)` on each day it takes hours from, `moved`
+keeps `banked`, `undoToilOverflow` takes the banked figure back off; overtime
+claimed at double time still moves hour for hour. **Mat has overtime** from
+1 Jan 2027. **Commission rates by sales month**: a rate may carry `from` /
+`until` ("YYYY-MM", `rateApplies`); Mat's are `MAT_RATES_2027` in
+`src/commissions/rules.js` — spine 1.5% to Dec 2026, the Transition Support
+Payment 3.25% of TechnoMed's spine commission for 2027 sales, Evomed to Dec
+2026, **KLS Martin** 35% (new row `kls`) from Jan 2027, Novus 15% and Lateral
+1% unchanged — put into saved rules once by `withRuleUpdates` in
+`api/_commissions.js` (`applied: ['mat-2027']`). Not automatic (done by hand on
+the run): the 45% KLS step-up past $88,500, bipolar 35% of margin, Novus and
+Lateral new business (Lateral 2% of sales), Lateral headlights, Boost for CMF
+surgeons, the 2026 Stryker bonus. `src/contracts2027.test.js`.
 **Public holidays** (`src/publicHolidays.js`, Hobart's, computed; `EXTRA` for
 one-offs): paid at the usual hours, no special rate — staff enter them; marked
 "Public hol." on the grid. **On call runs through

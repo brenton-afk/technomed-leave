@@ -27,6 +27,7 @@ import {
 } from '../../src/timesheetLeave.js'
 import { toilBalanceFor, compareWithXero, toilLedgerFor, leaveOnDays } from '../../src/clinicalPlan/toil.js'
 import { normaliseEntries, validate, totals } from '../_timesheetValidate.js'
+import { callOutFrom, splitCallOuts } from '../../src/callOuts.js'
 import { toilOverflow, overtimeOverflow, overtimeToToil, contractFor, toilSplit } from '../../src/timesheetRules.js'
 import {
   onCallHoursFor, totalHours as onCallTotal, paidOnCall, paysCallIns, claimedWeekends, onCallAdHoc, openOnCall, onCallOpenOn
@@ -341,7 +342,11 @@ async function handleSubmit(req, res, session) {
     return res.status(400).json({ error: 'Those are demonstration pay items and cannot be filed.' })
   }
   const roster = await withRosterOnCall(normaliseEntries(req.body?.entries, categories, period.days), staff, period)
-  const entered = roster.entries
+  // Call-ins from the person's 2027 contract start go on the $450 call-out
+  // line (src/callOuts.js). Without that Xero rate they stay at $250 and the
+  // record says so.
+  const calls = splitCallOuts(roster.entries, { from: callOutFrom(staff.email), hasCallOut: categories.some(c => c.key === 'call_out') })
+  const entered = calls.entries
 
   // TOIL taken (Brent, 12 Nov 2026): only for those who earn it, never more
   // than the balance. Kept apart from the pay items — it is leave, and goes to
@@ -421,7 +426,7 @@ async function handleSubmit(req, res, session) {
       notOnTimesheet: notOnTimesheet(entries, categories, period.days),
       toilTaken: totalOf(toilTaken),
       overtimeClaim: overtimeClaim ? { hours: overtimeClaim.hours } : null,
-      toilBanked: overflow.moved.length ? overflow.excess : 0,
+      toilBanked: overflow.moved.length ? (overflow.banked ?? overflow.excess) : 0,
       warnings: [...check.warnings, ...(roster.warning ? [roster.warning] : []), ...roster.claimed.map(claimWarning), ...(roster.changed?.length ? [openChangeWarning(roster.changed)] : [])],
       totals: check.totals
     })
@@ -452,8 +457,11 @@ async function handleSubmit(req, res, session) {
     totals: check.totals,
     warnings: [
       ...check.warnings,
+      ...(calls.missing.length ? [`Call-outs on ${calls.missing.map(m => m.day).join(', ')} should be $450, but Xero has no "Call-out ($450)" pay item yet — sent at $250; add the difference in the pay run`] : []),
       ...(takenTwice.length ? [`TOIL typed on ${takenTwice.join(', ')} left off — that TOIL was already applied for and approved, so it is in Xero once`] : []),
-      ...(overflow.moved.length ? [`${overflow.excess}h over the ${overflow.limit}h fortnight banked as TOIL`] : []),
+      ...(overflow.moved.length ? [overflow.banked && overflow.banked !== overflow.excess
+        ? `${overflow.excess}h over the ${overflow.limit}h fortnight banked as ${overflow.banked}h TOIL (2 for 1 under the 2027 contract)`
+        : `${overflow.excess}h over the ${overflow.limit}h fortnight banked as TOIL`] : []),
       ...(overtimeClaim ? [`${overtimeClaim.hours}h over the ${overtimeClaim.limit}h fortnight claimed as overtime at double time — needs Erin's approval`] : []),
       ...(roster.warning ? [roster.warning] : []),
       ...roster.claimed.map(claimWarning),
@@ -1267,7 +1275,8 @@ async function handleDecide(req, res) {
   const rates = await fetchEarningsRates()
   const categories = categoriesForStaff(rates, email)
   let finalEntries = entries
-    ? normaliseEntries(entries, categories, record.days)
+    ? splitCallOuts(normaliseEntries(entries, categories, record.days),
+      { from: callOutFrom(email), hasCallOut: categories.some(c => c.key === 'call_out') }).entries
     : record.entries
 
   // Leave approved after the timesheet was submitted (Brent, 14 Dec 2026:

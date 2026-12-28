@@ -6,7 +6,8 @@ const rate = (id, Name, extra = {}) => ({ EarningsRateID: id, Name, RateType: 'R
 const RATES = [
   rate('ord', 'Ordinary Hours'), rate('dbl', 'Overtime Double Time'), rate('toil', 'TOIL Accrued'),
   rate('call', 'Call In Allowance', { TypeOfUnits: 'Callouts', RatePerUnit: 250 }), rate('oc', 'On Call Allowance', { RatePerUnit: 4.5 }),
-  rate('ot15', 'Overtime 1.5')
+  rate('ot15', 'Overtime 1.5'),
+  rate('cout', 'Call-out ($450)', { TypeOfUnits: 'Call-outs', RatePerUnit: 450 })
 ]
 const ben = STAFF.find(s => s.firstName === 'Ben')
 
@@ -16,6 +17,10 @@ describe('payroll check (read-only, 14 Nov 2026; tidy templates 15 Nov)', () => 
     expect(out.problems).toEqual([])
     expect(out.willSee).toEqual(expect.arrayContaining(['Ordinary Hours', 'Call-in', 'On-call (roster)']))
     expect(out.contract).toMatchObject({ fortnightHours: 76, paidOnCall: true, paidCallIns: true })
+  })
+  it('says when the $450 call-out rate of the 2027 contracts is missing in Xero (28 Dec 2026)', () => {
+    const out = comparePerson({ person: ben, rates: RATES.filter(r => r.EarningsRateID !== 'cout'), templateIds: ['ord'] }).problems.join('\n')
+    expect(out).toMatch(/Call-out \(\$450\) is in their contract but Xero has no earnings rate for it/)
   })
   it('does not require call-ins or on-call on the template — Xero took Ben\'s on-call without it (29 Nov 2026)', () => {
     const out = comparePerson({ person: ben, rates: RATES, templateIds: ['ord'] }).problems.join('\n')

@@ -11,6 +11,10 @@
 // TOIL automatically unless entered as double time (Brent, 2 Nov 2026). See
 // src/timesheetRules.js.
 const FULL_TIME_TOIL = { fortnightHours: 76, overflowToToil: true }
+// The 2027 contracts (Erin, Dec 2026; Brent, 28 Dec 2026): an hour over the
+// fortnight banks two hours of TOIL, from each contract's start; call-outs are
+// $450 from the same day (`callOutFrom`, the Xero rate "Call-out ($450)").
+const toil2027 = from => ({ ...FULL_TIME_TOIL, toilRate: 2, toilRateFrom: from })
 
 // `phone` is shown in the sign-off of booking emails (api/_email.js
 // bookingSignature). It is deliberately not `mobileNumber`: that field is what
@@ -35,7 +39,7 @@ export const STAFF = [
   // TOIL she takes comes off "TOIL - Admin" in Xero (her two TOIL balances).
   { name: 'Toni Hoppitt', earnsToil: true, toilLeaveType: 'TOIL - Admin', officeAdmin: true, brainlabInvoice: true, email: 'toni@technomed.com.au', firstName: 'Toni', division: 'Operations', role: 'Operations Coordinator', isAdmin: false, hasTimesheets: true, mobileNumber: '',
     workPattern: { kind: 'fixed', days: [5.5, 0, 5.5, 5.5, 0, 0, 0] } },
-  { name: 'Ben Cassidy', earnsToil: true, salaried: true, paidOnCall: true, paidCallIns: true, email: 'ben@technomed.com.au', firstName: 'Ben', division: 'Spine', role: 'Clinical Support Specialist', isAdmin: false, isClinicalTeam: true, hasTimesheets: true, contract: FULL_TIME_TOIL, phone: '0409 437 131', mobileNumber: '' },
+  { name: 'Ben Cassidy', earnsToil: true, salaried: true, paidOnCall: true, paidCallIns: true, email: 'ben@technomed.com.au', firstName: 'Ben', division: 'Spine', role: 'Clinical Support Specialist', isAdmin: false, isClinicalTeam: true, hasTimesheets: true, contract: toil2027('2027-01-08'), callOutFrom: '2027-01-08', phone: '0409 437 131', mobileNumber: '' },
   // "All references to Mat Usher in the portal should be Mat not Matt."
   //
   // `firstName` was already Mat and the rep names on a booking already tidy
@@ -47,12 +51,12 @@ export const STAFF = [
   // never displayed; it is what lets an old worklist item assigned to
   // "Matthew Usher" still be his, and what lets a transcript saying "Matt"
   // find him. Removing them would fix the display and break the reading.
-  { name: 'Mat Usher', earnsToil: true, salaried: true, paidOnCall: true, paidCallIns: true, email: 'mat@technomed.com.au', firstName: 'Mat', aka: ['Matt', 'Matthew', 'Matthew Usher'], division: 'CMF', acrossDivisions: true, role: 'Business Development and Director CMF', isAdmin: false, isClinicalTeam: true, hasTimesheets: true, contract: FULL_TIME_TOIL, phone: '0420 458 837', mobileNumber: '' },
+  { name: 'Mat Usher', earnsToil: true, salaried: true, paidOnCall: true, paidCallIns: true, email: 'mat@technomed.com.au', firstName: 'Mat', aka: ['Matt', 'Matthew', 'Matthew Usher'], division: 'CMF', acrossDivisions: true, role: 'Business Development and Director CMF', isAdmin: false, isClinicalTeam: true, hasTimesheets: true, contract: toil2027('2027-01-01'), callOutFrom: '2027-01-01', phone: '0420 458 837', mobileNumber: '' },
   // Salaried; no timesheet (Brent, 14 Nov 2026).
   { name: 'Jeremy Sharpen', email: 'jeremy@technomed.com.au', firstName: 'Jeremy', division: 'Orthopaedics', role: 'Director of Orthopaedics', isAdmin: false, hasTimesheets: false, mobileNumber: '' },
   // Casual: enters her hours; paid the on-call allowance and call-ins (14 Nov 2026).
   { name: 'April Foale', paidOnCall: true, onCallAdHoc: true, paidCallIns: true, email: 'april@technomed.com.au', firstName: 'April', division: 'Orthopaedics', role: 'Clinical Support Specialist', isAdmin: false, hasTimesheets: true, mobileNumber: '' },
-  { name: 'Aimee Vulinovich', earnsToil: true, salaried: true, paidOnCall: true, paidCallIns: true, email: 'aimee@technomed.com.au', firstName: 'Aimee', division: 'Spine', role: 'Clinical Support Specialist', isAdmin: false, isClinicalTeam: true, hasTimesheets: true, contract: FULL_TIME_TOIL, phone: '0477 334 561', mobileNumber: '' }
+  { name: 'Aimee Vulinovich', earnsToil: true, salaried: true, paidOnCall: true, paidCallIns: true, email: 'aimee@technomed.com.au', firstName: 'Aimee', division: 'Spine', role: 'Clinical Support Specialist', isAdmin: false, isClinicalTeam: true, hasTimesheets: true, contract: toil2027('2027-01-08'), callOutFrom: '2027-01-08', phone: '0477 334 561', mobileNumber: '' }
 ]
 /**
  * Who may open the timesheet screen.

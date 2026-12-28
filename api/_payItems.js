@@ -6,6 +6,7 @@ import { getXeroToken, findEmployee, assignedEarningsRateIds } from './_xeroClie
 import { readXero } from './_xeroResponse.js'
 import { payItemsFor, isReviewed } from '../src/payOptions.js'
 import { paidOnCall, paysCallIns } from '../src/clinicalPlan/onCall.js'
+import { callOutFrom } from '../src/callOuts.js'
 
 const XERO_API_BASE = 'https://api.xero.com/payroll.xro/1.0'
 
@@ -29,6 +30,7 @@ export const EXACT_RATE_NAMES = {
   toil_toni_admin: 'TOIL Admin Accrued',
   toil_toni_scientific: 'TOIL Science Accrued',
   call_in: 'Call in',
+  call_out: 'Call-out ($450)',
   on_call: 'On Call Hourly Rate'
 }
 const plainRate = n => String(n || '').toLowerCase().replace(/[\u2013\u2014]/g, '-').replace(/\s+/g, ' ').trim()
@@ -49,6 +51,11 @@ export const CATEGORY_RULES = [
   // per hour"; the callout rate is $250. A number written down in two places
   // disagrees eventually, and the copy in the code is the one nobody updates.
   // Both now come off the Xero rate itself — see rateFacts below.
+  // The $450 call-out of the 2027 contracts (Brent, 28 Dec 2026). Never a row
+  // of its own: call-ins are tapped as before and the days from the person's
+  // `callOutFrom` are moved here on submit (src/callOuts.js). Tested before
+  // call_in; "Call-out" does not match /call\s*in/.
+  { key: 'call_out', pattern: /call\s*-?\s*out/i, label: 'Call-out ($450)', kind: 'allowance', unit: 'count', colour: 'purple', hidden: true },
   { key: 'call_in', pattern: /call\s*in/i, label: 'Call-in', kind: 'allowance', unit: 'count', colour: 'purple' },
   { key: 'on_call', pattern: /on\s*call/i, label: 'On-call (roster)', kind: 'allowance', unit: 'hours', colour: 'purple' },
   { key: 'ordinary', pattern: /ordinary/i, label: 'Ordinary Hours', kind: 'ordinary', unit: 'hours', colour: 'navy' }
@@ -209,6 +216,7 @@ export function categoriesForStaff(allRates, staffEmail, { assignedRateIds } = {
     if (rule.key === 'on_call' && !paidOnCall(email)) continue
     // Call-ins only for April, Ben, Mat and Aimee (14 Nov 2026).
     if (rule.key === 'call_in' && !paysCallIns(email)) continue
+    if (rule.key === 'call_out' && !(paysCallIns(email) && callOutFrom(email))) continue
 
     // Xero's exact name first; the pattern only when no rate has it.
     const exactName = plainRate(EXACT_RATE_NAMES[rule.key])
@@ -235,6 +243,8 @@ export function categoriesForStaff(allRates, staffEmail, { assignedRateIds } = {
       kind: rule.kind,
       unit: rule.unit,
       colour: rule.colour,
+      ...(rule.hidden ? { hidden: true } : {}),
+      ...(rule.key === 'call_out' ? { from: callOutFrom(email) } : {}),
       ...rateFacts(match),
       hint: hintFor(rateFacts(match))
     })

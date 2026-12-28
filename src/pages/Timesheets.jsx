@@ -19,6 +19,7 @@ const BLUE = tokenColour.navySoft
 const AMBER = '#f59e0b'
 const PURPLE = '#8e24aa'
 const MUTED = tokenColour.inkFaint
+const shortDay = d => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', timeZone: 'UTC' })
 const BORDER = tokenColour.line
 
 const COLOURS = { navy: NAVY, teal: TEAL, blue: BLUE, amber: AMBER, purple: PURPLE }
@@ -901,6 +902,7 @@ export default function Timesheets({ user, onBack, actAs = null }) {
   const visibleCallIns = callIns.filter(c => !dismissedCallIns.includes(c.id)
     && (!c.auto || Number(entries.call_in?.[c.day] || 0) > 0))
   const callInCategory = categories.find(c => c.key === 'call_in')
+  const callOutCategory = categories.find(c => c.key === 'call_out')
   const onCallCategory = categories.find(c => c.key === 'on_call')
   // A casual types her own on-call hours (April, 13 Dec 2026).
   const onCallTyped = onCallAdHoc(user?.email)
@@ -1163,7 +1165,7 @@ export default function Timesheets({ user, onBack, actAs = null }) {
             ))}
           </div>
 
-          {categories.map((cat, catIndex) => (
+          {categories.filter(c => !c.hidden).map((cat, catIndex) => (
             <React.Fragment key={cat.key}>
             <div style={{ display: 'grid', gridTemplateColumns: '84px repeat(7, minmax(0, 1fr))', gap: 3, marginBottom: 3 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 10.5, fontWeight: 600, color: NAVY, lineHeight: 1.2, paddingRight: 4 }}>
@@ -1241,6 +1243,11 @@ export default function Timesheets({ user, onBack, actAs = null }) {
                 )
               })}
             </div>
+            {cat.key === 'call_in' && callOutCategory?.from && (
+              <div data-call-out-note style={{ fontSize: 12.5, color: MUTED, margin: '0 0 6px 90px', lineHeight: 1.35 }}>
+                From {shortDay(callOutCategory.from)}, each call-out is $450 for up to 5 hours. Hours past 5 go on Overtime — Double that day.
+              </div>
+            )}
             {/* Leave on these days, right under the hours it stands in for
                 (Brent, 15 Nov 2026: it was below the fold, under the total
                 bar). Read only — sent to Xero as leave, never on the timesheet. */}
