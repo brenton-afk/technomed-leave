@@ -1004,7 +1004,9 @@ send is put back by `restoreNotice`), Inbox Accept claims
 `bookingcand:accepting:{id}`, leave approve/decline `leave:acting:{id}`, meeting
 minutes `meeting:finalizing:{id}` — each let go only if the action failed
 before writing. Device Technologies are on no rule: they asked not to get booking
-notices. Notices for an edit made offline and sent later are not offered.
+notices. Device's loan set requests copy Mike Hand, not Asher (Brent, 28 Dec
+2026; correction `device-mike-2026-12-28` for the saved copy — Device incident
+reports still go to Asher). Notices for an edit made offline and sent later are not offered.
 
 **Send the supplier booking emails again** (Brent, 26 Nov 2026: "Ben
 booked the case but accidentally chose not to send the email"). A button in

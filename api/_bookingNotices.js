@@ -39,7 +39,7 @@ export const DEFAULT_CONTACTS = [
   { id: 'globus', name: 'Globus / NuVasive',
     to: ['victoriadistribution@globusmedical.com', 'jlagoon@globusmedical.com'], cc: ['cmckenzie@globusmedical.com', 'mlyfordpike@globusmedical.com'] },
   { id: 'device', name: 'Device Technologies (loan requests only — no booking notices)',
-    to: ['DL_VICLoans@device.com.au'], cc: ['asher.hammond@device.com.au', 'dl_spine_marketing@device.com.au'] },
+    to: ['DL_VICLoans@device.com.au'], cc: ['mhand@device.com.au', 'dl_spine_marketing@device.com.au'] },
   // Kit room moves (see api/_kits.js). From the team's own transfer emails:
   // Calvary is Sharon plus the loan-sets mailbox, RHH is Katelin's
   // coordinator mailbox. `greeting` is how the email opens.
@@ -120,7 +120,10 @@ export const CONTACT_CORRECTIONS = [
     'dtbvutilization@vifm.org': 'dtbv.utilization@vifm.org',
     'vicdistribution@globusmedical.com': 'victoriadistribution@globusmedical.com',
     'cmkenzie@globusmedical.com': 'cmckenzie@globusmedical.com'
-  } }
+  } },
+  // Brent, 28 Dec 2026: Device loan set requests cc Mike Hand instead of Asher.
+  { id: 'device-mike-2026-12-28', contactId: 'device',
+    remove: ['asher.hammond@device.com.au'], addCc: ['mhand@device.com.au'] }
 ]
 
 /** Applies any correction not yet applied. Returns null when nothing changed. */
