@@ -10,14 +10,19 @@ import ExcelJS from 'exceljs'
 import { redis, redisSetBody } from './_redis.js'
 import { salesInvoicesWithLines } from './_xeroAccounting.js'
 import { uploadFile } from './_dropbox.js'
-import { DEFAULT_RULES, ROWS, MAT_RATES_2027 } from '../src/commissions/rules.js'
-import { commissionsFor } from '../src/commissions/calc.js'
+import { DEFAULT_RULES, upgradeRules } from '../src/commissions/rules.js'
+import { commissionsFor, peopleFor } from '../src/commissions/calc.js'
+import { boostLinesFrom, SPECIALTIES, SPECIALTY_LABEL } from '../src/commissions/boost.js'
+import { readSalesWorkbook } from './_salesCheck.js'
 import { paymentDateFor, calcDateFor, nextSalesMonth, monthPlus, monthName } from '../src/commissions/schedule.js'
 import { todayStr } from '../src/clinicalPlan/week.js'
 
 const RULES = 'commission:rules'
 const RUN = month => `commission:run:${month}`
 const RUNS = 'commission:runs'
+// Device's sales report for the month, Boost lines only and no patient
+// (Brent, 28 Dec 2026), with the specialties Brent chose for unknown lines.
+const BOOST = month => `commission:boost:${month}`
 export const COMMISSION_FOLDER = '/Admin/Accounts/Finances/Commissions'
 
 /** Who may see commissions. Unset means Brent alone. */
@@ -28,27 +33,7 @@ export function mayUseCommissions(email, env = process.env) {
 
 export async function getRules() {
   const raw = await redis('get', RULES)
-  if (!raw) return DEFAULT_RULES
-  const rules = JSON.parse(raw)
-  const updated = withRuleUpdates(rules)
-  if (updated === rules) return rules
-  try { return await saveRules(updated, RULE_UPDATE_BY) } catch { return updated }
-}
-
-const RULE_UPDATE_BY = 'Mat\'s 2027 contract (Brent, 28 Dec 2026)'
-
-/**
- * Saved rules brought up to date once: Mat's 2027 contract (his rates by sales
- * month, MAT_RATES_2027) and the KLS Martin row. Rates someone typed for
- * other people are left alone. Pure; returns the same object when done.
- */
-export function withRuleUpdates(rules) {
-  if ((rules.applied || []).includes('mat-2027')) return rules
-  const rows = rules.rows.some(r => r.id === 'kls')
-    ? rules.rows
-    : (() => { const i = rules.rows.findIndex(r => r.id === 'novus'); const kls = ROWS.find(r => r.id === 'kls'); const next = [...rules.rows]; next.splice(i < 0 ? next.length : i, 0, kls); return next })()
-  const people = rules.people.map(p => p.email === 'mat@technomed.com.au' ? { ...p, rates: MAT_RATES_2027 } : p)
-  return { ...rules, rows, people, applied: [...(rules.applied || []), 'mat-2027'] }
+  return upgradeRules(raw ? JSON.parse(raw) : DEFAULT_RULES)
 }
 
 /** Rates edited on the screen. A dated copy is kept so a past month can be read with its own. */
@@ -58,6 +43,12 @@ export async function saveRules(rules, by) {
     const rate = Number(r.rate)
     if (!Number.isFinite(rate) || rate < 0 || rate > 1) throw new Error(`${p.name}: a rate must be between 0 and 100%`)
     if (!['tm', 'sales'].includes(r.base)) throw new Error(`${p.name}: say whether a rate is on sales or on TechnoMed's commission`)
+    for (const d of ['from', 'until']) if (r[d] && !/^\d{4}-\d{2}-\d{2}$/.test(r[d])) throw new Error(`${p.name}: a ${d} date must be a day`)
+    if (r.from && r.until && r.until < r.from) throw new Error(`${p.name}: a rate cannot end before it starts`)
+  }
+  for (const s of rules.surgeons || []) {
+    if (!String(s.name || '').trim()) throw new Error('Every surgeon needs a name')
+    if (!SPECIALTIES.includes(s.specialty)) throw new Error(`${s.name}: choose spine, CMF or orthopaedic`)
   }
   const next = { ...rules, version: (Number(rules.version) || 1) + 1, savedBy: by, savedAt: new Date().toISOString() }
   await redisSetBody(RULES, JSON.stringify(next))
@@ -97,13 +88,16 @@ export async function runCommissions(salesMonth, { by }) {
   const rules = await getRules()
   const to = [todayStr(), `${monthPlus(salesMonth, 3)}-01`].sort()[0]
   const invoices = await salesInvoicesWithLines(`${salesMonth}-01`, to)
-  const result = commissionsFor({ salesMonth, invoices, rules, counted: await countedBefore(salesMonth) })
+  const boost = await getBoost(salesMonth)
+  const adjustments = existing?.adjustments || []
+  const extras = { boost, assignments: boost?.assignments || {}, adjustments, paidAhead: await paidAheadBefore(salesMonth) }
+  const result = commissionsFor({ salesMonth, invoices, rules, counted: await countedBefore(salesMonth), ...extras })
   const run = {
     salesMonth, paymentDate: paymentDateFor(salesMonth), calcDate: calcDateFor(salesMonth),
     status: 'draft', computedAt: new Date().toISOString(), computedBy: by, rulesVersion: rules.version,
-    people: result.people, missing: result.missing,
+    people: result.people, missing: result.missing, boost: result.boost, blockers: result.blockers, adjustments,
     sources: result.sources.map(({ key, row, invoice, month, adjustment, sales, tm }) => ({ key, row, invoice, month, adjustment, sales, tm })),
-    counted: result.sources.map(s => s.key)
+    counted: [...result.sources.map(s => s.key), ...(result.moved || [])]
   }
   await redisSetBody(RUN(salesMonth), JSON.stringify(run))
   await redis('lrem', RUNS, 0, salesMonth)
@@ -111,11 +105,97 @@ export async function runCommissions(salesMonth, { by }) {
   return run
 }
 
+async function getBoost(month) {
+  const raw = await redis('get', BOOST(month))
+  return raw ? JSON.parse(raw) : null
+}
+
+/** Lines an earlier month's adjustment already paid, so a later report does not pay them again. */
+async function paidAheadBefore(month) {
+  const out = []
+  for (let m = monthPlus(month, -1), i = 0; i < 12; i++, m = monthPlus(m, -1)) {
+    const r = await getRun(m)
+    for (const a of r?.adjustments || []) {
+      if (a.paidCase?.billingDoc) out.push({ billingDoc: a.paidCase.billingDoc, code: a.paidCase.code || '', month: m, reason: a.reason })
+    }
+  }
+  return out
+}
+
+/** A draft worked out again from what it holds — no Xero — after a report, an assignment or an adjustment. */
+async function recompute(salesMonth, run, { by }) {
+  if (!run) throw Object.assign(new Error('Work the month out first'), { status: 404 })
+  if (run.status === 'approved') throw Object.assign(new Error('That month is approved and cannot be changed'), { status: 409 })
+  const rules = await getRules()
+  const boost = await getBoost(salesMonth)
+  const result = peopleFor({ salesMonth, sources: run.sources || [], rules, boost, assignments: boost?.assignments || {},
+    adjustments: run.adjustments || [], paidAhead: await paidAheadBefore(salesMonth), counted: await countedBefore(salesMonth) })
+  const counted = [...(run.counted || []).filter(k => !String(k).startsWith('move:')), ...(result.moved || [])]
+  const next = { ...run, people: result.people, boost: result.boost, blockers: result.blockers, counted, rulesVersion: rules.version, changedAt: new Date().toISOString(), changedBy: by }
+  await redisSetBody(RUN(salesMonth), JSON.stringify(next))
+  return next
+}
+
+/** Device's sales report for the month: its Boost (ABT-) lines kept, without the patient. */
+export async function uploadBoostReport(salesMonth, buffer, { by, file = '' }) {
+  const run = await getRun(salesMonth)
+  if (run?.status === 'approved') throw Object.assign(new Error('That month is approved and cannot be changed'), { status: 409 })
+  const report = await readSalesWorkbook(buffer)
+  const lines = boostLinesFrom(report.lines)
+  if (!lines.length) throw Object.assign(new Error('No Boost (ABT-) lines in that report. Is it Device\'s Technomed Agent report?'), { status: 400 })
+  const prev = await getBoost(salesMonth)
+  await redisSetBody(BOOST(salesMonth), JSON.stringify({ file: String(file).slice(0, 120), uploadedBy: by, uploadedAt: new Date().toISOString(), lines, assignments: prev?.assignments || {} }))
+  return run ? recompute(salesMonth, run, { by }) : null
+}
+
+/** Brent's choice for a Boost line the surgeon list does not settle. */
+export async function assignBoostLine(salesMonth, key, specialty, { by }) {
+  const run = await getRun(salesMonth)
+  const boost = await getBoost(salesMonth)
+  if (!boost) throw Object.assign(new Error('Upload the report first'), { status: 400 })
+  if (!boost.lines.some(l => `${l.billingDoc}|${l.code}|${l.row}` === key)) throw Object.assign(new Error('That line is not on the report'), { status: 400 })
+  const assignments = { ...(boost.assignments || {}) }
+  if (SPECIALTIES.includes(specialty)) assignments[key] = specialty
+  else delete assignments[key]
+  await redisSetBody(BOOST(salesMonth), JSON.stringify({ ...boost, assignments }))
+  return recompute(salesMonth, run, { by })
+}
+
+/** A manual adjustment on a draft: person, pay item, TechnoMed amount, rate, reason — and who added it. */
+export async function addAdjustment(salesMonth, input, { by, byName }) {
+  const run = await getRun(salesMonth)
+  const rules = await getRules()
+  const person = rules.people.find(p => p.email === input?.email)
+  if (!person) throw Object.assign(new Error('Choose who the adjustment is for'), { status: 400 })
+  const payItem = String(input.payItem || '').trim().slice(0, 80)
+  if (!payItem) throw Object.assign(new Error('Choose the pay item'), { status: 400 })
+  const tm = Math.round(Number(input.tm) * 100) / 100
+  if (!Number.isFinite(tm) || !tm) throw Object.assign(new Error('Enter the TechnoMed commission amount (it can be negative)'), { status: 400 })
+  const rate = Number(input.rate)
+  if (!Number.isFinite(rate) || rate <= 0 || rate > 1) throw Object.assign(new Error('The rate must be between 0 and 100%'), { status: 400 })
+  const reason = String(input.reason || '').trim().slice(0, 200)
+  if (!reason) throw Object.assign(new Error('Say why'), { status: 400 })
+  const doc = String(input.paidCase?.billingDoc || '').replace(/\D/g, '').slice(0, 20)
+  const adjustment = {
+    id: `adj-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, email: person.email, payItem, tm, rate, reason,
+    ...(doc ? { paidCase: { billingDoc: doc, code: String(input.paidCase.code || '').trim().toUpperCase().slice(0, 30) } } : {}),
+    by, byName: byName || by, at: new Date().toISOString()
+  }
+  return recompute(salesMonth, { ...run, adjustments: [...(run?.adjustments || []), adjustment] }, { by })
+}
+
+export async function removeAdjustment(salesMonth, id, { by }) {
+  const run = await getRun(salesMonth)
+  if (!run?.adjustments?.some(a => a.id === id)) throw Object.assign(new Error('No such adjustment'), { status: 404 })
+  return recompute(salesMonth, { ...run, adjustments: run.adjustments.filter(a => a.id !== id), removedAdjustments: [...(run.removedAdjustments || []), { id, by, at: new Date().toISOString() }] }, { by })
+}
+
 /** Approve: file each person's workbook in Dropbox and lock the month. */
 export async function approveRun(salesMonth, { by }) {
   const run = await getRun(salesMonth)
   if (!run) throw Object.assign(new Error('Work the month out first'), { status: 404 })
   if (run.status === 'approved') return run
+  if (run.blockers?.length) throw Object.assign(new Error(run.blockers.join(' ')), { status: 409 })
   const rules = await getRules()
   const filed = []
   for (const person of run.people) {
@@ -150,7 +230,16 @@ export async function commissionWorkbook(run, person) {
   ws.addRow(['Company', label, 'Technomed Commission', `${first} Commission Rate`, 'On', `${first} Commission`, 'Pay item', 'Invoices'])
   for (const l of person.lines) {
     ws.addRow([l.label, l.sales || 0, l.tm || 0, l.rate, l.base === 'sales' ? 'Sales' : 'TM commission', l.amount, l.payItem,
-      [...l.invoices, ...l.adjustments.map(a => `adjustment ${a}`)].join(', ')])
+      l.adjustmentId ? `Added by ${l.addedBy || ''}${l.addedAt ? ` on ${String(l.addedAt).slice(0, 10)}` : ''}`
+        : [...l.invoices, ...l.adjustments.map(a => `adjustment ${a}`)].join(', ')])
+  }
+  // The Boost lines this person was paid on, by surgeon — never the patient.
+  const mine = (run.boost?.lines || []).filter(b => person.lines.some(l => (l.row === 'boost_ortho' && b.to === 'ortho') || (l.row === 'boost_cmf' && b.to === 'cmf')) && (b.to === 'ortho' || b.to === 'cmf'))
+  if (mine.length) {
+    ws.addRow([])
+    ws.addRow(['BOOST BY SURGEON (Device sales report)'])
+    ws.addRow(['Surgeon', 'Sales', 'Technomed Commission', 'Specialty', 'Billing date', 'Billing doc', 'Code', 'Hospital'])
+    for (const b of mine) ws.addRow([b.surgeonName || b.surgeon || '(assigned)', b.sales, b.tm, SPECIALTY_LABEL[b.specialty] || '', b.billingDate, b.billingDoc, b.code, b.hospital])
   }
   ws.addRow([])
   ws.addRow(['PAY RUN SUMMARY (Xero pay items)'])

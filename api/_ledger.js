@@ -178,7 +178,7 @@ export function ledgerStore(deps = {}) {
       if (calendar && m !== 'undated') {
         try { bookings = bookingsFromEvents(await readCalendar(m)) } catch (err) { calendarError.push(err.message) }
       }
-      for (const row of mergeCalendar(held[m]?.cases || [], bookings)) {
+      for (const row of mergeCalendar(held[m]?.cases || [], bookings, { today: today() })) {
         const at = monthOf(row.date)
         rows.push(withBrainlab(withScans(row, scans.usage, scans.resupplies), brainlab[at] || {}))
       }

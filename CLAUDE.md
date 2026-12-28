@@ -99,6 +99,17 @@ Three details are load-bearing:
   sets an inline navy on `<html>` for the first paint) and sets `--tm-bar-bg`
   white and `--tm-bottom-inset: 0px`, which the tab bar reads, so the strip
   below is part of a solid white bar. Never size anything past the viewport.
+- **Trying to close the strip** (Brent, 22 Dec 2026: "Look at the cricket
+  australia app"): in standalone, `html` gets `min-height: min(100lvh,
+  calc(100% + env(safe-area-inset-top)))` with html and body `overflow:
+  hidden` (index.css) — a document taller than the short viewport makes iOS
+  grow it to the screen (WebKit 301108, the frappe-ui fix). Not checked on a
+  device; if iOS does not grow it nothing changes, and `tm-short-viewport`
+  falls away by itself once `innerHeight` reaches the screen. **It worked, and the bar then sat on the home indicator** (Brent, 27 Dec 2026):
+  iOS grew the frame to the glass while `innerHeight` still read short, so the
+  class kept the bar's padding at 0. `drawnHeight` in `appHeight.js` takes the
+  tallest of `innerHeight`, the visual viewport and `#root`'s height, re-checked
+  at 250ms, 1s and 3s and on a visual-viewport resize.
 - **The clock and the strip below the bar** (Brent, 6 Nov 2026, second
   report). A navy `.tm-status-cover` (height `env(safe-area-inset-top)`, over
   the top of the shell) stops scrolled content showing under the clock. And
@@ -942,7 +953,7 @@ a note. **3 Check and send** — `draftReport` writes the title and text from
 the taps, every word editable ("Write it again from my taps"); attached:
 the photos, the usage scan the portal filed, and a usage sheet of that
 distributor's lines (`buildUsageWorkbook`); who hears: the distributor's
-`incident_*` contact (Admin → Supplier notices; Device is Asher, the rest from
+`incident_*` contact (Admin → Supplier notices; Device is Mike Hand, the rest from
 our usual contacts — correction `incidents-2026-12-01`), optionally RHH CSD /
 Calvary CSSD (`rhh_repairs` / `calvary_repairs`), and always Brent (incident
 log) and the clinical team copied; nobody outside ticked → to Brent only.
@@ -993,7 +1004,11 @@ send is put back by `restoreNotice`), Inbox Accept claims
 `bookingcand:accepting:{id}`, leave approve/decline `leave:acting:{id}`, meeting
 minutes `meeting:finalizing:{id}` — each let go only if the action failed
 before writing. Device Technologies are on no rule: they asked not to get booking
-notices. Notices for an edit made offline and sent later are not offered.
+notices. **Asher has left Device — everything that went to him goes to Mike
+Hand** (Brent, 28 Dec 2026): loan set requests copy Mike, incident reports go
+to Mike ("Hi Mike"); corrections `device-mike-2026-12-28` and
+`device-asher-left-2026-12-28` (a `replace` of his address in every saved
+contact, plus `greetings`) for the copy saved in Redis. Notices for an edit made offline and sent later are not offered.
 
 **Send the supplier booking emails again** (Brent, 26 Nov 2026: "Ben
 booked the case but accidentally chose not to send the email"). A button in
@@ -1134,6 +1149,8 @@ surgeon's preference, "written in the booking". `clinicalPlan/writtenKit.test.js
 **Loan implants — an implant bank beside the instruments** (Brent, 18 Dec 2026: "Occasionally we require an implant bank of implants only (without instruments) … Some cases we might use consignment instruments and loan implants"). Not a sixth supply but an add-on in the same bracket: "Global BMD PLIF (Consignment + loan implants)", or "(Loan implants)" alone (`saysLoanImplants` / `LOAN_IMPLANTS_SOURCE` in `systems.js`, `loanImplants` on a `parseKitSupplies` entry, `setLoanImplants` in `kitSupply.js`; `matchSupply` never reads it as a bare Loan, so the instruments still draw on the shelf). A **+ Loan implants** toggle under each system's supply buttons (`cases/LoanImplants.jsx`, `data-loan-implants-toggle`) on Add booking, Edit booking and the kit picker, hidden on a whole Distributor Loan set; the cards add "+ loan implants" (`data-loan-implants`; in `planSignature`). The distributor gets the ordinary loan request for "{system} implants only (no instruments)" (`IMPLANTS_ONLY` in `describeBooking`), worded "Please send a loan bank of implants only — no instruments", and a Mariner implant bank never asks for the navigation instruments. An email saying "loan implants" / "implant bank" after a system is read the same (`kitNamesOnly`, the reader's prompt). `clinicalPlan/loanImplants.test.js`, `api/loanImplantsNotice.test.js`, `cases/loanImplantsToggle.test.jsx`.
 **Brainlab is not written onto a booking from an email** (Brent, same day: "stop including spinal Brainlab in bookings … It's not needed when adding bookings. The only purpose of it is to inform the billing"). `kitNamesOnly` drops navigation words and a lone "Spinal" / "Cranial" from the kit line (`withoutNavigationWords`; Varioguide stays — it is listed like a system), `brainlabFromKit` no longer adds BRAINLAB (No F2F is kept, so a Toby list case is "Patient (No F2F) - Dubey"), the reader's note loses sentences only about navigation (`onlyAboutNavigation`), and Inbox Accept no longer writes "Navigation: …". The Brainlab billing rules read the operation as before (`brainlabService`); the Brainlab billing row in Edit booking still writes its line when someone chooses one. Bookings already on the calendar are left as they are.
 **The pedicle screw system is listed first** (Brent, 18 Dec 2026: a PLIF booked from the buttons wrote "Global BMD PLIF + Diplomat" and the title read "… GLOBAL BMD PLIF - Dubey" — "The pedicle screw system should always be listed first"). `kitScrewSystemFirst` in `systems.js` moves Diplomat, Mariner (not the Outrigger), Firebird, Northstar, REline and Reform to the front of the kit line — split only outside brackets, each part kept as written — in `writeBooking` (so the title names it) and in `handleSave` whenever the kit is touched; `screwSystemsFirst` orders the card chips the same way (`suppliesFor`). Bookings already on the calendar keep their title until edited. `clinicalPlan/screwFirst.test.js`.
+**A cervicothoracic ACDF is an ACDF** (Brent, 22 Dec 2026: Dubey's "C7/T1 ACDF" was ticked Northstar — "Northstar is for lateral mass cases"): a C–T range reads as posterior cervical only when nothing says ACDF, ACCF, anterior or a disc replacement (`GROUP_TESTS` in `systemSuggestions.js`). **Add booking counts the day** (same day: a second Shoreline at RHH said "nothing to order" while RHH's one set was with another case): `supplyFor` in `NewBooking.jsx` uses `suggestSupplyOnDay` with the day's cases on that shelf (the server's rule), and the system's box says "{hospital}'s set is already booked that day — in use for pt …" (`data-day-set-in-use`) instead of "nothing to order". `cases/newBookingDaySupply.test.jsx`.
+**Tasmin means Global BMD PLIF** (Brent, 28 Dec 2026: Dubey wrote "Mariner + Tasmin" on Calvary's booking for 8 Jan — "an obsolete Signus PLIF cage that doesn't get used. He should be writing E4 Global BMD"). `TASMIN` / `withoutTasmin` in `systems.js`: a `SYSTEM_ALIASES` row (so `resolveKit` reads it everywhere) and applied first in `kitNamesOnly` (so an email's "Tasmin" is not dropped into the note); the booking reader's prompt says the same. Not limited to Dubey — nobody books Tasmin. A Dubey PLIF / TLIF with no cage already gets Global BMD PLIF (`cageFor` default). `clinicalPlan/tasmin.test.js`.
 **KT is the distributor, never a system** (Brent, 6 Nov 2026): `resolveKit`
 drops "KT"/"KT Medical" from a kit line, so "KT Lonestar" is Lonestar and a
 kit of only "KT" is empty — and a JPW ACDF then assumes Lonestar.
@@ -1395,6 +1412,8 @@ the day + Booking adds to); **+ Booking / + Task / Inbox** are one row
 in its own clock/running order — two theatres running at once (JPW and Ibbett
 at Calvary) are two lists, not one interleaved by time.
 
+**One numbered list is drawn in its order** (Aimee via Brent, 21 Dec 2026: Fowler 1st, Dubey 2nd (ETBS), Fowler 3rd at the RHH were drawn Fowler, Fowler, Dubey — "would be nice if it reordered where they sit on the page related to list order"). `byList` in `buildWeekPlan.js`: when two or more surgeons have places and none claims a place another holds (`placesCollide` / `listsOf` in `listPlace.js`), the hospital's day is one list, drawn by session and place; two surgeons both with a 1st are two theatres, kept apart by surgeon as before.
+**The running order follows the usage scans** (Brent, same day: "The list order must follow the update to when case usages are put in. So if a different case is scanned first, the portal must learn that this case was done first"). After `action=save`, a usage scanned on its case day (Hobart) runs `learnListOrder` (`api/_listFromUsage.js`): that hospital's usages scanned on the day (`scannedOnTheDay`, `getUsageRecordsBulk(150)`) and its bookings are read, and `orderFromUsage` (pure, `listPlace.js`) gives each list's places out again — the scanned cases first, in scan order, then the rest in their present order; only cases with a place take part, a surname twice on a list is left alone, two theatres learn apart. Only the List line of a booking that moves is rewritten (`withListPlace`). A usage scanned on a later day changes nothing. Never fatal; `listOrder` (count moved) on the save's answer. `clinicalPlan/listFromUsage.test.js`.
 **A day's chip says "On leave" only on the days that person is away** (Toni,
 8 Nov 2026: Ben read as on leave Tue 3, Wed 4 and Fri 13 because his leave ran
 Thu 5 – Mon 9; `isAway` in `TeamLeaderStrip` now checks `away[].days`). Leave
@@ -2773,6 +2792,7 @@ Calvary / RHH / office tiles), a system shows only that place's trays
 (`SystemDetail place=`), with **Also show … at the other places** (Brent:
 "why is Calvary listed in a kit when I click a kit from RHH?"). The tray list's source line (file
 names, saved by, Dropbox path) is no longer drawn.
+**Any tray from any set, in one move** (Brent, 21 Dec 2026: "select ANY tray from ANY of the sets and transfer them individually … borrowed torque and reduction, pedicle screws, insertion etc and have the emails sent … flag that there are trays at RHH and that they need to be returned"). Inside a system the tick boxes are no longer one set at a time: `picked` in `SystemDetail.jsx` is `{kitId: [trays]}`, the bar says "N trays ticked from M sets" and **Move N trays** (`data-move-ticked`) opens the ordinary MoveSheet for one set, else `kit/MoveTraysSheet.jsx` (`data-move-trays-sheet`): the trays with their set and where they are now (untick any), Going to, When, the case, a note → `kits=move-trays` (`prepareTraysMove` in `_kits.js`; `traysToMove` groups by set and current place, leaving out trays already there) → the email, editable (`draftTraysEmail`, pure: every hospital at either end, `hospital_transfers` copied between Calvary and RHH, each tray "(from the Calvary Ibbett kit set)", a return when every tray goes home) → `kits=confirm-trays` (`confirmTraysMove`: sent first, then each set's place changed with `applyMove`, a history line per set) → the courier step. Each tray stays in its own set's record, so it shows as transferred and comes back with **Back**. **Kit room ⚙ → Trays away from their set** (`data-trays-away`, `traysAway` in `src/kit/loanSets.js`): every tray gone on its own, by set, place and case, red once its case has passed (or it went for none), **Bring back** opening the move to its set; a tray past its case puts the amber dot on the ⚙. `api/kitTraysMove.test.js`, `src/kit/traysAway.test.js`, `kit/tickAnyTray.test.jsx`.
 **The place counts and tile chips** (Brent, 21 Nov 2026: "why does it show
 only one kit at TM office … what do the numbers next to Calvary and RHH
 mean?"): the Calvary / RHH / office tiles count **systems** with a set or a
@@ -4174,6 +4194,7 @@ K-wire) — CIRQ DRILL, Ref TM32035-CQ, 3.2mm x 35mm, Fixed length, GMDN 32390
 and ARTG 185996 (MAC Surgical's "Drill bit, surgical" certificate in
 `/Distributors/MAC Surgical/CIRQ 3.2 x 35mm Drill (TM32035-CQ)/`; the IFU
 still says TBC), and a line drawing of the drill (`cirq-drill`).
+**Envelopes** (Brent, 21 Dec 2026: Christmas envelope designs "built exactly for the specifications of this envelope so I can print it perfectly on our LexMark printer" — DL linenbond 90gsm). A design the size of an envelope (`ENVELOPES` / `envelopeOf` in `sheetStocks.js`: DL 220 × 110, C6, C5, either way round) opens Print on **Envelope** only — one per page, the page the envelope itself, with help to choose the DL paper size and 100% / Actual size (`data-envelope-help`). A laser cannot print to the paper's edge, so envelope art keeps everything `ENVELOPE_MARGIN` (5 mm) in. **Cutive** (OFL, `public/fonts/labels/cutive-*`) is a label font — the typewriter face of the designs. A template's text may carry `letterSpacing` and `fit: false` (`templateToLabel`). The designs themselves (addresses) are imported through **Import labels** from a ZIP made outside the repo — never committed. `src/labels/envelope.test.js`.
 **Print onto blank label sheets, filled** (Brent, 26 Nov 2026: "print these
 labels onto multi-label glossy sheets … generate the right number of labels
 onto the right sized sheet"). On A4, `PrintSheet.jsx` offers the label's own
@@ -4438,6 +4459,14 @@ billing and invoicing hub directly linked to Xero"; shown to Toni 15 Dec).
 
 **Import from Toni's newest workbook** (Brent, 18 Dec 2026: "hunt through dropbox to locate any of Toni's documents related to the booking document"). Toni now saves dated copies (`Spine_Booking_Doc_Reconciliation_17Dec2026_v2.xlsx`) and moves old ones to Superseded, so the fixed `LEDGER_SOURCE` no longer exists; `importFromDropbox` lists `/Admin/Bookings` and `pickBookingsFile` takes the newest `Spine_Booking_Doc_Reconciliation*.xlsx` (never a calendar-sync or backup copy), falling back to the old name; the notice says which file. Her workbook's commission engine ("Owing Engine" / "Comms Owing", per-distributor Comms and Resup Outstanding tabs) named systems the tracker did not know — Introx and cement (Signus), icotec and Reef (Device), Blackstone and Pillar (KT), ACP (Globus) — now in `DISTS`. `api/ledgerSource.test.js`.
 
+**The case's paperwork from the tracker** (Brent, 20 Dec 2026: "click the case and click a usage button, or a resupply button … ALL of the resupply documents for that case in one place … the case tracker should be a central source of truth"). Every case sheet has **Paperwork** (`ledger/CaseDocuments.jsx`, `data-case-documents`): **Usage** (`data-open-case-usage`) opens the usage itself in `UsageView` (record and the files the portal filed; a picker when the case has more than one, `row.usageIds` from `withScans`), **Resupply (N)** (`data-open-case-resupplies`) a full page of every resupply scanned against those usages, grouped by distributor, each with its lines and **View the document** (`ResupplyRow` from `scan/PastResupplies.jsx`, `action=resupply-open`) — served by `action=resupply-list&usage=id1,id2` (`getCaseResupplies` per usage, oldest first). Anyone who can open the tracker. `ledger/caseDocuments.test.jsx`.
+
+**The tracker follows the booking** (Brent, 20 Dec 2026: "the system information hasn't been updated properly … the tracker must maintain sync with the portal case page"). The System column reads the kit line's systems, as the case cards do — never the title's leftover words (`bookingsFromEvents`: the supplies' systems, `read.system` only when no kit is named; a mis-read title had given "SURNAME / FIRSTNAME / SHORELINE + Shoreline"). And a booking field nobody typed in the portal (`followsBooking`: not in `edited`, and the case came from the calendar or is today or later) shows the booking as it now stands, even when a value was seeded on a first change or imported — before, any edit froze the booking fields at that moment. An imported past case keeps Toni's words. `applyEdit` raises no conflict on such a field (the person saw the booking's value). `mergeCalendar(cases, bookings, { today })`. `src/ledger/model.test.js`.
+
+**The same surname twice in a week** (Toni, 21 Dec 2026: "Where there are two or more cases during the same week with the same surname, can the portal also please include the patient's first name … for both billing and resupply tracking"; Brent, same day: "Just display the first name, don't give the option to add it"). `firstNameFrom` reads it off the booking — a "Patient: Sam Example" (or "Example, Sam") line in its notes, as Toni writes it — into `calendar.firstName` (`bookingsFromEvents` / `mergeCalendar`); `sameSurnameInWeek` (Monday–Sunday, live cases) decides where it shows: "Example, Sam" in the table, cards, spreadsheet's patient cell, case sheet and download (`patientLabel(row, true)`, `data-first-name`). Nothing to type, no prompt; a booking whose notes give no first name shows the surname as before. The usage reader still never reads a first name. `src/ledger/sameSurname.test.js`.
+**…and on the Cases page** (Brent, 21 Dec 2026: two patients with one surname the same week showed the first name in the tracker but not on the cards): `firstNameFrom` now lives in `src/clinicalPlan/firstName.js` (re-exported by `ledger/model.js`); `buildWeekPlan` reads it onto each case and `firstNamesWhereRepeated` keeps it only where a live case's surname repeats that Monday–Sunday week; the phone and desktop cards read "Example, Sam" (`patientLabel` in `CaseWeek.jsx`); in `planSignature`. `clinicalPlan/firstNameWeek.test.js`. **And on the calendar title** (Brent, same day: "yes, add the first name to the calendar titles"): `titleWithFirstName` / `titlesToAddFirstNames` in `firstName.js` (pure) make "Example, Sam DIPLOMAT - Thani" — surname first, so every reader that takes the title's opening word as the surname still does ("Sam Example …" with no labels read as a patient called Sam Example); only a title that starts with the surname, never twice, never a cancelled twin. `addFirstNamesToTitles` in `api/_firstNameTitles.js` lists the weeks, PATCHes only `summary` with If-Match; it runs after every `tidyDay` (every booking write, that day's week) and in the morning cron for the next 28 days (edits made in Google). Off under vitest unless `FIRSTNAME_TITLES=on`. `api/firstNameTitles.test.js`.
+**No implants used reaches the tracker** (Brent, 21 Dec 2026: "It should be an ultimate source of truth … Everything must be reflected here"). `bookingsFromEvents` carries `noImplantsUsed` (the booking's "No implants used" line from Edit booking's No usage) onto `row.calendar`; the row says NO IMPLANTS USED (`data-no-implants`: table, cards, the spreadsheet's System cell, the case sheet, the download's System column, search); each distributor with no usage sent is "{name} · no implants used" (state `na`), the case counts as complete, and no commission is owed (`notOwedReason`). A usage that did go still counts. `src/ledger/noImplants.test.js`.
+**Case tracker and Case billing in the left-hand menu** (Brent, 21 Dec 2026: "move the case tracker and Case billing to the left hand menu for Brent, Toni and Erin. So it's not inside the business operations hub"): on a computer `SIDE_LINKS` in `App.jsx` (`data-side-link`, for `isOfficeAdmin`) under the tabs, and the hub leaves those two cards out; a phone keeps them in the hub. **Thani and Gupta in Google's own Sage (#33b679) and Basil (#0b8043)** in the tracker (`TRACKER_COLOURS`).
 **Newest cases at the top** (Brent, 18 Dec 2026: "filtered by date from oldest to newest and set the default as the most recent cases at the top"): the month's cases are drawn newest first (`byDate` in `CaseTracker.jsx`; undated last, same-day order kept); **Newest first / Oldest first** buttons at the end of the filter row (`data-order`) switch it, remembered per browser (`tm_tracker_order`). `ledger/trackerOrder.test.jsx`.
 
 **Filters are buttons** (Brent, 14 Dec 2026: "we talked about a button like the
@@ -4674,6 +4703,16 @@ brenton@; everyone else a plain 404, `mayUseCommissions` in
   September's Signus invoice (19 Oct) as a correction — $372k of "October"
   sales (Brent, 15 Nov 2026). `expected` rows with nothing are listed as missing.
   `calc.test.js` reproduces September 2026 exactly (Mat $12,546.44).
+- **Boost in orthopaedic cases is Jeremy's** (Brent, 28 Dec 2026). Device
+  invoices all Boost on one line, which reads as spine, so `MOVES` in
+  `src/commissions/rules.js` lists each ortho case by invoice and Device
+  billing doc (never a patient's name): the month it is paid in, and the row
+  it comes off, if any. Since the surgeon split (below) moves go to
+  `boost_ortho`, are applied in `peopleFor` (so a draft worked out again never
+  applies one twice; applied keys join `run.counted`), a move's `doc` stops a
+  later report paying that case again, and `onlyWithoutReport` makes a move
+  stand aside once Device's report is uploaded (the split covers that case).
+  The split replaces adding moves by hand; keep MOVES for cases on no report.
 - **What to type into Xero** (Brent, 29 Nov 2026: "I need the total sales
   amounts for each section … AND the commission amount so I can enter the
   total amount into Xero which then uses the respective rate"): each person's
@@ -4688,6 +4727,39 @@ brenton@; everyone else a plain 404, `mayUseCommissions` in
   (Evomed implants 10%, capital 3%) the box adds "Enter in Xero's {pay item}
   (10%)" — `enterFor(commission, rate)`, the amount that at the pay item's own
   rate gives the same commission to the cent (`data-commission-enter`).
+- **Boost by surgeon** (Brent, 28 Dec 2026). Device's invoice has one Boost
+  line and no surgeon; Device's monthly report (Technomed Agent.xlsx) has one per
+  case. On a draft run, **Upload Device's sales report** (`commission-boost`,
+  read by `readSalesWorkbook`) keeps only the ABT- lines — billing doc, billing
+  date, hospital, surgeon, code, sales, never the patient — at
+  `commission:boost:{month}`, lines counted by **billing date**. Each line's
+  TechnoMed commission is sales × Device's 12%; the surgeon's specialty from the
+  editable list (`rules.surgeons`, `DEFAULT_SURGEONS` in
+  `src/commissions/boost.js`, aliases as whole words — IBBET, PETERS-WILKE)
+  decides: **ortho → Jeremy 20%, "Commissions Boost Ortho"** (row
+  `boost_ortho`, never Mat; `until` on his rate ends it); **CMF → Mat 30%,
+  "Commissions Boost CMF"** from 1 Jan 2027 (row `boost_cmf`, `from`), before
+  that spine; **spine** stays in Mat's spine. Ultrafibres is split with it
+  (Jeremy's old Ultrafibres 10% is gone). Spine is Xero's Boost figure less the
+  rest, so the split always adds up to the invoice; the report's total and the
+  difference are shown, never block. A blank or unknown surgeon is never
+  guessed: it waits for **Choose…** (`commission-boost-assign`) and, like a
+  month with Boost and no report, is a `blocker` — Approve is refused (409).
+  `splitBoost` / `peopleFor` (pure) work a draft out again from `run.sources`
+  without Xero. Rules saved before are brought up by `upgradeRules`. A rate
+  entry may carry `from` / `until` (`rateActive` against the sales month).
+- **Adjustments** (same day): on a draft, person, pay item, TechnoMed amount
+  (negative allowed), rate, reason (`commission-adjust`, `addAdjustment` /
+  `removeAdjustment`), kept on the run with who and when, carried through Read
+  Xero again, shown on screen and as "Adjustment — reason · Added by …" in the
+  workbook. One may name the Device billing doc it pays (`paidCase`): that line
+  on a later report goes to nobody (`paidAheadBefore`, "Already paid").
+  November 2026: Jamieson ($2,750 Boost, ortho surgeon) is split to Jeremy
+  automatically (its move stands aside); Wilkinson's Aug case (INV-2019, doc
+  93965466) is the MOVES entry, $456 at 20% — not to be added again as an
+  adjustment. `src/commissions/boost.test.js` reproduces Mat
+  $12,926.47, Jeremy $201.30, Toni $504; `api/commissionAdjust.test.js`,
+  `admin/commissionBoost.test.jsx`.
 - **Approve** files each person's workbook in Dropbox as before
   (`/Admin/Accounts/Finances/Commissions/{Mat|Jeremy|Toni} Commissions/
   … {Month YYYY}.xlsx`, `keep`) and locks the month. **Nothing is written to
@@ -5687,16 +5759,15 @@ rate nothing moves and the record warns. **TOIL two for one**: the contract
 `hours × toilRateOn(contract, day)` on each day it takes hours from, `moved`
 keeps `banked`, `undoToilOverflow` takes the banked figure back off; overtime
 claimed at double time still moves hour for hour. **Mat has overtime** from
-1 Jan 2027. **Commission rates by sales month**: a rate may carry `from` /
-`until` ("YYYY-MM", `rateApplies`); Mat's are `MAT_RATES_2027` in
+1 Jan 2027. **Commission rates by sales month** (`from` / `until`, `rateActive`); Mat's are `MAT_RATES_2027` in
 `src/commissions/rules.js` — spine 1.5% to Dec 2026, the Transition Support
 Payment 3.25% of TechnoMed's spine commission for 2027 sales, Evomed to Dec
-2026, **KLS Martin** 35% (new row `kls`) from Jan 2027, Novus 15% and Lateral
-1% unchanged — put into saved rules once by `withRuleUpdates` in
-`api/_commissions.js` (`applied: ['mat-2027']`). Not automatic (done by hand on
-the run): the 45% KLS step-up past $88,500, bipolar 35% of margin, Novus and
-Lateral new business (Lateral 2% of sales), Lateral headlights, Boost for CMF
-surgeons, the 2026 Stryker bonus. `src/contracts2027.test.js`.
+2026, **KLS Martin** 35% (new row `kls`) from Jan 2027, Boost CMF 30% from
+2027, Novus 15% and Lateral 1% unchanged — put into saved rules on read by
+`withMat2027` (inside `upgradeRules`, `applied: ['mat-2027']`). Not automatic
+(done by hand on the run): the 45% KLS step-up past $88,500, bipolar 35% of
+margin, Novus and Lateral new business (Lateral 2% of sales), Lateral
+headlights, the 2026 Stryker bonus. `src/contracts2027.test.js`.
 **Public holidays** (`src/publicHolidays.js`, Hobart's, computed; `EXTRA` for
 one-offs): paid at the usual hours, no special rate — staff enter them; marked
 "Public hol." on the grid. **On call runs through
@@ -5808,6 +5879,19 @@ only, kept in step on every draft save and submit, map in
 `toilcal:{email}:{periodStart}`); past days never. Admin → Timesheets shows the
 leave block per timesheet (in Xero ✓ / not), TOIL taken and its Xero status,
 and re-reads leave on open to say if it changed since submission.
+**Special leave taken** (Brent, 28 Dec 2026: "so that she can take a special
+leave day on her timesheet"). Erin's contract (2.7) gives 6 extra paid days a
+year in place of public holidays. `specialLeaveType` on her roster row is the
+exact Xero leave type name ("Special Leave (Public Holidays)"); only someone
+with it gets the **Special leave** row. It works as TOIL taken does:
+`special_taken` in the draft, `specialTaken` on the record, never sent in the
+Xero timesheet, blocked over that type's own Xero balance (`specialRoom`), and
+on approval one Xero leave application per run of days (`sendSpecialTaken`,
+result on `specialLeave`, Try again shares `action=toilretry`). Refused on a
+day that already has TOIL or leave. Not written to the leave calendar. The
+type's name has "holiday" in it, so `classifyLeave` tests "special" before
+annual. Renaming it in Xero means changing `specialLeaveType` too.
+`src/pages/Timesheets.special.test.jsx`, `api/timesheetLeave.test.js`.
 **TOIL applied for in advance is TOIL taken, not a leave row** (Brent, 14 Dec
 2026: Mat's 6.6h TOIL showed lumped with annual leave as "TOIL leave"; "staff
 need the ability to put TOIL Taken hours in adhoc as well as apply for them in
@@ -5933,6 +6017,8 @@ would not take Friday alone). `onCallAdHoc` in `staffConfig.js` (April) /
 hint), and `withRosterOnCall` keeps what she typed for any day in the period
 (0–24h), the roster filling only days she left blank; no claim warning.
 **Christmas on call is typed** (Brent, 16 Dec 2026, Aimee: the roster had her on call the weekend before instead of 22–27 Dec — "all staff need the ability to adjust their on call base rate hours for the Christmas period"). `ON_CALL_OPEN` / `onCallOpenOn` in `onCall.js` (14 Dec 2026 – 10 Jan 2027): on those days the on-call row is an ordinary typed row for everyone paid on call, started from the roster (a cleared day kept as 0 so the roster does not refill it, `data-on-call-christmas` hint); `withRosterOnCall` keeps what was typed there (`openOnCall`), records `onCallChanged` and a warning "On-call hours changed from the roster over Christmas … check before approving", and such a timesheet is left out of Approve all (`needsDecision`). Outside the window the roster decides as before. `clinicalPlan/onCallChristmas.test.js`.
+**The Christmas roster is read as blocks, not weekends** (Brent, 21 Dec 2026: "ensure everyone's timesheet (Aimee, Ben and Mat) is populated with their Christmas on call hours"). The calendar's Christmas entries are all-day blocks with their own times — "Aimee ON-CALL (1730 Tuesday - 0700 Sunday)" 22–27 Dec, "Ben ON-CALL (0700 Sunday - 0700 Thursday)" 27–31 Dec, "Mat ON-CALL (0700 Thursday - 0700 Monday)" 31 Dec – 4 Jan — and `weekendHours` had turned each into the nearest weekend (Aimee got 18–21 Dec). `blockHours` in `onCall.js`: an all-day entry over two or more days whose title has two 24-hour times runs from the first time on its first day to the second on its last (end date exclusive, `endDate` now on `periodEvents`), every day between 24h — Aimee 6.5 + 4×24 + 7, Ben 17 + 3×24 + 7, Mat 17 + 3×24 + 7. Used by `onCallHoursFor` and `callInsFor`; weekend entries ("5:00pm Fri") unchanged. Drafts that already held the wrong days are cleared once on the Christmas days (`rosterRefill` in `api/timesheet/agent.js`, `onCallRoster` 2 on the draft, carried through saves) so the screen fills them from the roster again. `clinicalPlan/onCallChristmasRoster.test.js`, `api/onCallRosterRefill.test.js`.
+**On call follows the calendar all year, and is never locked** (Brent, 21 Dec 2026: "anything entered into the calendar is also updated in the timesheet with regards to on call … the portal as a single source of truth for timesheets … not locked. And staff can edit it if they need to. Because sometimes things change"). The on-call row is an ordinary typed row every day for everyone paid on call (the read-only cells, the + weekend claims and the Christmas-only window are gone from the screen). `onCallOwn` — the days the person changed themselves — is kept on the draft and sent with the submit; every other day is the roster as the calendar has it now (`withRoster` in `Timesheets.jsx`; `withRosterOnCall(..., { own })` and `changedFromRoster` / `ownDays` in `api/timesheet/agent.js`). The screen reads the roster again every minute it is in view (`loadCallIns` under `useLiveRefresh`), so a swap or cover entered in the calendar reaches an open timesheet; **Put the roster back** (`data-on-call-reset`) drops their own days. A changed day stands as typed (blank is 0); each one differing from the roster is a warning on the record (`onCallChanged`) and keeps the timesheet out of Approve all. **At approval** a day the person did not change is read from the calendar again (`onCallAtApproval`, a warning "On call updated from the calendar at approval"), unless Erin edited the hours. A draft or record from before has no `onCallOwn` and is read as before. `api/onCallFollowsCalendar.test.js`, `src/pages/timesheetOnCallRoster.test.js`.
 **Call-ins are counted by tapping** (Brent, same day: "tap call ins as a
 button on the day … tallies the number"): the `call_in` row is a tap-to-add
 button per day (`data-call-in-add`, with a − to take one off). Xero's Call-in
@@ -5962,6 +6048,41 @@ only where the person's pay items include `call_in`. The screen shows
 "✓ Call-in logged" with the hours buttons for double time past five hours and
 "Take it off". A rep on the booking who was **not** on call is still only
 offered it (tap to add).
+**Christmas on call: any case, any time** (Brent, 24 Dec 2026: "If people are
+on call, eg during Christmas they should be paid a call in any day or time
+during their on call period, that they attend a case" — Aimee's 8am case on
+23 Dec, office shut, was not logged). In an `ON_CALL_OPEN` window
+(`onCall.js`), a case the person attended (their name on the booking) inside
+their on-call hours (a block entry's own times, `blockSpan` in `callInsFor`;
+a plain weekend entry, the whole day) is a call-in whatever the clock says
+(`christmas: true`, auto-logged). `hobart()` now reads Hobart time with
+daylight saving (it was a fixed +10). A call-in found after the timesheet was
+submitted is added to the **submitted** record (`withCallInsAdded` /
+`addCallInsToSubmitted` in `api/timesheet/agent.js`, a warning, `callInsAdded`)
+so approval sends it; an approved one is never changed. `sweepCallIns` runs in
+the hourly `job=payrun` cron for every person paid call-ins, so nobody has to
+open their timesheet. `clinicalPlan/callInChristmas.test.js`,
+`api/callInSubmitted.test.js`.
+**…only inside their on-call hours** (Brent, 26 Dec 2026: Mat's 10am case on
+Mon 21 Dec was logged — his weekend ended 7am). A plain weekend entry now has
+hours per day like a block (17:00 Friday to 07:00 Monday, from `weekendHours`);
+the first version counted the whole Monday. The hourly sweep takes back a
+call-in it logged for an attended daytime Christmas case that is no longer owed
+(`christmasDaytimeCases`, `withCallInsTakenBack` — draft or submitted, never
+approved, never one tapped on the case; a warning on a submitted record).
+**Admins edit a waiting timesheet themselves** (Brent, 27 Dec 2026: "I need
+to be able to tap timesheet cells and edit them myself … The call in on 21/12
+for Mat is still there. How am I supposed to edit it"). Admin → Timesheets, an
+open waiting card has **✎ Edit hours** (`data-edit-hours`): every pay item's
+fortnight as tappable boxes (`data-edit-cell="{key}:{day}"`, changed ones
+amber), **Save changes** (`data-save-hours`) → `action=decide` with
+`decision: 'save'` and `entries` — normalised and validated as on approval,
+`adminCorrected` (pure) keeps it waiting with `editedByAdmin`, `adminEdits`
+(who, when, each cell was → now) and a warning "Changed by Brent: Call-in
+21/12: 1 → 0". From then on the hours stand as set: the hourly call-in sweep
+neither adds nor takes back on that record, approval does not re-read on call
+from the calendar, and the TOIL split treats the hours as typed. An approved
+timesheet is not edited here. `src/pages/admin/editHours.test.jsx`.
 **Only people paid call-ins** see either (`paidCallIns`: on timesheets and
 `call_in` among their pay items) — Brent attends cases as a director and is
 not paid them (7 Nov 2026).

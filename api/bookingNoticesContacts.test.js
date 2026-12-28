@@ -16,13 +16,13 @@ describe('Device Technologies contacts', () => {
   it('no longer copy Kaye in by default', () => {
     const d = DEFAULT_CONTACTS.find(c => c.id === 'device')
     expect([...d.to, ...d.cc]).not.toContain('kwatson@device.com.au')
-    expect(d.cc).toEqual(['asher.hammond@device.com.au', 'dl_spine_marketing@device.com.au'])
+    expect(d.cc).toEqual(['mhand@device.com.au', 'dl_spine_marketing@device.com.au'])
   })
 
   it('are corrected in a copy saved before the change', () => {
     const fixed = applyCorrections(SAVED)
     expect(device(fixed).to).toEqual(['DL_VICLoans@device.com.au'])
-    expect(device(fixed).cc).toEqual(['asher.hammond@device.com.au', 'dl_spine_marketing@device.com.au'])
+    expect(device(fixed).cc).toEqual(['dl_spine_marketing@device.com.au', 'mhand@device.com.au'])
   })
 
   it('are corrected once, so a later edit in the app is not undone', () => {
@@ -62,7 +62,7 @@ describe('addresses corrected on 5 Nov 2026 (the dots the seed list dropped)', (
     const fixed = applyCorrections(saved)
     const get = id => fixed.contacts.find(c => c.id === id)
     expect(get('signus')).toMatchObject({ to: ['J.Hanson@signus.com.au'], cc: ['A.Polites@signus.com.au'] })
-    expect(get('device').cc).toEqual(['asher.hammond@device.com.au'])
+    expect(get('device').cc).toEqual(['mhand@device.com.au'])
     expect(get('kt_allograft').cc).toEqual(['dtbv.utilization@vifm.org'])
     expect(get('globus')).toMatchObject({ to: ['victoriadistribution@globusmedical.com'], cc: ['cmckenzie@globusmedical.com'] })
     expect(applyCorrections(fixed)).toBeNull()

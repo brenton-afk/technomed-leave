@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   COLUMNS, parseBookingRows, mergeImport, resupplyState, normaliseHospital, normaliseSurgeonName, surnameKey,
   distributorsOn, distributorStatus, backOrders, commissionsOwing, forViewer, applyEdit, mergeCalendar,
-  withScans, matchesSearch, exportTable, datesIn, needsSomething, OVERDUE_DAYS, mapColumns, isNA
+  withScans, matchesSearch, bookingsFromEvents, shown, exportTable, datesIn, needsSomething, OVERDUE_DAYS, mapColumns, isNA
 } from './model.js'
 
 // Invented rows only — never a real patient.
@@ -151,5 +151,41 @@ describe('the calendar and the scans', () => {
     expect(matchesSearch(r, 'gupta dakota')).toBe(true)
     expect(matchesSearch(r, 'gupta mariner')).toBe(false)
     expect(matchesSearch(r, 'E4')).toBe(true)
+  })
+})
+
+// Brent, 20 Dec 2026: "the tracker must maintain sync with the portal case
+// page". Invented cases.
+describe('the tracker follows the booking', () => {
+  const event = (summary, description) => ({ id: 'ev1', colorId: '4', summary, location: 'RHH',
+    start: { dateTime: '2026-12-22T09:00:00+11:00' }, end: { dateTime: '2026-12-22T10:00:00+11:00' }, description })
+  it("reads the system from the kit line, never the title's leftover words", () => {
+    const [b] = bookingsFromEvents([event('Acdf EXAMPLETON / JOHN / SHORELINE - JPW',
+      'Surgeon: JPW\nPatient: EXAMPLETON\nDate: 22/12/2026\nHospital: RHH\nProcedure: C4/5 ACDF\nKit: Shoreline (Consignment)')])
+    expect(b.system).toBe('Shoreline')
+    expect(b.supply).toBe('Shoreline (Consignment)')
+  })
+  const booking = { eventId: 'ev1', date: '2026-12-22', patient: 'Exampleton', system: 'Mariner MIS', procedure: 'L4/5 PLIF', hospital: 'Calvary', surgeon: 'Thani' }
+  it('a value seeded earlier gives way to the booking as it now stands', () => {
+    const stored = { id: 'c1', eventId: 'ev1', date: '2026-12-22', source: 'calendar', f: { patient: 'Exampleton', system: 'Diplomat', notes: 'PO 123' } }
+    const [row] = mergeCalendar([stored], [booking], { today: '2026-12-20' })
+    expect(shown(row, 'system')).toBe('Mariner MIS')
+    expect(row.auto.system.from).toBe('calendar')
+    expect(shown(row, 'notes')).toBe('PO 123')
+  })
+  it('a value typed in the tracker stays', () => {
+    const stored = { id: 'c1', eventId: 'ev1', date: '2026-12-22', source: 'calendar', f: { system: 'Diplomat (swapped)' }, edited: { system: { at: 'x', by: 'Toni' } } }
+    const [row] = mergeCalendar([stored], [booking], { today: '2026-12-20' })
+    expect(shown(row, 'system')).toBe('Diplomat (swapped)')
+  })
+  it("an imported past case keeps Toni's words", () => {
+    const stored = { id: 'c1', eventId: 'ev1', date: '2026-12-22', source: 'import', f: { system: 'Diplomat (changed to Mariner)' } }
+    const [row] = mergeCalendar([stored], [booking], { today: '2027-01-05' })
+    expect(shown(row, 'system')).toBe('Diplomat (changed to Mariner)')
+  })
+  it('typing over a booking value is never a conflict', () => {
+    const stored = { id: 'c1', date: '2026-12-22', source: 'calendar', f: { system: 'Diplomat' } }
+    const out = applyEdit(stored, { field: 'system', value: 'Mariner MIS + Outrigger', expect: '', by: 'Toni', at: 'now' })
+    expect(out.row.f.system).toBe('Mariner MIS + Outrigger')
   })
 })

@@ -517,7 +517,16 @@ const PERC = 'mis|minimally\\s+invasive|percutaneous|percutaenous|percutanous|pe
  * Implanet is not a pedicle screw system and we do not carry it, so a booking
  * naming it is a booking naming a product nobody can bring.
  */
+// Brent, 28 Dec 2026: "Tasmin" is an obsolete Signus PLIF cage that is no
+// longer used. Dubey still writes it on bookings ("Mariner + Tasmin") when he
+// means E4's Global BMD PLIF cages — so it is read as that, everywhere a kit
+// line is read. Nobody books Tasmin, so it is not limited to Dubey.
+export const TASMIN = /\btasmin\b(?:\s+(?:plif\s+)?(?:cages?|interbod(?:y|ies)|spacers?))?/gi
+/** The kit line with Dubey's obsolete "Tasmin" read as Global BMD PLIF. Pure. */
+export const withoutTasmin = text => String(text || '').replace(TASMIN, 'Global BMD PLIF')
+
 const SYSTEM_ALIASES = [
+  { written: TASMIN, means: 'Global BMD PLIF' },
   { written: /\bimplanet\b/gi, means: 'Diplomat' },
   // Brent, 4 Nov 2026: "MIS and percutaneous screw system are the same thing —
   // if the portal sees percutaneous screw system, or MIS, or perc screws or
@@ -667,7 +676,7 @@ export function saysLoanImplants(text) {
 }
 
 export function kitNamesOnly(text) {
-  const written = withoutNavigationWords(String(text || '').replace(/\s{2,}/g, ' ').trim())
+  const written = withoutNavigationWords(withoutTasmin(text).replace(/\s{2,}/g, ' ').trim())
   if (!written) return { kit: '', note: '' }
   const found = findSystems(written)
   const systems = found.map((s, i) => {

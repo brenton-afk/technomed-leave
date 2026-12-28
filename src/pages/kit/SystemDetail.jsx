@@ -25,7 +25,7 @@ import { todayStr } from '../../clinicalPlan/week.js'
 
 const PLACES = { CLV: 'Calvary', RHH: 'RHH', office: 'TM office' }
 
-export default function SystemDetail({ system, distributor = '', canEdit, user, post, onClose, onChanged, onMoveTray, onMoveKit, onAddTray, onKitDetails, onRenamed, onSayMove, place = 'all' }) {
+export default function SystemDetail({ system, distributor = '', canEdit, user, post, onClose, onChanged, onMoveTray, onMoveTrays, onMoveKit, onAddTray, onKitDetails, onRenamed, onSayMove, place = 'all' }) {
   useBackLayer(true, onClose)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
@@ -50,15 +50,21 @@ export default function SystemDetail({ system, distributor = '', canEdit, user, 
   const [find, setFind] = useState('')
   const searching = find.trim().length > 0
   const here = p => showAll || searching || p === place
-  // Ticked trays, one hospital set at a time (a move is one set's trays).
-  const [picked, setPicked] = useState({ kitId: '', trays: [] })
+  // Ticked trays, from any of the system's sets (Brent, 21 Dec 2026: "select
+  // ANY tray from ANY of the sets and transfer them individually"):
+  // { kitId: [tray, …] }. One set's trays go through the ordinary move sheet;
+  // trays from several sets go as one move with one email.
+  const [picked, setPicked] = useState({})
   const toggle = (kit, tray) => setPicked(p => {
-    if (p.kitId !== kit.id) return { kitId: kit.id, trays: [tray] }
-    const trays = p.trays.includes(tray) ? p.trays.filter(t => t !== tray) : [...p.trays, tray]
-    return { kitId: trays.length ? kit.id : '', trays }
+    const now = p[kit.id] || []
+    const trays = now.includes(tray) ? now.filter(t => t !== tray) : [...now, tray]
+    const out = { ...p, [kit.id]: trays }
+    if (!trays.length) delete out[kit.id]
+    return out
   })
-  const selectedFor = kit => new Set(picked.kitId === kit.id ? picked.trays : [])
-  const pickedKit = system.kits.find(k => k.id === picked.kitId)
+  const selectedFor = kit => new Set(picked[kit.id] || [])
+  const pickedParts = system.kits.filter(k => picked[k.id]?.length).map(k => ({ kit: k, trays: picked[k.id] }))
+  const pickedCount = pickedParts.reduce((n, p) => n + p.trays.length, 0)
 
   const awayFrom = kit => Object.keys(kit.trayAt || {})
   const when = iso => (iso ? new Date(iso).toLocaleDateString('en-AU', { timeZone: 'Australia/Hobart', weekday: 'short', day: 'numeric', month: 'short' }) : '')
@@ -296,14 +302,19 @@ export default function SystemDetail({ system, distributor = '', canEdit, user, 
               </button>
             )}
           </div>
-          {pickedKit && picked.trays.length > 0 && (
+          {pickedCount > 0 && (
             <div data-selection-bar style={{ padding: space.md, borderTop: border.hairline, display: 'flex', gap: space.sm, alignItems: 'center', background: colour.surface }}>
               <div style={{ flex: 1, minWidth: 0, ...text('caption'), color: colour.inkMuted }}>
-                {picked.trays.length} {picked.trays.length === 1 ? 'tray' : 'trays'} ticked
+                {pickedCount} {pickedCount === 1 ? 'tray' : 'trays'} ticked{pickedParts.length > 1 ? ` from ${pickedParts.length} sets` : ''}
               </div>
-              <button onClick={() => setPicked({ kitId: '', trays: [] })} style={pillBtn(false)}>Clear</button>
-              <button onClick={() => { const trays = picked.trays; setPicked({ kitId: '', trays: [] }); onMoveTray?.(pickedKit, trays) }}
-                style={{ ...pillBtn(true), padding: '10px 16px' }}>Move {picked.trays.length} {picked.trays.length === 1 ? 'tray' : 'trays'}</button>
+              <button onClick={() => setPicked({})} style={pillBtn(false)}>Clear</button>
+              <button data-move-ticked onClick={() => {
+                const parts = pickedParts
+                setPicked({})
+                if (parts.length === 1) onMoveTray?.(parts[0].kit, parts[0].trays)
+                else onMoveTrays?.(parts)
+              }}
+                style={{ ...pillBtn(true), padding: '10px 16px' }}>Move {pickedCount} {pickedCount === 1 ? 'tray' : 'trays'}</button>
             </div>
           )}
         </div>

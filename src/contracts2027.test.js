@@ -5,9 +5,9 @@ import { describe, it, expect } from 'vitest'
 import { splitCallOuts, callOutFrom } from './callOuts.js'
 import { toilOverflow, toilRateOn, undoToilOverflow, toilSplit, contractFor } from './timesheetRules.js'
 import { payItemsFor } from './payOptions.js'
-import { MAT_RATES_2027, DEFAULT_RULES, rateApplies } from './commissions/rules.js'
+import { MAT_RATES_2027, DEFAULT_RULES, withMat2027 } from './commissions/rules.js'
+import { rateActive } from './commissions/boost.js'
 import { commissionsFor } from './commissions/calc.js'
-import { withRuleUpdates } from '../api/_commissions.js'
 import { categoriesForStaff } from '../api/_payItems.js'
 
 const days = Array.from({ length: 14 }, (_, i) => {
@@ -108,19 +108,19 @@ describe("Mat's commission by sales month", () => {
   })
 
   it('reads a rate as applying between its months', () => {
-    expect(rateApplies({ until: '2026-12' }, '2026-12')).toBe(true)
-    expect(rateApplies({ until: '2026-12' }, '2027-01')).toBe(false)
-    expect(rateApplies({ from: '2027-01' }, '2026-12')).toBe(false)
+    expect(rateActive({ until: '2026-12-31' }, '2026-12')).toBe(true)
+    expect(rateActive({ until: '2026-12-31' }, '2027-01')).toBe(false)
+    expect(rateActive({ from: '2027-01-01' }, '2026-12')).toBe(false)
   })
 
   it('updates saved rules once, leaving other people alone', () => {
     const saved = { version: 4, rows: DEFAULT_RULES.rows.filter(r => r.id !== 'kls'),
       people: [{ email: 'mat@technomed.com.au', name: 'Mat Usher', rates: [{ row: 'signus', rate: 0.015, base: 'tm', payItem: 'Commissions Spine' }] },
         { email: 'toni@technomed.com.au', name: 'Toni Hoppitt', rates: [{ row: 'novus', rate: 0.2, base: 'tm', payItem: 'X' }] }] }
-    const next = withRuleUpdates(saved)
+    const next = withMat2027(saved)
     expect(next.people[0].rates).toEqual(MAT_RATES_2027)
     expect(next.people[1]).toBe(saved.people[1])
     expect(next.rows.some(r => r.id === 'kls')).toBe(true)
-    expect(withRuleUpdates(next)).toBe(next)
+    expect(withMat2027(next)).toBe(next)
   })
 })

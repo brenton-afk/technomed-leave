@@ -12,6 +12,7 @@
 import { normaliseSurgeon, surnameFromField, readBooking, isCancelled, normaliseEvent, detectHospital, stripIdentifiers } from '../clinicalPlan/parse.js'
 import { colourNameFor, surgeonForColourName } from '../clinicalPlan/colours.js'
 import { INVENTORY } from '../clinicalPlan/inventory.js'
+import { firstNameFrom } from '../clinicalPlan/firstName.js'
 import { descriptionNotes } from '../clinicalPlan/labelledFields.js'
 import { sortMonth, KIND_LABEL, whoAttended } from '../clinicalPlan/brainlabBilling.js'
 
@@ -314,12 +315,18 @@ export function bookingsFromEvents(rawEvents = []) {
     let read = null
     try { read = readBooking(event.rawTitle, event.description, { colourSurgeon, knownPatient: event.knownPatient }) } catch { read = null }
     if (!read) continue
-    const kit = [read.system, ...(read.supplies || []).map(s => s.system)].filter(Boolean)
+    // The systems the case page shows (its chips come from the supplies), never
+    // the title's leftover words (Brent, 20 Dec 2026: "STROCKNETTER / MICHAEL /
+    // SHORELINE + Shoreline" — the title's read.system rode along). The title's
+    // system is used only when the booking names no kit at all.
+    const named = (read.supplies || []).map(s => s.system).filter(Boolean)
+    const kit = named.length ? named : [read.system].filter(Boolean)
     const supplies = (read.supplies || []).map(s => s.supply ? `${s.system} (${s.supply})` : s.system).filter(Boolean)
     out.push({
       eventId: event.id,
       date: String(event.start).slice(0, 10),
       patient: clean(read.patient || ''),
+      firstName: firstNameFrom(event.description, read.patient),
       procedure: clean(stripIdentifiers(read.operation || '')),
       system: clean([...new Set(kit)].join(' + ') || read.kit || ''),
       supply: clean(supplies.join(', ') || read.supply || ''),
@@ -328,6 +335,9 @@ export function bookingsFromEvents(rawEvents = []) {
       cancelled: Boolean(isCancelled(event.rawTitle, event.description)),
       selfFundingQuote: read.selfFundingQuote || '',
       selfFunding: Boolean(read.selfFunding),
+      // "No usage" in Edit booking writes "No implants used" (Brent, 21 Dec 2026:
+      // the tracker must say it too — it is the single source of truth).
+      noImplantsUsed: Boolean(read.noImplantsUsed),
       // What the Brainlab invoice reads (api/_brainlabMonth.js), so the
       // tracker says exactly what the invoice will (13 Dec 2026).
       brainlabIn: {
@@ -351,15 +361,36 @@ const BOOKING_FIELDS = ['patient', 'procedure', 'system', 'supply', 'hospital', 
  * a row for every booking with none. A stored case's blank fields show the
  * booking's values as `auto` (from: 'calendar'). Pure.
  */
-export function mergeCalendar(cases, bookings) {
+/**
+ * Whether a booking field on this case follows the calendar (Brent, 20 Dec
+ * 2026: "the tracker must maintain sync with the portal case page"). Nobody
+ * typed it in the portal (`edited`), and the case came from the calendar, or
+ * is today or later — an imported past case keeps Toni's words ("Diplomat +
+ * E4 BMD (Dip changed to Mariner)"), which say what happened on the day.
+ */
+export function followsBooking(row, field, today = '') {
+  if (!BOOKING_FIELDS.includes(field) || row.edited?.[field]) return false
+  return row.source === 'calendar' || row.virtual || !today || !row.date || row.date >= today
+}
+
+export function mergeCalendar(cases, bookings, { today = '' } = {}) {
   const rows = cases.map(c => ({ ...c, auto: { ...(c.auto || {}) } }))
   const taken = new Set()
   const link = (row, b) => {
     taken.add(row)
     row.eventId = row.eventId || b.eventId
-    row.calendar = { eventId: b.eventId, cancelled: b.cancelled }
+    row.calendar = { eventId: b.eventId, cancelled: b.cancelled, ...(b.firstName ? { firstName: b.firstName } : {}), ...(b.noImplantsUsed ? { noImplantsUsed: true } : {}) }
     if (b.brainlabIn) row.brainlabIn = b.brainlabIn
-    for (const k of BOOKING_FIELDS) if (!row.f[k] && b[k]) row.auto[k] = { value: b[k], from: 'calendar' }
+    for (const k of BOOKING_FIELDS) {
+      if (!b[k]) continue
+      // A value seeded or imported earlier is not the record once the booking
+      // says otherwise: the booking shows until someone types over it here.
+      if (row.f[k] && row.f[k] !== b[k] && followsBooking(row, k, today)) {
+        row.f = { ...row.f }
+        delete row.f[k]
+      }
+      if (!row.f[k]) row.auto[k] = { value: b[k], from: 'calendar' }
+    }
     if (!row.f.funding && (b.selfFundingQuote || b.selfFunding)) {
       row.auto.funding = { value: b.selfFundingQuote ? `Self funding (${b.selfFundingQuote})` : 'Self funding', from: 'calendar' }
     }
@@ -385,6 +416,46 @@ export function sortCases(rows) {
     || (shown(a, 'hospital')).localeCompare(shown(b, 'hospital'))
     || (shown(a, 'surgeon')).localeCompare(shown(b, 'surgeon'))
     || (shown(a, 'patient')).localeCompare(shown(b, 'patient')))
+}
+
+// ── The same surname twice in a week (Toni, 21 Dec 2026) ─────────────────────
+// "Where there are two or more cases during the same week with the same
+// surname, can the portal also please include the patient's first name. This
+// helps for both billing and resupply tracking purposes." Brent, same day:
+// "Just display the first name, don't give the option to add it." The first
+// name is read off the booking — a "Patient: Sam Example" line in its notes,
+// as the team writes it — and shown only where the surname repeats that week.
+
+// firstNameFrom lives in clinicalPlan/firstName.js so the Cases page reads it
+// the same way (Brent, 21 Dec 2026).
+export { firstNameFrom }
+
+/** Ids of live cases sharing a surname with another live case that Monday-to-Sunday week. Pure. */
+export function sameSurnameInWeek(rows) {
+  const groups = new Map()
+  for (const r of rows || []) {
+    if (!r?.date || r.calendar?.cancelled) continue
+    const key = surnameKey(shown(r, 'patient'))
+    if (!key) continue
+    const k = `${weekMonday(r.date)}|${key}`
+    if (!groups.has(k)) groups.set(k, [])
+    groups.get(k).push(r.id)
+  }
+  return new Set([...groups.values()].filter(ids => ids.length > 1).flat())
+}
+
+/** The Monday of a YYYY-MM-DD day's week, as YYYY-MM-DD (calendar maths only). */
+function weekMonday(date) {
+  const d = new Date(`${date}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7)
+  return d.toISOString().slice(0, 10)
+}
+
+/** The patient as the tracker writes it: "Example, Sam" when `withFirst` and the booking gives one. Pure. */
+export function patientLabel(row, withFirst = false) {
+  const patient = shown(row, 'patient')
+  const first = withFirst ? (row?.calendar?.firstName || '') : ''
+  return first && patient ? `${patient}, ${first}` : patient
 }
 
 /** What a field shows: typed, else what the portal knows. */
@@ -593,11 +664,15 @@ export function distributorStatus(row, dist, { today = '' } = {}) {
   if (st.state === 'na') return { dist, name, state: 'na', label: `${name} n/a`, from }
   if (st.state === 'noted') return { dist, name, state: 'noted', label: `${name}: ${value.slice(0, 24)}`, from }
   if (row.calendar?.cancelled && !sent) return { dist, name, state: 'na', label: `${name} · cancelled` }
+  if (noImplants(row) && !sent && !row.scans?.[dist]?.used) return { dist, name, state: 'na', label: `${name} · no implants used` }
   if (future) return { dist, name, state: 'booked', label: `${name} booked` }
   if (!field) return { dist, name, state: sent ? 'sent' : 'none', label: sent ? `${name} usage sent` : name }
   if (sent) return { dist, name, state: 'sent', label: `${name} usage sent`, from: 'usage' }
   return { dist, name, state: 'owed', label: `Waiting on ${name}` }
 }
+
+/** The booking says "No implants used" (Edit booking's No usage). */
+export const noImplants = row => Boolean(row?.calendar?.noImplantsUsed)
 
 const isDoneWord = v => YES.test(clean(v)) || isNA(v)
 /** Every implant back? The ALL Implants Resupplied column. */
@@ -636,7 +711,7 @@ export function isComplete(row, { today = '' } = {}) {
   if (clean(shown(row, 'allResupplied')) && allResupplied(row)) return true
   // Only distributors who resupply (a loan-only one, Globus, has no column).
   const states = distributorsOn(row).filter(d => fieldFor(d, 'resupply')).map(d => distributorStatus(row, d, { today }).state)
-  if (!states.length) return false
+  if (!states.length) return noImplants(row)
   return states.every(s => s === 'done' || s === 'na')
 }
 
@@ -717,6 +792,7 @@ export function notOwedReason(row, d) {
   const field = fieldFor(d, 'resupply')
   const value = field ? clean(shown(row, field)) : ''
   if (value && isNA(value)) return 'Resupply n/a — nothing of theirs used'
+  if (noImplants(row)) return 'No implants used'
   if (swappedOut(String(shown(row, 'system') || ''), d)) return 'System changed on the day'
   const words = `${shown(row, 'system')} ${shown(row, 'procedure')}`
   if (/\b(?:removal|r\/o|romw|explant)\b/i.test(words) && !/\b(?:fusion|fixation|plif|tlif|acdf|alif|extension|revision|insertion)\b/i.test(words) && !value) return 'Removal — no implants used'
@@ -777,7 +853,7 @@ export function forViewer(row, isAdmin) {
 export function matchesSearch(row, q) {
   const words = clean(q).toLowerCase().split(/\s+/).filter(Boolean)
   if (!words.length) return true
-  const hay = [row.date, row.brainlab?.label || '', row.brainlab?.billing || '', ...Object.keys({ ...row.f, ...row.auto }).map(k => shown(row, k)),
+  const hay = [row.date, noImplants(row) ? 'no implants used' : '', row.brainlab?.label || '', row.brainlab?.billing || '', ...Object.keys({ ...row.f, ...row.auto }).map(k => shown(row, k)),
     ...distributorsOn(row).map(d => DIST[d].name)].join(' ').toLowerCase()
   return words.every(w => hay.includes(w))
 }
@@ -792,7 +868,10 @@ export const EDITABLE = new Set([...COLUMNS.map(c => c.key), 'dateText', ...DIST
 export function applyEdit(row, { field, value, expect, by, at }) {
   if (!EDITABLE.has(field)) return { error: 'That field cannot be changed' }
   const before = field === 'date' ? (row.date || '') : (row.f?.[field] || '')
-  if (expect !== undefined && clean(expect) !== clean(before)) return { conflict: true, current: before }
+  // A booking field nobody typed shows the calendar's value, not the stored
+  // one (followsBooking), so the person never saw `before`: no conflict.
+  const fromBooking = BOOKING_FIELDS.includes(field) && !row.edited?.[field]
+  if (expect !== undefined && !fromBooking && clean(expect) !== clean(before)) return { conflict: true, current: before }
   let next = clean(value)
   if (field === 'date') {
     if (next && !/^\d{4}-\d{2}-\d{2}$/.test(next)) return { error: 'A date is YYYY-MM-DD' }
@@ -820,10 +899,14 @@ export function caseFromBooking(seed, { id, at, by }) {
 // ── The spreadsheet again ───────────────────────────────────────────────────
 /** Rows in the sheet's column order; admin columns only for admins. Pure. */
 export function exportTable(rows, { isAdmin }) {
+  const twins = sameSurnameInWeek(rows)
   const cols = COLUMNS.filter(c => isAdmin || !c.admin)
   const header = [...cols.map(c => c.header), 'Brainlab', ...(isAdmin ? ['Brainlab billing'] : []), 'Back order chased', 'Calendar']
   const body = rows.map(row => [
-    ...cols.map(c => c.key === 'date' ? (row.date || row.f?.dateText || '') : shown(row, c.key)),
+    ...cols.map(c => c.key === 'date' ? (row.date || row.f?.dateText || '')
+      : c.key === 'patient' ? patientLabel(row, twins.has(row.id))
+      : c.key === 'system' && noImplants(row) ? `${shown(row, c.key)}${shown(row, c.key) ? ' — ' : ''}No implants used`
+      : shown(row, c.key)),
     row.brainlab?.label || '',
     ...(isAdmin ? [row.brainlab ? `${row.brainlab.billing}${row.brainlab.amount ? ` · $${row.brainlab.amount}` : ''}` : ''] : []),
     DISTS.filter(d => row.f?.[CHASED(d.key)]).map(d => `${d.name} ${row.f[CHASED(d.key)]}`).join('; '),

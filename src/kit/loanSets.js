@@ -75,3 +75,25 @@ export function looseLoanSets(kits = [], today) {
       stale: last ? last < today : true }
   })
 }
+
+/**
+ * Trays away from their own set (Brent, 21 Dec 2026: "the kit room should then
+ * flag that there are trays at RHH and that they need to be returned"). One
+ * entry per set and place, with the case they went for; `stale` once that case
+ * has passed, or when they went for no case.
+ */
+export function traysAway(kits = [], today) {
+  const out = []
+  for (const k of kits) {
+    const groups = new Map()
+    for (const [tray, p] of Object.entries(k.trayAt || {})) {
+      if (!p?.at || p.at === placeOf(k)) continue
+      const key = `${p.at}|${p.caseDate || ''}|${p.surname || ''}`
+      if (!groups.has(key)) groups.set(key, { kitId: k.id, kitName: k.kitLabel || k.name, system: k.system, home: k.home, setAt: placeOf(k),
+        at: p.at, trays: [], caseDate: p.caseDate || '', surname: p.surname || '', since: String(p.since || '').slice(0, 10) })
+      groups.get(key).trays.push(tray)
+    }
+    for (const g of groups.values()) out.push({ ...g, stale: g.caseDate ? g.caseDate < today : true })
+  }
+  return out
+}

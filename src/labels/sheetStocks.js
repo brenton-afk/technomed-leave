@@ -86,3 +86,24 @@ export function suggestedStock(label) {
   const match = STOCKS.find(s => Math.abs(s.label.w - Number(label.trim.w)) < 0.6 && Math.abs(s.label.h - Number(label.trim.h)) < 0.6)
   return match ? match.id : ''
 }
+
+// ─── Envelopes (Brent, 21 Dec 2026) ───────────────────────────────────────
+// "Built exactly for the specifications of this envelope so I can print it
+// perfectly on our Lexmark printer": a design the size of an envelope prints
+// one per page, the page the envelope itself (DL 220 × 110 mm, the linenbond
+// 90gsm pack), at actual size. Office lasers cannot print to the paper's edge
+// (about 4–5 mm), so envelope designs keep everything 5 mm in.
+export const ENVELOPES = [
+  { id: 'DL', name: 'DL envelope', w: 220, h: 110 },
+  { id: 'C6', name: 'C6 envelope', w: 162, h: 114 },
+  { id: 'C5', name: 'C5 envelope', w: 229, h: 162 }
+]
+export const ENVELOPE_MARGIN = 5
+
+/** The envelope a design is the size of (either way round), else null. */
+export function envelopeOf(label) {
+  if (!(label?.trim && Number(label.trim.w) > 0 && Number(label.trim.h) > 0)) return null
+  const w = Number(label.trim.w)
+  const h = Number(label.trim.h)
+  return ENVELOPES.find(e => (Math.abs(e.w - w) < 0.6 && Math.abs(e.h - h) < 0.6) || (Math.abs(e.w - h) < 0.6 && Math.abs(e.h - w) < 0.6)) || null
+}

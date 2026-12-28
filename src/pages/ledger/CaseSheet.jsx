@@ -10,8 +10,9 @@ import { Overlay, Button } from '../../design/Shell.jsx'
 import { colour, text, space, radius, border, elevation } from '../../design/tokens.js'
 import { useBackLayer } from '../../backButton.js'
 import { useIsDesktop } from '../../design/viewport.js'
-import { COLUMN, DISTS, DIST, CHASED, shown, distributorsOn, distributorStatus, fieldsOf, monthOf, dayMonth } from '../../ledger/model.js'
+import { COLUMN, DISTS, DIST, CHASED, shown, distributorsOn, distributorStatus, fieldsOf, monthOf, dayMonth, patientLabel } from '../../ledger/model.js'
 import { Chip } from '../../ledger/Chip.jsx'
+import CaseDocuments from './CaseDocuments.jsx'
 
 const FROM = { calendar: 'the booking', resupply: 'the resupply scan', usage: 'the usage scan' }
 const ROLE_LABEL = { po: 'PO', proforma: 'RHH proforma invoice sent', recs: 'RHH recs sent to Supply', quote: 'RHH quote sent', resupply: 'Resupply', comms: 'Commission invoiced in month', comms2: 'Nuvasive commission month' }
@@ -198,7 +199,7 @@ function BrainlabSection({ row, isAdmin, call, onAnswered }) {
   )
 }
 
-export default function CaseSheet({ row, isAdmin, today, call, onSaved, onRefresh, onClose, token = '' }) {
+export default function CaseSheet({ row, sameSurname = false, isAdmin, today, call, onSaved, onRefresh, onClose, token = '' }) {
   useBackLayer(true, onClose)
   const desktop = useIsDesktop()
   const [extra, setExtra] = useState([])
@@ -231,11 +232,12 @@ export default function CaseSheet({ row, isAdmin, today, call, onSaved, onRefres
             paddingBottom: `calc(${space.lg}px + env(safe-area-inset-bottom, 0px))` }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: space.md, alignItems: 'flex-start' }}>
             <div style={{ minWidth: 0 }}>
-              <div style={{ ...text('title'), color: colour.ink, overflowWrap: 'anywhere' }}>{shown(row, 'patient') || 'Name to come'} · {shown(row, 'surgeon') || 'surgeon?'}</div>
+              <div style={{ ...text('title'), color: colour.ink, overflowWrap: 'anywhere' }}>{patientLabel(row, sameSurname) || 'Name to come'} · {shown(row, 'surgeon') || 'surgeon?'}</div>
               <div style={{ ...text('caption'), color: colour.inkFaint, marginTop: 2 }}>
                 {row.date ? dayMonth(row.date) + ' ' + row.date.slice(0, 4) : 'No date'} · {shown(row, 'hospital') || 'hospital?'}
                 {row.eventId ? ' · on the calendar' : ' · not on the calendar'}
                 {row.calendar?.cancelled && <b style={{ color: colour.danger }}> · CANCELLED on the calendar</b>}
+                {row.calendar?.noImplantsUsed && <b data-no-implants> · No implants used</b>}
                 {row.virtual && ' · from the calendar, saved on your first change'}
               </div>
             </div>
@@ -247,6 +249,7 @@ export default function CaseSheet({ row, isAdmin, today, call, onSaved, onRefres
             {on.map(d => <Chip key={d} status={distributorStatus(row, d, { today })} />)}
           </div>
 
+          <CaseDocuments row={row} user={{ token }} patient={shown(row, 'patient')} />
           {isAdmin && row.usageIds?.length > 0 && <BillingSection ids={row.usageIds} token={token} />}
           {row.brainlab && <BrainlabSection row={row} isAdmin={isAdmin} call={call} onAnswered={onRefresh} />}
 

@@ -37,6 +37,10 @@ describe('classifyLeave', () => {
     }
   })
 
+  it('does not read "Special Leave (Public Holidays)" as annual leave (28 Dec 2026)', () => {
+    expect(classifyLeave('Special Leave (Public Holidays)')).toBe('other')
+  })
+
   it('does not force an unknown type into one of the three', () => {
     // Long service, parental, unpaid. Guessing would put a long service
     // balance on screen as annual leave, which is worse than not showing it.

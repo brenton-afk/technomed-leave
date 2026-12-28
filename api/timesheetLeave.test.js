@@ -82,6 +82,7 @@ describe('the rules', () => {
 const store = { timesheets: new Map(), leave: new Map(), approved: [], drafts: new Map(), kv: new Map() }
 const xeroCalls = { timesheets: [], leave: [] }
 let toilBalance = 10
+let specialBalance = 46
 let xeroLeave = []
 
 const key = (email, start) => `${email}|${start}`
@@ -128,10 +129,11 @@ vi.mock('./_timesheetXero.js', async importOriginal => ({
   approveTimesheetInXero: vi.fn(async () => ({ status: 'APPROVED' }))
 }))
 vi.mock('./_xeroClient.js', () => ({
+  FALLBACK_LEAVE_TYPE_IDS: { ANNUAL_LEAVE: 'fb-a', SICK: 'fb-s' }, getEmployee: vi.fn(async () => null),
   getXeroToken: vi.fn(async () => ({ token: 't', tenantId: 'x' })),
   findEmployee: vi.fn(async () => ({ EmployeeID: 'e1', FirstName: 'Ben', LastName: 'Cassidy' })),
   matchEmployee: vi.fn(), listEmployees: vi.fn(async () => []),
-  leaveBalances: vi.fn(async () => ({ toil: { parts: [{ name: 'TOIL', hours: toilBalance }] }, all: [] })),
+  leaveBalances: vi.fn(async () => ({ toil: { parts: [{ name: 'TOIL', hours: toilBalance }] }, all: [{ name: 'Annual Leave', hours: 56.67 }, { name: 'Special Leave (Public Holidays)', hours: specialBalance }] })),
   overlappingXeroLeave: vi.fn(async () => xeroLeave),
   listLeaveTypes: vi.fn(async () => [{ LeaveTypeID: 'lt-a', Name: 'Annual Leave' }]),
   submitToXero: vi.fn(async args => { xeroCalls.leave.push(args); return { leaveApplicationID: `L${xeroCalls.leave.length}` } })
@@ -154,6 +156,7 @@ beforeEach(() => {
   store.timesheets.clear(); store.leave.clear(); store.approved.length = 0; store.drafts.clear(); store.kv.clear()
   xeroCalls.timesheets.length = 0; xeroCalls.leave.length = 0; calendarSyncs.length = 0
   toilBalance = 10
+  specialBalance = 46
   xeroLeave = []
   who = { email: 'ben@technomed.com.au', name: 'Ben Cassidy' }
 })
@@ -293,5 +296,78 @@ describe('"Try it as…" (Brent, 15 Nov 2026)', () => {
     expect((await call('submit', 'POST', { ...fortnight(), as: 'aimee@technomed.com.au', dryRun: true })).statusCode).toBe(403)
     who = { email: 'brenton@technomed.com.au', name: 'Brenton Lovering' }
     expect((await call('draft', 'POST', { ...fortnight(), as: 'ben@technomed.com.au' })).statusCode).toBe(403)
+  })
+})
+
+// Brent, 28 Dec 2026: "so that she can take a special leave day on her
+// timesheet. She needs her own category that aligns with the Xero pay category."
+describe('special leave on the timesheet (Erin)', () => {
+  const NAME = 'Special Leave (Public Holidays)'
+  const erin = (special, extra = {}) => ({ periodStart: '2026-11-02',
+    entries: { ordinary: { '2026-11-03': 8, '2026-11-04': 8 }, special_taken: special, ...extra } })
+  beforeEach(() => { who = { email: 'erin@technomed.com.au', name: 'Erin Smallbon' } })
+
+  it('reads as special leave, never annual, whatever is in the name', () => {
+    expect(typeFromTitle(NAME)).toBe('SPECIAL')
+    expect(typeFromTitle('Annual Leave')).toBe('ANNUAL_LEAVE')
+  })
+
+  it('is kept apart from the Xero timesheet and sent as her own Xero leave type on approval, once', async () => {
+    const sub = await call('submit', 'POST', erin({ '2026-11-05': 7.67, '2026-11-06': 7.67, '2026-11-10': 4 }))
+    expect(sub.statusCode).toBe(200)
+    expect(sub.payload.record.specialTaken).toEqual({ '2026-11-05': 7.67, '2026-11-06': 7.67, '2026-11-10': 4 })
+    expect(sub.payload.record.totals.totalHours).toBe(16)
+    expect(Object.keys(xeroCalls.timesheets[0].entries)).toEqual(['ordinary'])
+    expect(xeroCalls.leave).toHaveLength(0)
+    const ok = await call('decide', 'POST', { email: who.email, periodStart: '2026-11-02', decision: 'approve' })
+    expect(ok.statusCode).toBe(200)
+    expect(xeroCalls.leave.map(l => [l.leaveType, l.leaveTypeName, l.startDate, l.endDate])).toEqual([
+      ['SPECIAL', NAME, '2026-11-05', '2026-11-06'], ['SPECIAL', NAME, '2026-11-10', '2026-11-10']])
+    expect(ok.payload.record.specialLeave.ok).toBe(true)
+    expect(ok.payload.record.toilLeave).toBeUndefined()
+    await call('toilretry', 'POST', { email: who.email, periodStart: '2026-11-02' })
+    expect(xeroCalls.leave).toHaveLength(2)
+    // Xero's copy of it is not a second leave row.
+    xeroLeave = [{ id: 'L1', title: 'Erin Smallbon - SPECIAL', leaveTypeId: 'x', start: '2026-11-05', end: '2026-11-06', hours: 15.34 }]
+    const days = await call('leavedays', 'GET', null, { periodStart: '2026-11-02' })
+    expect(days.payload.leave.rows).toEqual([])
+  })
+
+  it('offers what is left, and refuses more than the balance', async () => {
+    specialBalance = 6
+    const days = await call('leavedays', 'GET', null, { periodStart: '2026-11-02' })
+    expect(days.payload.special).toEqual({ balance: 6, claimed: 0, available: 6 })
+    const res = await call('submit', 'POST', erin({ '2026-11-05': 7.67 }))
+    expect(res.statusCode).toBe(400)
+    expect(res.payload.error).toMatch(/6h of special leave available/)
+    expect(xeroCalls.timesheets).toHaveLength(0)
+  })
+
+  it('refuses a day that already carries TOIL or other leave', async () => {
+    const toil = await call('submit', 'POST', erin({ '2026-11-05': 4 }, { toil_taken: { '2026-11-05': 3 } }))
+    expect(toil.statusCode).toBe(400)
+    xeroLeave = [{ id: 'x1', title: 'Erin', leaveTypeId: 'lt-a', start: '2026-11-05', end: '2026-11-05', hours: 7.6 }]
+    const annual = await call('submit', 'POST', erin({ '2026-11-05': 4 }))
+    expect(annual.statusCode).toBe(400)
+    expect(annual.payload.error).toMatch(/already leave/)
+  })
+
+  it('counts toward her fortnight, so approval banks the right TOIL', async () => {
+    // Her portal fortnight is 48h: 44 worked + 7.67 special = 51.67, so 3.67 over.
+    const worked = Object.fromEntries(['2026-11-02', '2026-11-03', '2026-11-04', '2026-11-09', '2026-11-10'].map(d => [d, 8.8]))
+    const sub = await call('submit', 'POST', { periodStart: '2026-11-02', entries: { ordinary: worked, special_taken: { '2026-11-06': 7.67 } } })
+    expect(sub.payload.record.toilOverflow.excess).toBe(3.67)
+    const ok = await call('decide', 'POST', { email: who.email, periodStart: '2026-11-02', decision: 'approve' })
+    expect(ok.payload.record.entries).toEqual(sub.payload.record.entries)
+    expect(ok.payload.record.recalculated).toBeUndefined()
+  })
+
+  it('nobody else can take it', async () => {
+    who = { email: 'ben@technomed.com.au', name: 'Ben Cassidy' }
+    const res = await call('submit', 'POST', fortnight({ special_taken: { '2026-11-03': 7.6 } }))
+    expect(res.statusCode).toBe(200)
+    expect(res.payload.record.specialTaken).toBeUndefined()
+    const days = await call('leavedays', 'GET', null, { periodStart: '2026-11-02' })
+    expect(days.payload.special).toBeNull()
   })
 })

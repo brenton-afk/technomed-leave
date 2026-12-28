@@ -16,7 +16,7 @@ import { readAwayTitle } from '../clinicalPlan/away.js'
 import { leaveDays } from '../leaveHours.js'
 import { publicHoliday } from '../publicHolidays.js'
 
-const TYPE_LABELS = { ANNUAL_LEAVE: 'Annual leave', SICK: 'Personal leave', TOIL: 'TOIL' }
+const TYPE_LABELS = { ANNUAL_LEAVE: 'Annual leave', SICK: 'Personal leave', TOIL: 'TOIL', SPECIAL: 'Special leave' }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 

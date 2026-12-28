@@ -10,6 +10,7 @@ import { sendSms, toE164, twilioConfigured } from '../_twilio.js'
 import { owingFor, caseLine, leaderEmailFor, casesOn } from '../_usageReminders.js'
 import { sendUsageReminderEmail, sendInSituAlert, sendSelfFundingAlert, PORTAL_URL } from '../_email.js'
 import { selfFundingAlerts } from '../_selfFundingAlert.js'
+import { addFirstNamesToTitles } from '../_firstNameTitles.js'
 import { quoteFilePath } from '../_quoteAuto.js'
 import { downloadFile, dropboxConfigured } from '../_dropbox.js'
 import { inSituAlerts } from '../_inSitu.js'
@@ -23,6 +24,7 @@ import { archiveChat } from '../_chatArchive.js'
 import { resourceCatalogue } from '../_resources.js'
 import { refreshPriceBook } from '../_priceStore.js'
 import { sweepStocktakeSoon } from '../_stocktakeCopy.js'
+import { sweepCallIns } from '../timesheet/agent.js'
 import { checkProjectsInbox, syncInstrumentFiles } from '../_instrumentSheet.js'
 
 // ─── The two daily runs ──────────────────────────────────────────────────────
@@ -117,7 +119,9 @@ export default async function handler(req, res) {
     }
     // Ben's stock-take copies of the week's Signus usages (until 7pm Fri 4 Dec 2026).
     const stocktake = await sweepStocktakeSoon().catch(err => ({ error: err.message }))
-    return res.status(200).json({ ran: 'payrun', periods: out, stocktake })
+    // Call-ins owed, logged without anyone opening their timesheet (Brent, 24 Dec 2026).
+    const callIns = await sweepCallIns(periods.map(start => periodForDay(start))).catch(err => ({ error: err.message }))
+    return res.status(200).json({ ran: 'payrun', periods: out, stocktake, callIns })
   }
 
   // Overnight (Vercel Pro, Brent 6 Nov 2026): yesterday's chat to the Dropbox
@@ -222,6 +226,13 @@ export default async function handler(req, res) {
     } catch (err) {
       console.error('self-funding alerts failed:', err.message)
       selfFunding = { error: err.message }
+    }
+    // First names on the titles where a surname repeats in a week — catches
+    // bookings edited in Google itself (Brent, 21 Dec 2026).
+    try {
+      await addFirstNamesToTitles({ from: hobartToday(), days: 28 })
+    } catch (err) {
+      console.error('first names on titles failed:', err.message)
     }
     // Timesheet reminders at the weekend, and on Monday morning for a
     // fortnight due by Monday noon (Erin, 19 Nov 2026).

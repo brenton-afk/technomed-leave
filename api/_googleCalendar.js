@@ -26,7 +26,8 @@ const GRAPE_COLOR_ID = '3'
 const LEAVE_LABELS = {
   'ANNUAL_LEAVE': 'Annual Leave',
   'SICK': 'Personal Leave',
-  'TOIL': 'TOIL'
+  'TOIL': 'TOIL',
+  'SPECIAL': 'Special Leave'
 }
 
 export function getCalendarId() {

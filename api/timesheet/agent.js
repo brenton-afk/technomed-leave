@@ -23,7 +23,8 @@ import {
 import { redis, redisSetBody } from '../_redis.js'
 import { takeCancelledOutOfXero } from '../_leaveXeroRemove.js'
 import {
-  TOIL_TAKEN, earnsToil, leaveForPeriod, cancelledStillInXero, cleanToilTaken, totalOf, toilTakenCheck, runsOf, futureDays
+  TOIL_TAKEN, earnsToil, leaveForPeriod, cancelledStillInXero, cleanToilTaken, totalOf, toilTakenCheck, runsOf, futureDays,
+  SPECIAL_TAKEN, specialLeaveTypeFor, specialTakenCheck
 } from '../../src/timesheetLeave.js'
 import { toilBalanceFor, compareWithXero, toilLedgerFor, leaveOnDays } from '../../src/clinicalPlan/toil.js'
 import { normaliseEntries, validate, totals } from '../_timesheetValidate.js'
@@ -32,7 +33,7 @@ import { toilOverflow, overtimeOverflow, overtimeToToil, contractFor, toilSplit 
 import {
   onCallHoursFor, totalHours as onCallTotal, paidOnCall, paysCallIns, claimedWeekends, onCallAdHoc, openOnCall, onCallOpenOn
 } from '../../src/clinicalPlan/onCall.js'
-import { callInsFor, COVERED_HOURS } from '../../src/clinicalPlan/callIn.js'
+import { callInsFor, christmasDaytimeCases, COVERED_HOURS } from '../../src/clinicalPlan/callIn.js'
 import { periodFor, currentPeriod, recentPeriods, isValidPeriodStart, periodChoices } from '../_fortnight.js'
 import { getGoogleToken, getCalendarId, CALENDAR_SCOPE_READONLY, syncToilCalendar } from '../_googleCalendar.js'
 import { sendTimesheetSubmittedEmail, sendTimesheetDecisionEmail } from '../_email.js'
@@ -274,12 +275,41 @@ export async function openingPeriod(email, nowMs = Date.now()) {
 
 // ─── draft: save and resume ────────────────────────────────
 
+/**
+ * Once per draft (Brent, 21 Dec 2026: "ensure everyone's timesheet … is
+ * populated with their Christmas on call hours"): the Christmas roster had
+ * been read as ordinary weekends, and the screen keeps whatever a draft holds
+ * on a Christmas day — so the wrong days stuck. The draft's on-call hours on
+ * those days are taken off once (`onCallRoster` 2), and the screen fills them
+ * again from the roster as now read (blockHours in onCall.js). Anything typed
+ * after that stands, as before.
+ */
+export const ON_CALL_ROSTER_VERSION = 2
+export function rosterRefill(draft, staff) {
+  if (!draft || !paidOnCall(staff?.email) || onCallAdHoc(staff?.email)) return draft
+  if ((draft.onCallRoster || 0) >= ON_CALL_ROSTER_VERSION) return draft
+  const row = draft.entries?.on_call || {}
+  const days = Object.keys(row).filter(onCallOpenOn)
+  const touches = days.length || [draft.periodStart, draft.periodEnd].some(d => d && onCallOpenOn(d))
+  if (!touches) return draft
+  const kept = Object.fromEntries(Object.entries(row).filter(([d]) => !onCallOpenOn(d)))
+  const entries = { ...(draft.entries || {}) }
+  if (Object.keys(kept).length) entries.on_call = kept
+  else delete entries.on_call
+  return { ...draft, entries, onCallRoster: ON_CALL_ROSTER_VERSION }
+}
+
 async function handleDraft(req, res, session) {
   const staff = requireTimesheetAccess(session)
 
   if (req.method === 'GET') {
     const want = req.query.periodStart && isValidPeriodStart(req.query.periodStart) ? req.query.periodStart : undefined
-    const draft = await getTimesheetDraft(staff.email, want)
+    let draft = await getTimesheetDraft(staff.email, want)
+    const fresh = rosterRefill(draft, staff)
+    if (fresh !== draft) {
+      draft = fresh
+      await saveTimesheetDraft(staff.email, draft)
+    }
     return res.status(200).json({ draft })
   }
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
@@ -298,6 +328,9 @@ async function handleDraft(req, res, session) {
   const before = await getTimesheetDraft(staff.email, period.start)
   if (before?.periodStart === period.start && before.autoCallIns) draft.autoCallIns = before.autoCallIns
   if (before?.periodStart === period.start && before.offCallIns) draft.offCallIns = before.offCallIns
+  if (before?.periodStart === period.start && before.onCallRoster) draft.onCallRoster = before.onCallRoster
+  const own = ownDays(req.body?.onCallOwn)
+  if (own) draft.onCallOwn = own
   await saveTimesheetDraft(staff.email, draft)
   const calendar = earnsToil(staff.email)
     ? await toilOnCalendar(staff, period, cleanToilTaken(draft.entries[TOIL_TAKEN], period.days))
@@ -341,7 +374,7 @@ async function handleSubmit(req, res, session) {
   if (isDemo(req.body?.categories) || isDemo(categories)) {
     return res.status(400).json({ error: 'Those are demonstration pay items and cannot be filed.' })
   }
-  const roster = await withRosterOnCall(normaliseEntries(req.body?.entries, categories, period.days), staff, period)
+  const roster = await withRosterOnCall(normaliseEntries(req.body?.entries, categories, period.days), staff, period, periodEvents, { own: ownDays(req.body?.onCallOwn) })
   // Call-ins from the person's 2027 contract start go on the $450 call-out
   // line (src/callOuts.js). Without that Xero rate they stay at $250 and the
   // record says so.
@@ -364,6 +397,21 @@ async function handleSubmit(req, res, session) {
   const takenTwice = Object.keys(toilTaken).filter(d => advanceToil[d]).sort()
   for (const d of takenTwice) delete toilTaken[d]
 
+  // Special leave (Brent, 28 Dec 2026): only for someone whose contract has it,
+  // never over the balance, and never on a day that already carries leave —
+  // Xero refuses a second application on the same day.
+  const specialType = specialLeaveTypeFor(staff.email)
+  const specialTaken = specialType ? cleanToilTaken(req.body?.entries?.[SPECIAL_TAKEN], period.days) : {}
+  if (totalOf(specialTaken) > 0) {
+    const clash = Object.keys(specialTaken).filter(d => toilTaken[d] || periodLeave.byDay?.[d]).sort()
+    if (clash.length) {
+      return res.status(400).json({ error: `There is already leave or TOIL on ${clash.join(', ')} — take special leave off ${clash.length === 1 ? 'that day' : 'those days'}, or change the other leave first.` })
+    }
+    const room = await specialRoom(staff, { except: period.start })
+    const check = specialTakenCheck({ taken: totalOf(specialTaken), balance: room.balance, alreadyClaimed: room.claimed })
+    if (!check.ok) return res.status(400).json({ error: check.error, available: check.available })
+  }
+
   if (totalOf(toilTaken) > 0) {
     const room = await toilRoom(staff, { except: period.start })
     const check = toilTakenCheck({ taken: totalOf(toilTaken), balance: room.balance, alreadyClaimed: room.claimed })
@@ -373,7 +421,7 @@ async function handleSubmit(req, res, session) {
   // Ordinary hours past a full-time contract go to TOIL — the same split the
   // screen showed before submit. See src/timesheetRules.js. Leave and TOIL
   // taken both come off the contract: neither is time worked.
-  const leaveHours = periodLeave.total + totalOf(toilTaken)
+  const leaveHours = periodLeave.total + totalOf(toilTaken) + totalOf(specialTaken)
   // Banked unless the person chose to keep the extra hours as paid hours when
   // the screen asked (Brent, 14 Nov 2026) — `bankToil: false`.
   // Or claimed as overtime at double time, for Erin to approve (Brent, 14 Nov
@@ -425,6 +473,7 @@ async function handleSubmit(req, res, session) {
       })),
       notOnTimesheet: notOnTimesheet(entries, categories, period.days),
       toilTaken: totalOf(toilTaken),
+      specialTaken: totalOf(specialTaken),
       overtimeClaim: overtimeClaim ? { hours: overtimeClaim.hours } : null,
       toilBanked: overflow.moved.length ? (overflow.banked ?? overflow.excess) : 0,
       warnings: [...check.warnings, ...(roster.warning ? [roster.warning] : []), ...roster.claimed.map(claimWarning), ...(roster.changed?.length ? [openChangeWarning(roster.changed)] : [])],
@@ -453,6 +502,7 @@ async function handleSubmit(req, res, session) {
     entries,
     onCallClaimed: roster.claimed,
     ...(roster.changed?.length ? { onCallChanged: roster.changed } : {}),
+    ...(roster.own ? { onCallOwn: roster.own } : {}),
     categories: categories.map(c => ({ key: c.key, label: c.label, unit: c.unit, earningsRateID: c.earningsRateID })),
     totals: check.totals,
     warnings: [
@@ -483,6 +533,7 @@ async function handleSubmit(req, res, session) {
     overtimeClaim,
     leave: { rows: periodLeave.rows, toil: periodLeave.toil || null, byDay: periodLeave.byDay, pending: periodLeave.pending, total: periodLeave.total, notes: periodLeave.notes, source: periodLeave.source, xeroError: periodLeave.xeroError || undefined },
     toilTaken,
+    ...(specialType ? { specialTaken } : {}),
     status: 'submitted',
     xero,
     submittedAt: new Date().toISOString(),
@@ -533,7 +584,7 @@ async function periodEvents(period) {
   if (data.error) throw new Error(data.error.message)
   const events = data.items || []
   const onCallEntries = events
-    .map(e => ({ title: e.summary || '', date: (e.start?.dateTime || e.start?.date || '').slice(0, 10), start: e.start?.dateTime || null, end: e.end?.dateTime || null }))
+    .map(e => ({ title: e.summary || '', date: (e.start?.dateTime || e.start?.date || '').slice(0, 10), start: e.start?.dateTime || null, end: e.end?.dateTime || null, endDate: e.end?.date || null }))
     .filter(e => e.date)
   return { events, onCallEntries }
 }
@@ -546,7 +597,7 @@ async function periodEvents(period) {
  * anybody else's is emptied. A roster that cannot be read leaves the row
  * empty with a warning for Erin rather than trusting what was sent.
  */
-export async function withRosterOnCall(entries, staff, period, read = periodEvents) {
+export async function withRosterOnCall(entries, staff, period, read = periodEvents, { own } = {}) {
   const out = { ...entries }
   const typed = out.on_call || {}
   delete out.on_call
@@ -572,6 +623,20 @@ export async function withRosterOnCall(entries, staff, period, read = periodEven
     if (Object.keys(merged).length) out.on_call = merged
     return { entries: out, warning, claimed: [], changed: [] }
   }
+  // The calendar is the roster, every day of the year, and the person may
+  // change any day (Brent, 21 Dec 2026: "anything entered into the calendar
+  // is also updated in the timesheet with regards to on call … not locked.
+  // And staff can edit it if they need to"). `own` lists the days the person
+  // changed themselves: those stand as typed (blank is 0); every other day is
+  // the roster as it is now. Erin sees each day that differs.
+  if (Array.isArray(own)) {
+    const mine = new Set(own.filter(d => period.days.includes(d)))
+    const ownRow = Object.fromEntries(period.days.filter(d => mine.has(d)).map(d => [d, Number(typed[d]) || 0]))
+    const changes = changedFromRoster(ownRow, byDay, [...mine])
+    const merged = { ...Object.fromEntries(Object.entries(byDay).filter(([d]) => !mine.has(d))), ...changes.byDay }
+    if (Object.keys(merged).length) out.on_call = merged
+    return { entries: out, warning, claimed: [], changed: changes.changed, own: [...mine].sort() }
+  }
   // Over Christmas (Brent, 16 Dec 2026) what the person typed stands on
   // those days, blank included; Erin sees each day that differs from the
   // roster. See ON_CALL_OPEN in src/clinicalPlan/onCall.js.
@@ -587,8 +652,28 @@ const shortDay = d => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-AU', { w
 
 /** The line Erin sees for each weekend claimed off the roster. */
 /** Erin's line for on-call hours changed from the roster over Christmas. */
-export const openChangeWarning = changed => `On-call hours changed from the roster over Christmas (${changed
+export const openChangeWarning = changed => `On-call hours changed from the roster (${changed
   .map(c => `${shortDay(c.day)} ${c.hours}h${c.roster ? `, roster ${c.roster}h` : ''}`).join('; ')}) — check before approving`
+
+/** Days the screen says the person changed themselves; null from an older screen. */
+export function ownDays(list) {
+  if (!Array.isArray(list)) return null
+  return [...new Set(list.map(String).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)))].sort()
+}
+
+/** The person's own on-call days (0–24h) and how each differs from the roster. */
+export function changedFromRoster(ownRow, roster, days) {
+  const byDay = {}
+  const changed = []
+  for (const d of [...days].sort()) {
+    const v = Number(ownRow[d])
+    const hours = v > 0 && v <= 24 ? v : 0
+    if (hours) byDay[d] = hours
+    const was = Number(roster?.[d]) || 0
+    if (hours !== was) changed.push({ day: d, hours, roster: was })
+  }
+  return { byDay, changed }
+}
 
 export const claimWarning = w => `On call ${shortDay(w.from)} – ${shortDay(w.to)} (${w.hours}h) claimed — not on the roster, check before approving`
 
@@ -654,8 +739,8 @@ export function paidCallIns(staff) {
 export async function logCallIns(staff, period, auto) {
   if (!auto.length || !paidCallIns(staff)) return []
   const filed = (await getAllTimesheets(100))
-    .some(r => r.email === staff.email && r.periodStart === period.start && r.status !== 'rejected')
-  if (filed) return []
+    .find(r => r.email === staff.email && r.periodStart === period.start && r.status !== 'rejected')
+  if (filed) return filed.status === 'submitted' ? addCallInsToSubmitted(staff, period, auto) : []
   const draft = await getTimesheetDraft(staff.email, period.start)
   const base = draft?.periodStart === period.start
     ? draft
@@ -672,6 +757,136 @@ export async function logCallIns(staff, period, auto) {
     savedAt: new Date().toISOString()
   })
   return fresh.map(({ id, day, title, time }) => ({ id, day, title, time }))
+}
+
+/**
+ * The submitted record with these call-ins added. Pure. Already-logged ids and
+ * ones taken off are skipped; returns null when there is nothing new.
+ */
+export function withCallInsAdded(record, auto, at = new Date().toISOString()) {
+  const done = new Set([...(record.autoCallIns || []), ...(record.offCallIns || [])])
+  const fresh = (auto || []).filter(s => !done.has(s.id) && (record.days || []).includes(s.day))
+  if (!fresh.length) return null
+  const row = { ...(record.entries?.call_in || {}) }
+  for (const c of fresh) row[c.day] = (Number(row[c.day]) || 0) + 1
+  const totals = record.totals
+    ? {
+        ...record.totals,
+        byCategory: { ...(record.totals.byCategory || {}), call_in: (Number(record.totals.byCategory?.call_in) || 0) + fresh.length },
+        callouts: (Number(record.totals.callouts) || 0) + fresh.length
+      }
+    : record.totals
+  const words = fresh.map(c => `${c.day.slice(8)}/${c.day.slice(5, 7)}`).join(', ')
+  return {
+    record: {
+      ...record,
+      entries: { ...(record.entries || {}), call_in: row },
+      totals,
+      autoCallIns: [...(record.autoCallIns || []), ...fresh.map(c => c.id)],
+      callInsAdded: [...(record.callInsAdded || []), ...fresh.map(c => ({ id: c.id, day: c.day, title: c.title, at }))],
+      warnings: [...(record.warnings || []), `Call-in added after submitting (${words}) — a case attended while on call`]
+    },
+    fresh
+  }
+}
+
+/**
+ * A call-in found after the timesheet went in but before it is approved
+ * (Brent, 24 Dec 2026: "Make sure Aimee's time sheet reflects that case
+ * yesterday as a call in"). Added to the submitted record, so approval sends
+ * it to Xero with the rest; an approved timesheet is never changed here.
+ */
+async function addCallInsToSubmitted(staff, period, auto) {
+  const record = await getTimesheet('submitted', staff.email, period.start)
+  if (!record || record.status !== 'submitted') return []
+  // Hours an admin corrected stand as they set them (Brent, 27 Dec 2026).
+  if (record.editedByAdmin) return []
+  const out = withCallInsAdded(record, auto)
+  if (!out) return []
+  await saveTimesheet('submitted', out.record)
+  return out.fresh.map(({ id, day, title, time }) => ({ id, day, title, time, addedToSubmitted: true }))
+}
+
+/**
+ * The draft or submitted timesheet without these logged call-ins. Pure. Only
+ * ones the portal logged by itself — never one tapped on the case (kept in
+ * callInsTappedBy) — and never on an approved timesheet. Returns null when
+ * nothing comes off.
+ */
+export function withCallInsTakenBack(record, wrong, at = new Date().toISOString()) {
+  const tapped = record.callInsTappedBy || {}
+  const logged = new Set(record.autoCallIns || [])
+  const gone = (wrong || []).filter(c => logged.has(c.id) && !tapped[c.id])
+  if (!gone.length) return null
+  const row = { ...(record.entries?.call_in || {}) }
+  for (const c of gone) {
+    row[c.day] = Math.max(0, (Number(row[c.day]) || 0) - 1)
+    if (!row[c.day]) delete row[c.day]
+  }
+  const ids = new Set(gone.map(c => c.id))
+  const next = {
+    ...record,
+    entries: { ...(record.entries || {}), call_in: row },
+    autoCallIns: [...logged].filter(id => !ids.has(id)),
+    callInsAdded: (record.callInsAdded || []).filter(c => !ids.has(c.id)),
+    takenBackCallIns: [...(record.takenBackCallIns || []), ...gone.map(c => ({ ...c, at }))]
+  }
+  if (record.totals) {
+    next.totals = {
+      ...record.totals,
+      byCategory: { ...(record.totals.byCategory || {}), call_in: Math.max(0, (Number(record.totals.byCategory?.call_in) || 0) - gone.length) },
+      callouts: Math.max(0, (Number(record.totals.callouts) || 0) - gone.length)
+    }
+    const words = gone.map(c => `${c.day.slice(8)}/${c.day.slice(5, 7)}`).join(', ')
+    next.warnings = [...(record.warnings || []), `Call-in taken off (${words}) — the case was after on call ended`]
+  }
+  return { record: next, gone }
+}
+
+async function takeBackCallIns(staff, period, wrong) {
+  const filed = (await getAllTimesheets(100))
+    .find(r => r.email === staff.email && r.periodStart === period.start && r.status !== 'rejected')
+  if (filed) {
+    if (filed.status !== 'submitted') return []
+    const record = await getTimesheet('submitted', staff.email, period.start)
+    if (!record || record.status !== 'submitted' || record.editedByAdmin) return []
+    const out = withCallInsTakenBack(record, wrong)
+    if (!out) return []
+    await saveTimesheet('submitted', out.record)
+    return out.gone
+  }
+  const draft = await getTimesheetDraft(staff.email, period.start)
+  if (draft?.periodStart !== period.start) return []
+  const out = withCallInsTakenBack(draft, wrong)
+  if (!out) return []
+  await saveTimesheetDraft(staff.email, { ...out.record, savedAt: new Date().toISOString() })
+  return out.gone
+}
+
+/**
+ * Every person paid call-ins, for these periods: the call-ins the calendar
+ * says they are owed, logged on their draft (or their submitted timesheet).
+ * Run hourly, so nobody has to open their timesheet for it. Never throws.
+ */
+export async function sweepCallIns(periods) {
+  const out = {}
+  for (const period of periods) {
+    try {
+      const { events, onCallEntries } = await periodEvents(period)
+      for (const staff of STAFF.filter(s => paidCallIns(s))) {
+        const auto = callInsFor(events, staff, period.days, { onCallEntries }).filter(s => s.auto)
+        const logged = await logCallIns(staff, period, auto)
+        if (logged.length) out[`${staff.firstName} ${period.start}`] = logged.map(l => l.day)
+        const owed = new Set(auto.map(a => a.id))
+        const wrong = christmasDaytimeCases(events, staff, period.days).filter(c => !owed.has(c.id))
+        const back = wrong.length ? await takeBackCallIns(staff, period, wrong) : []
+        if (back.length) out[`${staff.firstName} ${period.start} taken back`] = back.map(b => b.day)
+      }
+    } catch (err) {
+      console.error('call-in sweep', period.start, err.message)
+    }
+  }
+  return out
 }
 
 // ─── An after-hours call-in tapped on the case (Brent, 16 Nov 2026) ─────────
@@ -1050,11 +1265,17 @@ async function handleLeaveDays(req, res, session) {
     toil = { balance: room.balance, claimed: room.claimed, source: room.source,
       available: room.balance === null ? null : Math.round((room.balance - room.claimed) * 100) / 100 }
   }
+  let special = null
+  if (specialLeaveTypeFor(who.email)) {
+    const room = await specialRoom(who, { except: start })
+    special = { ...room, available: room.balance === null ? null : Math.round((room.balance - room.claimed) * 100) / 100 }
+  }
   return res.status(200).json({
     days: leaveOnDays({ leave, email: who.email, days: period.days }),
     leave: periodLeave,
     earnsToil: earnsToil(who.email),
-    toil
+    toil,
+    special
   })
 }
 
@@ -1134,6 +1355,29 @@ async function toilRoom(person, { except = '' } = {}) {
   return { balance, claimed: Math.round(claimed * 100) / 100, source }
 }
 
+/**
+ * How much special leave this person can take: the balance of their own Xero
+ * leave type, less what is on timesheets awaiting approval or approved in the
+ * last fortnight, as toilRoom. Null when Xero cannot say — then none is taken.
+ */
+async function specialRoom(person, { except = '' } = {}) {
+  const wanted = specialLeaveTypeFor(person.email)
+  const plain = n => String(n || '').toLowerCase().replace(/\s+/g, ' ').trim()
+  let balance = null
+  try {
+    const { token, tenantId } = await getXeroToken()
+    const employee = await findStaffInXero(token, tenantId, person)
+    const held = await leaveBalances(token, tenantId, employee.EmployeeID)
+    balance = (held?.all || []).find(b => plain(b.name) === plain(wanted))?.hours ?? null
+  } catch { /* unknown: refused by specialTakenCheck */ }
+  const cutoff = new Date(Date.now() - 15 * 86400000).toISOString().slice(0, 10)
+  const claimed = (await getAllTimesheets(200))
+    .filter(t => String(t.email).toLowerCase() === person.email.toLowerCase() && t.periodStart !== except)
+    .filter(t => t.status === 'submitted' || (t.status === 'approved' && String(t.periodEnd) >= cutoff))
+    .reduce((s, t) => s + totalOf(t.specialTaken), 0)
+  return { balance, claimed: Math.round(claimed * 100) / 100 }
+}
+
 /** Future TOIL days on the leave calendar, kept in step with the timesheet. */
 async function toilOnCalendar(person, period, toilTaken) {
   const key = `toilcal:${person.email}:${period.start}`
@@ -1157,26 +1401,37 @@ async function toilOnCalendar(person, period, toilTaken) {
  * store (source 'timesheet') so the TOIL balance and ledger count it. Each run
  * is done once: what Xero already accepted is remembered on the record.
  */
-async function sendToilTaken(record, staff) {
-  const done = { ...(record.toilLeave?.done || {}) }
+const sendToilTaken = (record, staff) => sendTaken(record, staff, {
+  taken: record.toilTaken, sent: record.toilLeave, leaveType: 'TOIL', word: 'TOIL',
+  // Toni's TOIL is two balances in Xero (15 Nov 2026); taken from admin.
+  leaveTypeName: staff.toilLeaveType || undefined
+})
+
+/** Special leave the same way, as the person's own Xero leave type (28 Dec 2026). */
+const sendSpecialTaken = (record, staff) => sendTaken(record, staff, {
+  taken: record.specialTaken, sent: record.specialLeave, leaveType: 'SPECIAL', word: 'Special leave',
+  leaveTypeName: specialLeaveTypeFor(staff.email) || undefined
+})
+
+async function sendTaken(record, staff, { taken, sent, leaveType, leaveTypeName, word }) {
+  const done = { ...(sent?.done || {}) }
   const errors = []
-  for (const run of runsOf(record.toilTaken)) {
+  for (const run of runsOf(taken)) {
     const key = run[0].date
     if (done[key]) continue
     try {
       const result = await submitToXero({
-        name: staff.name, startDate: run[0].date, endDate: run[run.length - 1].date, leaveType: 'TOIL',
-        // Toni's TOIL is two balances in Xero (15 Nov 2026); taken from admin.
-        leaveTypeName: staff.toilLeaveType || undefined,
-        reason: `TOIL taken on the timesheet for ${record.periodStart} to ${record.periodEnd}`,
+        name: staff.name, startDate: run[0].date, endDate: run[run.length - 1].date, leaveType,
+        leaveTypeName,
+        reason: `${word} taken on the timesheet for ${record.periodStart} to ${record.periodEnd}`,
         hours: run
       })
       const id = `ts-${staff.email.split('@')[0]}-${key}-${Math.random().toString(36).slice(2, 7)}`
       const application = {
-        id, email: staff.email, name: staff.name, division: staff.division, leaveType: 'TOIL',
+        id, email: staff.email, name: staff.name, division: staff.division, leaveType,
         startDate: run[0].date, endDate: run[run.length - 1].date, hours: run,
         totalHours: Math.round(run.reduce((s, d) => s + d.hours, 0) * 100) / 100,
-        reason: `TOIL taken on timesheet ${record.periodStart}`, status: 'approved', source: 'timesheet',
+        reason: `${word} taken on timesheet ${record.periodStart}`, status: 'approved', source: 'timesheet',
         xero: { ok: true, id: result?.leaveApplicationID || null, at: new Date().toISOString() },
         createdAt: new Date().toISOString()
       }
@@ -1199,8 +1454,9 @@ async function handleToilRetry(req, res) {
   const record = await getTimesheet('submitted', email, periodStart)
   if (!record || record.status !== 'approved') return res.status(404).json({ error: 'No approved timesheet to send TOIL for' })
   const staff = getStaffByEmail(email)
-  const toilLeave = await sendToilTaken(record, staff)
-  const next = { ...record, toilLeave }
+  const next = { ...record }
+  if (totalOf(record.toilTaken) > 0) next.toilLeave = await sendToilTaken(record, staff)
+  if (totalOf(record.specialTaken) > 0) next.specialLeave = await sendSpecialTaken(record, staff)
   await saveTimesheet('submitted', next)
   await saveTimesheet('approved', next)
   return res.status(200).json({ record: next })
@@ -1231,6 +1487,34 @@ async function handleList(req, res) {
   })
 }
 
+/**
+ * A submitted timesheet with an admin's corrected hours. Pure. Each cell that
+ * changed is a line in `adminEdits` and a warning, so the change is on the
+ * record for whoever approves it.
+ */
+export function adminCorrected(record, entries, totals, admin, at = new Date().toISOString()) {
+  const before = record.entries || {}
+  const changes = []
+  for (const key of new Set([...Object.keys(before), ...Object.keys(entries)])) {
+    for (const day of new Set([...Object.keys(before[key] || {}), ...Object.keys(entries[key] || {})])) {
+      const was = Number(before[key]?.[day] || 0)
+      const now = Number(entries[key]?.[day] || 0)
+      if (was !== now) changes.push({ key, day, was, now })
+    }
+  }
+  const label = k => (record.categories || []).find(c => c.key === k)?.label || k
+  const who = admin.name || admin.email
+  const words = changes.map(c => `${label(c.key)} ${c.day.slice(8)}/${c.day.slice(5, 7)}: ${c.was} → ${c.now}`).join('; ')
+  return {
+    ...record,
+    entries,
+    totals,
+    editedByAdmin: true,
+    adminEdits: [...(record.adminEdits || []), { by: admin.email, byName: who, at, changes }],
+    warnings: [...(record.warnings || []), `Changed by ${who}: ${words}`]
+  }
+}
+
 async function handleDecide(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   const admin = await requireAdmin(req, res)
@@ -1238,7 +1522,7 @@ async function handleDecide(req, res) {
 
   const { email, periodStart, decision, reason, entries, overtime } = req.body || {}
   if (!email || !periodStart) throw badRequest('email and periodStart are required')
-  if (!['approve', 'reject', 'clear'].includes(decision)) throw badRequest('decision must be approve, reject or clear')
+  if (!['approve', 'reject', 'clear', 'save'].includes(decision)) throw badRequest('decision must be approve, reject, clear or save')
 
   const record = await getTimesheet('submitted', email, periodStart)
   if (!record) return res.status(404).json({ error: 'Timesheet not found' })
@@ -1274,6 +1558,20 @@ async function handleDecide(req, res) {
   const staff = getStaffByEmail(email)
   const rates = await fetchEarningsRates()
   const categories = categoriesForStaff(rates, email)
+
+  // Save an admin's corrections without approving (Brent, 27 Dec 2026: "I
+  // need to be able to tap timesheet cells and edit them myself"). The record
+  // stays waiting; approval then sends it as corrected.
+  if (decision === 'save') {
+    if (!entries || typeof entries !== 'object') throw badRequest('entries are required to save changes')
+    const cleanEntries = normaliseEntries(entries, categories, record.days)
+    const check = validate(cleanEntries, categories, record.days)
+    if (!check.ok) return res.status(400).json({ error: check.errors[0], errors: check.errors })
+    if (JSON.stringify(cleanEntries) === JSON.stringify(record.entries || {})) return res.status(200).json({ record, unchanged: true })
+    const saved = adminCorrected(record, cleanEntries, check.totals, admin)
+    await saveTimesheet('submitted', saved)
+    return res.status(200).json({ record: saved })
+  }
   let finalEntries = entries
     ? splitCallOuts(normaliseEntries(entries, categories, record.days),
       { from: callOutFrom(email), hasCallOut: categories.some(c => c.key === 'call_out') }).entries
@@ -1301,8 +1599,8 @@ async function handleDecide(req, res) {
       const advance = live.toil?.byDay || {}
       toilTakenNow = Object.fromEntries(Object.entries(toilTakenNow).filter(([d]) => !advance[d]))
     }
-    const split = toilSplit({ entries: entries ? finalEntries : record.entries, moved: entries ? [] : (record.toilOverflow?.moved || []),
-      categories, days: record.days, contract: contractFor(email), leaveHours: now + totalOf(toilTakenNow) })
+    const split = toilSplit({ entries: entries ? finalEntries : record.entries, moved: (entries || record.editedByAdmin) ? [] : (record.toilOverflow?.moved || []),
+      categories, days: record.days, contract: contractFor(email), leaveHours: now + totalOf(toilTakenNow) + totalOf(record.specialTaken) })
     if (split && JSON.stringify(split.entries) !== JSON.stringify(finalEntries)) {
       finalEntries = split.entries
       if (live) leaveNow = live
@@ -1310,6 +1608,21 @@ async function handleDecide(req, res) {
         was: split.was, now: split.now,
         toilOverflow: split.moved.length ? { excess: split.banked, limit: split.limit, moved: split.moved } : null }
     }
+  }
+
+  // On call follows the calendar up to approval (Brent, 21 Dec 2026): a day
+  // the person did not change themselves takes the roster as it is now, so a
+  // swap or cover made after they submitted is paid as the calendar says.
+  // Not when Erin has edited the hours — those are decided as they stand.
+  let onCallNow = null
+  if (!entries && !record.editedByAdmin && Array.isArray(record.onCallOwn) && paidOnCall(email) && !onCallAdHoc(email)) {
+    try {
+      const again = await withRosterOnCall(finalEntries, staff || { email, firstName: record.staffName }, periodFor(record.periodStart), periodEvents, { own: record.onCallOwn })
+      if (!again.warning && JSON.stringify(again.entries.on_call || {}) !== JSON.stringify(finalEntries.on_call || {})) {
+        onCallNow = { was: finalEntries.on_call || {}, now: again.entries.on_call || {} }
+        finalEntries = again.entries
+      }
+    } catch { /* as submitted */ }
   }
 
   // Overtime claimed at double time must be decided (Brent, 14 Nov 2026):
@@ -1331,7 +1644,7 @@ async function handleDecide(req, res) {
   const check = validate(finalEntries, categories, record.days)
   if (!check.ok) return res.status(400).json({ error: check.errors[0], errors: check.errors })
 
-  const edited = entries ? JSON.stringify(finalEntries) !== JSON.stringify(record.entries) : false
+  const edited = Boolean(record.editedByAdmin) || (entries ? JSON.stringify(finalEntries) !== JSON.stringify(record.entries) : false)
   const approvedRecord = {
     ...record,
     staffName: staff?.name || record.staffName,
@@ -1346,10 +1659,17 @@ async function handleDecide(req, res) {
       warnings: [...(record.warnings || []).filter(w => !/banked as TOIL$/.test(w)),
         `Worked out again at approval${Math.abs(recalc.leaveNow - recalc.leaveWas) >= 0.01 ? ` (leave changed after submitting: ${recalc.leaveWas}h → ${recalc.leaveNow}h)` : ''}: Ordinary ${recalc.was.ordinary}h → ${recalc.now.ordinary}h, TOIL Accrued ${recalc.was.toil}h → ${recalc.now.toil}h`]
     } : {}),
+    ...(onCallNow ? { onCallAtApproval: onCallNow } : {}),
     status: 'approved',
     editedByAdmin: edited,
     decidedBy: admin.email,
     decidedAt: new Date().toISOString()
+  }
+
+  if (onCallNow) {
+    const total = row => Object.values(row).reduce((n, h) => n + Number(h || 0), 0)
+    approvedRecord.warnings = [...(approvedRecord.warnings || []),
+      `On call updated from the calendar at approval: ${total(onCallNow.was)}h → ${total(onCallNow.now)}h`]
   }
 
   // TOIL taken is checked against the balance again — it may have moved since
@@ -1358,6 +1678,15 @@ async function handleDecide(req, res) {
   if (taking > 0) {
     const room = await toilRoom(staff || { email, name: record.staffName }, { except: record.periodStart })
     const check = toilTakenCheck({ taken: taking, balance: room.balance, alreadyClaimed: room.claimed })
+    if (!check.ok) {
+      return res.status(400).json({ error: `${record.staffName}: ${check.error.replace(/^You have/, 'has')} Return the timesheet to have it corrected.` })
+    }
+  }
+
+  const takingSpecial = totalOf(approvedRecord.specialTaken)
+  if (takingSpecial > 0) {
+    const room = await specialRoom(staff || { email, name: record.staffName }, { except: record.periodStart })
+    const check = specialTakenCheck({ taken: takingSpecial, balance: room.balance, alreadyClaimed: room.claimed })
     if (!check.ok) {
       return res.status(400).json({ error: `${record.staffName}: ${check.error.replace(/^You have/, 'has')} Return the timesheet to have it corrected.` })
     }
@@ -1388,6 +1717,8 @@ async function handleDecide(req, res) {
   // Then the TOIL taken, as TOIL leave in Xero. A failure does not undo the
   // approval: it is said on the timesheet with Try again.
   if (taking > 0) approvedRecord.toilLeave = await sendToilTaken(approvedRecord, staff || { email, name: record.staffName })
+
+  if (takingSpecial > 0) approvedRecord.specialLeave = await sendSpecialTaken(approvedRecord, staff || { email, name: record.staffName })
 
   // Banked TOIL does not reach the Xero balance by itself — listed for Erin
   // to add as a leave accrual on the payslip (Claude in Chrome's audit).
@@ -1541,7 +1872,7 @@ async function handleToilAudit(req, res) {
       const advance = live.toil?.byDay || {}
       const typed = totalOf(Object.fromEntries(Object.entries(r.toilTaken || {}).filter(([d]) => !advance[d])))
       const categories = categoriesForStaff(rates, r.email)
-      const split = r.overtimeClaim ? null : toilSplit({ entries: r.entries, moved: r.toilOverflow?.moved || [], categories, days: r.days, contract: contractFor(r.email), leaveHours: now + typed })
+      const split = r.overtimeClaim ? null : toilSplit({ entries: r.entries, moved: r.toilOverflow?.moved || [], categories, days: r.days, contract: contractFor(r.email), leaveHours: now + typed + totalOf(r.specialTaken) })
       found.push({ name: r.staffName, email: r.email, periodStart: r.periodStart, leaveWas: was, leaveNow: now,
         was: split?.was || null, should: split?.now || null, settled: r.leaveChangeSettled || null, overtimeClaim: Boolean(r.overtimeClaim) })
     } catch (err) {

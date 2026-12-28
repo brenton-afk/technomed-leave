@@ -17,6 +17,7 @@ import { monthLabel } from '../../ledger/model.js'
 import { COMPLETE_GREEN } from '../../ledger/Chip.jsx'
 import { saveScanKind } from '../scan/ScanKind.jsx'
 import { mayDoBrainlab } from '../../officeAccess.js'
+import { useIsDesktop } from '../../design/viewport.js'
 
 function Stat({ label, value, detail, tone = 'default', onClick, ...rest }) {
   const ink = tone === 'danger' ? colour.danger : tone === 'warning' ? colour.warning : tone === 'good' ? COMPLETE_GREEN : colour.navy
@@ -47,6 +48,7 @@ function MonthBar({ m }) {
 const FLOW = ['Booking', 'Usage scanned', 'Resupply scanned', 'Case billing', 'Sales report checked', 'Commission invoiced']
 
 export default function AdminHub({ user, onBack, onNavigate }) {
+  const desktop = useIsDesktop()
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const headers = useMemo(() => ({ Authorization: `Bearer ${user?.token || ''}` }), [user?.token])
@@ -124,12 +126,13 @@ export default function AdminHub({ user, onBack, onNavigate }) {
         )}
 
         <NavGroup label="Cases and resupply" first>
-          <NavCard icon={IconCases} tint="teal" label="Case tracker" detail="Every case, live from the calendar and the scans — Toni's booking sheet" onClick={tracker('cases')} />
+          {!desktop && <NavCard icon={IconCases} tint="teal" label="Case tracker" detail="Every case, live from the calendar and the scans — Toni's booking sheet" onClick={tracker('cases')} />}
           <NavCard icon={IconFile} tint="amber" label="Resupply outstanding" detail="By distributor, oldest first, overdue and chased" badge={r?.owed || undefined} onClick={tracker('owed')} />
           <NavCard icon={IconScan} tint="sky" label="Scan a resupply" detail="Docket, packing slip or E4's reprint — it fills the tracker" onClick={scanResupply} />
         </NavGroup>
         <NavGroup label="Billing, invoices and commission">
-          <NavCard icon={IconWallet} tint="amber" label="Case billing" detail="Every usage priced from the price lists" onClick={go({ tab: 'office', sub: 'billing' })} />
+          {/* On a computer Case tracker and Case billing are in the left-hand menu (Brent, 21 Dec 2026). */}
+          {!desktop && <NavCard icon={IconWallet} tint="amber" label="Case billing" detail="Every usage priced from the price lists" onClick={go({ tab: 'office', sub: 'billing' })} />}
           <NavCard icon={IconWallet} tint="teal" label="Invoices, POs and quotes" detail="Calvary POs to invoice, supplier quotes → PO, self-funding quotes, accounts@" onClick={go({ tab: 'office', sub: 'invoices' })} />
           <NavCard icon={IconChart} tint="navy" label="Check a sales report" detail="Upload a distributor's report — unbilled, double billed, wrong price, owed" onClick={tracker('reports')} />
           {brainlab && <NavCard icon={IconFile} tint="navy" label="Brainlab invoice" detail="Each month's AIRO and navigation cases" onClick={go({ tab: 'office', sub: 'brainlab' })} />}

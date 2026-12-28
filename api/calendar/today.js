@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { addFirstNamesToTitles } from '../_firstNameTitles.js'
 import { hiddenProjectIdsFor } from '../_privateBoard.js'
 import { CAL_VERSION_KEY } from '../_googleCalendar.js'
 import { settleTask } from '../_taskDone.js'
@@ -1489,7 +1490,17 @@ export async function makeRoomOnList(date, eventId, { from } = {}) {
   return { moved }
 }
 
+// After any write to a day: put the patient's first name on the titles where a
+// surname repeats that week (Brent, 21 Dec 2026). Never fatal.
 async function tidyDay(date, preferred = null) {
+  const result = await tidyDayOrder(date, preferred)
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) {
+    await addFirstNamesToTitles({ from: date, days: 6 }).catch(err => console.error('first names on titles:', err.message))
+  }
+  return result
+}
+
+async function tidyDayOrder(date, preferred = null) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) return { moved: 0 }
 
   const token = await getGoogleToken(CALENDAR_SCOPE_WRITE)

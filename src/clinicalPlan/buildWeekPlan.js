@@ -1,4 +1,5 @@
 import { inSituFor } from './priorImplants.js'
+import { firstNameFrom, firstNamesWhereRepeated } from './firstName.js'
 // ─── Derivation: calendar events → WeekPlan ───────────────────────────────────
 // Pure. No fetching, no React, no dates from the ambient clock except the
 // `generatedAt` that is passed in. This is what makes the same plan reusable by
@@ -14,10 +15,10 @@ import {
 import { colourNameFor, colourHexFor, surgeonForColourName } from './colours.js'
 import {
   formatWeekRange, formatDayHeading, weekdayName, formatTimeRange, formatClock,
-  zonedCivil, parseDateStr, TZ, addCivilDays, toDateStr
+  zonedCivil, parseDateStr, TZ, addCivilDays, toDateStr, mondayOf
 } from './week.js'
 import { tmLoanDispatches, alreadyTasked, dispatchTask } from './dispatch.js'
-import { bySession } from './listPlace.js'
+import { bySession, placesCollide } from './listPlace.js'
 import { inventoryFor, suggestSupplyOnDay, askBeforeBorrowing } from './inventory.js'
 import { rhhKitUndecided } from './traumaKits.js'
 import { STAFF } from '../staffConfig.js'
@@ -392,7 +393,7 @@ function groupByHospital(cases) {
     // By the clock first, which is the order the calendar was laid out in, and
     // then by the running order the hospital gave us where anybody has recorded
     // one. A recorded place beats an assumed one.
-    cases: withDaySupplies(bySurgeon(bySession(
+    cases: withDaySupplies(byList(bySession(
       map.get(hospital).slice().sort((a, b) => String(a.start).localeCompare(String(b.start))))), hospital)
   }))
 }
@@ -407,6 +408,21 @@ function groupByHospital(cases) {
  * Within a surgeon the order is unchanged — the clock, then any running order
  * the hospital gave — and the surgeon whose first case is earliest comes first.
  */
+/**
+ * The day's cases in list order when they are one list (Aimee via Brent,
+ * 21 Dec 2026: Fowler 1st, Dubey 2nd, Fowler 3rd at the RHH were drawn
+ * Fowler, Fowler, Dubey). Two surgeons claiming the same place are two
+ * theatres (placesCollide), kept apart by surgeon as before.
+ */
+export function byList(cases) {
+  const placed = cases.filter(c => !c.cancelled && !c.notRequired && c.listPlace?.position)
+  // Only two or more surgeons with places on one numbered list say it is one
+  // list; otherwise each surgeon's cases stay together as before.
+  const surgeons = new Set(placed.map(c => String(c.surgeon || '').trim().toLowerCase()))
+  if (surgeons.size < 2 || placesCollide(cases)) return bySurgeon(cases)
+  return cases
+}
+
 export function bySurgeon(cases) {
   const order = []
   const groups = new Map()
@@ -643,6 +659,9 @@ export function buildWeekPlan(rawEvents, window, opts = {}) {
         selfFunding: read.selfFunding,
         selfFundingQuote: read.selfFundingQuote,
         patient: read.patient,
+        // The given name from the notes; kept below only where the surname
+        // repeats that week (Brent, 21 Dec 2026).
+        firstName: firstNameFrom(event.description, read.patient) || undefined,
         // Booked, not yet named. The kit still has to be there.
         awaitingName: read.awaitingName,
         surgeon: read.surgeon,
@@ -729,6 +748,9 @@ export function buildWeekPlan(rawEvents, window, opts = {}) {
       })
     }
   }
+  // A first name shows only where the surname repeats that week.
+  const kept = firstNamesWhereRepeated(allCases, c => toDateStr(mondayOf(parseDateStr(c.dayDate))))
+  allCases.forEach((c, i) => { if (!kept[i].firstName) delete c.firstName })
   const dispatches = tmLoanDispatches([...allCases.map(c => ({ ...c, date: c.dayDate })), ...aheadCases])
 
   const surgeonsWithCases = [...new Set(allCases.map(c => c.surgeon))]

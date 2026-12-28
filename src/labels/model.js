@@ -130,10 +130,11 @@ export const FONT_MAP = {
   'Alumni Sans': 'Alumni Sans',
   'Alex Brush': 'Alex Brush',
   'Damion': 'Damion',
+  'Cutive': 'Cutive',
   'Arial': 'Arial'
 }
 /** The fonts offered in the editor. */
-export const FONTS = ['Mulish', 'Cormorant Garamond', 'Alumni Sans', 'Alex Brush', 'Damion', 'Arial']
+export const FONTS = ['Mulish', 'Cormorant Garamond', 'Alumni Sans', 'Alex Brush', 'Damion', 'Cutive', 'Arial']
 export const DEFAULT_FONT = 'Mulish'
 /** Which fonts have bold and italic files (the rest are drawn faux by the browser). */
 export const FONT_FILES = {
@@ -141,14 +142,16 @@ export const FONT_FILES = {
   'Cormorant Garamond': { file: 'cormorant-garamond', bold: true, italic: true },
   'Alumni Sans': { file: 'alumni-sans', bold: true, italic: true },
   'Alex Brush': { file: 'alex-brush', bold: false, italic: false },
-  'Damion': { file: 'damion', bold: false, italic: false }
+  'Damion': { file: 'damion', bold: false, italic: false },
+  // A typewriter serif — Brent's Christmas envelopes (21 Dec 2026).
+  'Cutive': { file: 'cutive', bold: false, italic: false }
 }
 
 // Fonts the Avery designs use, drawn by the nearest we have (Arimo is
 // Arial's metric twin; the humanist sans faces go to Mulish).
 Object.assign(FONT_MAP, { 'Arimo': 'Arial', 'Helvetica': 'Arial', 'Gill Sans': 'Mulish', 'Ubuntu': 'Mulish', 'Avery Sans': 'Mulish', 'Ascender Sans': 'Arial' })
 
-const FALLBACK = { 'Cormorant Garamond': 'Georgia, serif', 'Alex Brush': 'cursive', 'Damion': 'cursive' }
+const FALLBACK = { 'Cormorant Garamond': 'Georgia, serif', 'Alex Brush': 'cursive', 'Damion': 'cursive', 'Cutive': '"Courier New", serif' }
 export function fontName(family) {
   return FONT_MAP[family] || (FONTS.includes(family) ? family : DEFAULT_FONT)
 }

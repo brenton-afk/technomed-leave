@@ -32,6 +32,10 @@ export const STAFF = [
   // Approves her own timesheet; may bank TOIL or claim overtime, and time and a
   // half on the odd Saturday (Brent, 14 Nov 2026).
   { name: 'Erin Smallbon', earnsToil: true, email: 'erin@technomed.com.au', firstName: 'Erin', division: 'Operations', role: 'General Manager', isAdmin: true, isLeaveApprover: true, hasTimesheets: true, mobileNumber: '',
+    // 6 extra paid days a year in place of public holidays (contract 2.7; Brent,
+    // 28 Dec 2026). The exact name of her Xero leave type — a "Special leave"
+    // row on her timesheet. See src/timesheetLeave.js.
+    specialLeaveType: 'Special Leave (Public Holidays)',
     workPattern: { kind: 'flexible', weeklyHours: 24 } },
   { name: 'Emma Lovering', email: 'marketing@technomed.com.au', firstName: 'Emma', division: 'Operations', role: 'Co-Founder, Brand Lead', isAdmin: false, hasTimesheets: false, mobileNumber: '' },
   // Permanent part-time, 16.5 hours a week (contract, Erin 8 May 2026): Monday,

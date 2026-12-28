@@ -114,3 +114,30 @@ describe('October 2026 as Xero has it (Brent, 15 Nov 2026: Signus showed $372k)'
     expect(mat.byPayItem['Commissions Spine']).toBe(1686.39)
   })
 })
+
+describe('Boost in orthopaedic cases (Brent, 28 Dec 2026)', () => {
+  // Since the surgeon split the moves go to Jeremy's Boost Ortho at 20%.
+  const rules = DEFAULT_RULES
+  const invoices = [
+    { id: 'd', number: 'INV-2077', contact: 'Device Technologies Australia Pty. Ltd.', date: '2026-12-21', reference: 'NOV 2026 Comms', status: 'AUTHORISED',
+      lines: [{ description: 'Commission on NOVEMBER 2026 BOOST Allograft Product Sales of $69,950.00 @ 12%', amount: 8394 }] },
+    { id: 'j', number: 'INV-2053', contact: 'DePuy Synthes', date: '2026-12-05', reference: 'NOV 2026 Comms', status: 'AUTHORISED',
+      lines: [{ description: 'Commission on November 2026 Capital Sales of $1,466.00 @ 10%', amount: 147 }] }
+  ]
+  const of = (out, email) => out.people.find(p => p.email === email)
+  it('November: $201.30 for Jeremy, and only the November case comes off Mat', () => {
+    const out = commissionsFor({ salesMonth: '2026-11', invoices, rules })
+    const jeremy = of(out, 'jeremy@technomed.com.au')
+    expect(jeremy.byPayItem).toEqual({ 'Commissions J&J Capital': 44.1, 'Commissions Boost Ortho': 157.2, 'Commissions Mat Ortho': 0 })
+    expect(jeremy.total).toBe(201.3)
+    const boost = jeremy.lines.find(l => l.row === 'boost_ortho')
+    expect(boost).toMatchObject({ tm: 786, invoices: ['INV-2077'], adjustments: ['INV-2019 (2026-08)'] })
+    expect(of(out, 'mat@technomed.com.au').lines.find(l => l.row === 'boost')).toMatchObject({ tm: 8064, sales: 67200 })
+  })
+  it('is paid once: not in any other month, and not where already counted', () => {
+    const dec = commissionsFor({ salesMonth: '2026-12', invoices, rules })
+    expect(of(dec, 'jeremy@technomed.com.au').lines.find(l => l.row === 'boost_ortho').tm).toBe(0)
+    const again = commissionsFor({ salesMonth: '2026-11', invoices, rules, counted: new Set(['move:INV-2019:boost_ortho:456']) })
+    expect(of(again, 'jeremy@technomed.com.au').lines.find(l => l.row === 'boost_ortho').tm).toBe(330)
+  })
+})

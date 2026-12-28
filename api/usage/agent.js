@@ -21,6 +21,8 @@ import {
 } from '../_resupply.js'
 import { resupplyNoticeDraft, noticeRecipients, tracked, NOTICE_LABEL } from '../_resupplyNotice.js'
 import { redis as rawRedis, redisSetBody } from '../_redis.js'
+import { learnListOrder, scannedOnTheDay } from '../_listFromUsage.js'
+import { siteCode } from '../../src/clinicalPlan/inventory.js'
 import { loadPriceBook } from '../_priceStore.js'
 import { priceCheckCase, priceCheckResupply, withListedCodes, splitNotOurs, codesToConfirm } from '../../src/usagePriceCheck.js'
 import { normaliseCase, recomputeCase, normaliseItem, nameForDistributor, usageSubject, attendeesFor, looksSwapped, knownSurgeon, fillFromBooking } from '../_usageCase.js'
@@ -635,6 +637,14 @@ async function handleSave(req, res, session) {
     attendance = { updated: false, reason: err.message }
   }
 
+  // The running order follows the scans (Brent, 21 Dec 2026): a usage scanned
+  // on the case day puts the day's list in the order the usages came in.
+  // Never fatal, and nothing to do for a usage scanned on a later day.
+  let listOrder = null
+  if (scannedOnTheDay([record], { date: record.date, site: siteCode(record.hospital) }).length) {
+    listOrder = await learnListOrder({ date: record.date, hospital: record.hospital })
+  }
+
   // Save and send in one step (Brent, 30 Nov 2026: weak hospital wifi). With
   // `send`, the emails go from here, with the pages this request already
   // carried — exactly what the phone's second request used to do — so once
@@ -659,6 +669,7 @@ async function handleSave(req, res, session) {
     dropboxSkipped,
     filesSaved: saved,
     attendance,
+    ...(listOrder?.moved?.length ? { listOrder: listOrder.moved.length } : {}),
     readyToEmail: [...groups.keys()].map(key => ({
       key,
       name: DISTRIBUTORS[key].name,
@@ -1561,6 +1572,21 @@ const RESUPPLY_LOOKBACK = 150
 // never comes from the request.
 async function handleResupplyList(req, res) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' })
+  // One case's resupplies, every distributor (Brent, 20 Dec 2026: the case
+  // tracker's Resupply button): ?usage=id1,id2 reads resupply:case:{id} for
+  // each usage behind the case, oldest first.
+  const usage = String(req.query.usage || '').split(',').map(s => s.trim()).filter(Boolean).slice(0, 10)
+  if (usage.length) {
+    const entries = []
+    const records = {}
+    await Promise.all(usage.map(async id => {
+      const [list, record] = await Promise.all([getCaseResupplies(id), getUsageRecord(id)])
+      if (record) records[id] = record
+      entries.push(...list)
+    }))
+    entries.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')))
+    return res.status(200).json({ rows: resupplyRows(entries, records) })
+  }
   const { entries, records } = await getResupplyListData(300)
   return res.status(200).json({ rows: resupplyRows(entries, records) })
 }
