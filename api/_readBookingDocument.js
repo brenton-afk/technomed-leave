@@ -63,8 +63,9 @@ anaesthetic review and clinic letters say nothing about the implants and are not
 wanted in any field — least of all the note, where they crowd out the one line
 somebody needed to read.
 
-Two things the surgeons write that mean something specific:
+Things the surgeons write that mean something specific:
   · "Implanet" on a pedicle screw case means Diplomat. Return "Diplomat".
+  · "Tasmin" is an obsolete PLIF cage nobody uses; it means Global BMD PLIF. Return "Global BMD PLIF".
   · "BLabs", "Brainlab", "Spinal Brainlab", AIRO or navigation are not kit and
     not wanted in any field, the note included — leave them out. Keep any "no
     F2F required" in kit, which means nobody from the distributor is needed in
