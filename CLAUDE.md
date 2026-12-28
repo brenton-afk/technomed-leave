@@ -953,7 +953,7 @@ a note. **3 Check and send** — `draftReport` writes the title and text from
 the taps, every word editable ("Write it again from my taps"); attached:
 the photos, the usage scan the portal filed, and a usage sheet of that
 distributor's lines (`buildUsageWorkbook`); who hears: the distributor's
-`incident_*` contact (Admin → Supplier notices; Device is Asher, the rest from
+`incident_*` contact (Admin → Supplier notices; Device is Mike Hand, the rest from
 our usual contacts — correction `incidents-2026-12-01`), optionally RHH CSD /
 Calvary CSSD (`rhh_repairs` / `calvary_repairs`), and always Brent (incident
 log) and the clinical team copied; nobody outside ticked → to Brent only.
@@ -1004,9 +1004,11 @@ send is put back by `restoreNotice`), Inbox Accept claims
 `bookingcand:accepting:{id}`, leave approve/decline `leave:acting:{id}`, meeting
 minutes `meeting:finalizing:{id}` — each let go only if the action failed
 before writing. Device Technologies are on no rule: they asked not to get booking
-notices. Device's loan set requests copy Mike Hand, not Asher (Brent, 28 Dec
-2026; correction `device-mike-2026-12-28` for the saved copy — Device incident
-reports still go to Asher). Notices for an edit made offline and sent later are not offered.
+notices. **Asher has left Device — everything that went to him goes to Mike
+Hand** (Brent, 28 Dec 2026): loan set requests copy Mike, incident reports go
+to Mike ("Hi Mike"); corrections `device-mike-2026-12-28` and
+`device-asher-left-2026-12-28` (a `replace` of his address in every saved
+contact, plus `greetings`) for the copy saved in Redis. Notices for an edit made offline and sent later are not offered.
 
 **Send the supplier booking emails again** (Brent, 26 Nov 2026: "Ben
 booked the case but accidentally chose not to send the email"). A button in

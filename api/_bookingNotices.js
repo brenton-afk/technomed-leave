@@ -71,10 +71,10 @@ export const DEFAULT_CONTACTS = [
     note: 'The usage and quote of a self-funding case at Calvary, for their information',
     to: ['Sam.Woods@calvarycare.org.au', 'Leigh.Wilson@calvarycare.org.au'], cc: [] },
   // Incident reports (Brent, 1 Dec 2026). Who at each distributor hears about
-  // an implant or instrument incident; Device's is Asher, as Brent's Mariner
-  // screw report went. The rest start from the people we already write to.
-  { id: 'incident_device', name: 'Device Technologies — incidents', greeting: 'Asher',
-    note: 'Incident reports (Report an incident)', to: ['asher.hammond@device.com.au'], cc: [] },
+  // an implant or instrument incident; Device's is Mike Hand (it was Asher, who
+  // has left Device). The rest start from the people we already write to.
+  { id: 'incident_device', name: 'Device Technologies — incidents', greeting: 'Mike',
+    note: 'Incident reports (Report an incident)', to: ['mhand@device.com.au'], cc: [] },
   { id: 'incident_signus', name: 'Signus — incidents', greeting: 'Jasper and Amanda',
     note: 'Incident reports (Report an incident)', to: ['J.Hanson@signus.com.au'], cc: ['A.Polites@signus.com.au'] },
   { id: 'incident_e4', name: 'E4 Surgical — incidents', greeting: 'Eland',
@@ -123,7 +123,12 @@ export const CONTACT_CORRECTIONS = [
   } },
   // Brent, 28 Dec 2026: Device loan set requests cc Mike Hand instead of Asher.
   { id: 'device-mike-2026-12-28', contactId: 'device',
-    remove: ['asher.hammond@device.com.au'], addCc: ['mhand@device.com.au'] }
+    remove: ['asher.hammond@device.com.au'], addCc: ['mhand@device.com.au'] },
+  // Brent, 28 Dec 2026: "All communications that would have gone to Asher now
+  // go to Mike, Asher has finished with the company."
+  { id: 'device-asher-left-2026-12-28', replace: {
+    'asher.hammond@device.com.au': 'mhand@device.com.au'
+  }, greetings: { incident_device: { from: 'Asher', to: 'Mike' } } }
 ]
 
 /** Applies any correction not yet applied. Returns null when nothing changed. */
@@ -138,8 +143,15 @@ export function applyCorrections(saved) {
   for (const fix of due) {
     if (fix.replace) {
       const swap = new Map(Object.entries(fix.replace).map(([a, b]) => [lower(a), b]))
-      const fixList = list => (list || []).map(a => swap.get(lower(a)) || a)
-      contacts = contacts.map(c => ({ ...c, to: fixList(c.to), cc: fixList(c.cc) }))
+      const fixList = list => [...new Map((list || []).map(a => swap.get(lower(a)) || a).map(a => [lower(a), a])).values()]
+      const greet = fix.greetings || {}
+      contacts = contacts.map(c => {
+        const to = fixList(c.to)
+        const cc = fixList(c.cc).filter(a => !to.some(t => lower(t) === lower(a)))
+        const g = greet[c.id]
+        const greeting = g && String(c.greeting || '').trim() === g.from ? g.to : c.greeting
+        return { ...c, to, cc, ...(greeting !== undefined ? { greeting } : {}) }
+      })
       applied.add(fix.id)
       continue
     }

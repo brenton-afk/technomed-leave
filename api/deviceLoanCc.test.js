@@ -25,3 +25,30 @@ describe('Device loan set requests cc Mike Hand, not Asher', () => {
     expect(applyCorrections(fixed)).toBeNull()
   })
 })
+
+describe('Asher has left Device — everything to him goes to Mike', () => {
+  it('no default contact names Asher', () => {
+    const all = DEFAULT_CONTACTS.flatMap(c => [...(c.to || []), ...(c.cc || [])])
+    expect(all.join(' ')).not.toMatch(/asher/i)
+    const inc = DEFAULT_CONTACTS.find(c => c.id === 'incident_device')
+    expect(inc).toMatchObject({ greeting: 'Mike', to: ['mhand@device.com.au'] })
+  })
+
+  it('a saved copy has Asher replaced wherever he is, once, with no doubles', () => {
+    const saved = {
+      contacts: [
+        { id: 'device', name: 'Device', to: ['DL_VICLoans@device.com.au'], cc: ['mhand@device.com.au', 'asher.hammond@device.com.au'] },
+        { id: 'incident_device', name: 'Device incidents', greeting: 'Asher', to: ['Asher.Hammond@device.com.au'], cc: [] },
+        { id: 'other', name: 'Other', greeting: 'Asher', to: ['someone@example.com'], cc: [] }
+      ],
+      applied: CONTACT_CORRECTIONS.map(c => c.id).filter(id => id !== 'device-asher-left-2026-12-28')
+    }
+    const fixed = applyCorrections(saved)
+    const get = id => fixed.contacts.find(c => c.id === id)
+    expect(get('device').cc).toEqual(['mhand@device.com.au'])
+    expect(get('incident_device')).toMatchObject({ greeting: 'Mike', to: ['mhand@device.com.au'] })
+    expect(get('other').greeting).toBe('Asher')
+    expect(JSON.stringify(fixed.contacts)).not.toMatch(/asher\.hammond/i)
+    expect(applyCorrections(fixed)).toBeNull()
+  })
+})
