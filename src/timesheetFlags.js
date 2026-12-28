@@ -23,6 +23,8 @@ export function flagsFor(record) {
   if (record?.toilOverflow?.excess) out.push({ kind: 'toil-banked', text: `${record.toilOverflow.excess}h TOIL banked`, tone: 'info' })
   const taken = sum(record?.toilTaken)
   if (taken) out.push({ kind: 'toil-taken', text: `${r2(taken)}h TOIL taken`, tone: 'info' })
+  const special = sum(record?.specialTaken)
+  if (special) out.push({ kind: 'special-taken', text: `${r2(special)}h special leave`, tone: 'info' })
   const callIns = sum(record?.entries?.call_in)
   if (callIns) out.push({ kind: 'call-ins', text: `${callIns} call-in${callIns === 1 ? '' : 's'}`, tone: 'info' })
   const onCall = sum(record?.entries?.on_call)

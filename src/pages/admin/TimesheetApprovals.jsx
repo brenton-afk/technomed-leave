@@ -41,7 +41,7 @@ export const rangeLabel = (start, end) => {
 const PURPLE = '#8e24aa'
 const round2 = n => Math.round((Number(n) || 0) * 100) / 100
 const sumOf = byDay => round2(Object.values(byDay || {}).reduce((a, b) => a + Number(b || 0), 0))
-export const leaveTotalOf = record => round2(Number(record.leave?.total || 0) + sumOf(record.toilTaken))
+export const leaveTotalOf = record => round2(Number(record.leave?.total || 0) + sumOf(record.toilTaken) + sumOf(record.specialTaken))
 const daysText = byDay => Object.keys(byDay || {}).sort().map(d => `${dayLabel(d)} ${byDay[d]}h`).join(' · ')
 
 /**
@@ -265,6 +265,8 @@ export function LeaveBlock({ record, live, busy, onRetry, onSettle }) {
   const rows = record.leave?.rows || []
   const toil = record.toilTaken || {}
   const toilTotal = sumOf(toil)
+  const special = record.specialTaken || {}
+  const specialTotal = sumOf(special)
   // TOIL applied for and approved in advance (Brent, 14 Dec 2026): part of
   // TOIL taken, never a leave row. As it stands now where it has been read,
   // else as it was when submitted.
@@ -279,7 +281,8 @@ export function LeaveBlock({ record, live, busy, onRetry, onSettle }) {
     .filter(([k]) => k.startsWith('ordinary')).reduce((t, [, v]) => t + Number(v?.[d] || 0), 0)
   const bothOn = Object.keys(leaveByDay).filter(d => leaveByDay[d] > 0 && workedOn(d) > 0).sort()
   const twice = Object.keys(toil).filter(d => advance?.byDay?.[d]).sort()
-  if (!rows.length && !toilTotal && !advanceTotal && !changed && !bothOn.length) return null
+  const specialWorked = Object.keys(special).filter(d => workedOn(d) > 0).sort()
+  if (!rows.length && !toilTotal && !specialTotal && !advanceTotal && !changed && !bothOn.length) return null
   // The Ordinary / TOIL Accrued split as approval sends it, against the leave
   // as it stands (Brent, 14 Dec 2026: Mat's 68.4 + 2.6 should have been
   // 61.8 + 9.2 once his 11 Dec TOIL was approved).
@@ -288,7 +291,7 @@ export function LeaveBlock({ record, live, busy, onRetry, onSettle }) {
   const typedOnly = sumOf(Object.fromEntries(Object.entries(toil).filter(([d]) => !advance?.byDay?.[d])))
   const split = !record.overtimeClaim && record.days
     ? toilSplit({ entries: record.entries, moved: record.toilOverflow?.moved || [], categories: splitKinds, days: record.days,
-        contract: contractFor(record.email), leaveHours: (live ? live.total : (record.leave?.total || 0)) + typedOnly })
+        contract: contractFor(record.email), leaveHours: (live ? live.total : (record.leave?.total || 0)) + typedOnly + specialTotal })
     : null
   const splitMoves = split && (Math.abs(split.now.ordinary - split.was.ordinary) >= 0.01 || Math.abs(split.now.toil - split.was.toil) >= 0.01)
   const dOrd = split ? round2(split.now.ordinary - split.was.ordinary) : 0
@@ -302,7 +305,7 @@ export function LeaveBlock({ record, live, busy, onRetry, onSettle }) {
   const room = live?.room
   const sum = room && room.balance !== null && room.balance !== undefined && !record.overtimeClaim
     ? toilReconcile({ entries: record.entries, moved: record.toilOverflow?.moved || [], categories: kinds,
-        contract: contractFor(record.email), leaveTotal: live ? live.total : (record.leave?.total || 0),
+        contract: contractFor(record.email), leaveTotal: (live ? live.total : (record.leave?.total || 0)) + specialTotal,
         typed: sumOf(Object.fromEntries(Object.entries(toil).filter(([d]) => !advance?.byDay?.[d]))),
         advance: advanceTotal, balance: room.balance })
     : null
@@ -342,6 +345,24 @@ export function LeaveBlock({ record, live, busy, onRetry, onSettle }) {
               : 'Sent to Xero as TOIL leave when you approve'}
           </div>
           {record.status === 'approved' && record.toilLeave?.ok === false && (
+            <button onClick={onRetry} disabled={busy}
+              style={{ marginTop: 4, padding: '6px 12px', borderRadius: 8, border: `1px solid ${BORDER}`, background: 'white', fontSize: 12, fontWeight: 700, color: NAVY, cursor: 'pointer' }}>
+              {busy ? 'Sending…' : 'Try again'}
+            </button>
+          )}
+        </div>
+      )}
+      {specialTotal > 0 && (
+        <div data-special-taken-block style={{ marginBottom: 6 }}>
+          <div style={line}><strong style={{ color: NAVY }}>Special leave</strong><span style={{ color: PURPLE, fontWeight: 700 }}>{specialTotal}h</span></div>
+          <div style={{ fontSize: 11, color: MUTED }}>Typed on the timesheet: {daysText(special)}</div>
+          {specialWorked.length > 0 && <div style={{ fontSize: 11, color: '#8a5a00' }}>Worked hours on the same day too: {specialWorked.map(d => `${dayLabel(d)} ${round2(workedOn(d))}h`).join(' · ')} — check it is a part day.</div>}
+          <div style={{ fontSize: 11, color: record.specialLeave?.ok === false ? '#c0392b' : record.specialLeave?.ok ? TEAL : MUTED }}>
+            {record.status === 'approved'
+              ? (record.specialLeave?.ok ? 'Sent to Xero as special leave ✓' : `Not in Xero yet: ${record.specialLeave?.error || 'not sent'}`)
+              : 'Sent to Xero as special leave when you approve'}
+          </div>
+          {record.status === 'approved' && record.specialLeave?.ok === false && (
             <button onClick={onRetry} disabled={busy}
               style={{ marginTop: 4, padding: '6px 12px', borderRadius: 8, border: `1px solid ${BORDER}`, background: 'white', fontSize: 12, fontWeight: 700, color: NAVY, cursor: 'pointer' }}>
               {busy ? 'Sending…' : 'Try again'}

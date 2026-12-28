@@ -19,6 +19,11 @@ import { STAFF, workPatternFor } from './staffConfig.js'
 // Pure, shared by the screen and api/timesheet/agent.js.
 
 export const TOIL_TAKEN = 'toil_taken'
+// Special leave (Brent, 28 Dec 2026): Erin's 6 extra paid days a year in place
+// of public holidays. Works as TOIL taken does — typed on the timesheet, never
+// sent in it, one Xero leave application per run of days on approval — but off
+// its own Xero balance.
+export const SPECIAL_TAKEN = 'special_taken'
 export const STANDARD_DAY = 7.6
 
 const round2 = n => Math.round((Number(n) || 0) * 100) / 100
@@ -29,12 +34,18 @@ export function earnsToil(email) {
   return Boolean(STAFF.find(s => same(s.email, email))?.earnsToil)
 }
 
-export const LEAVE_LABEL = { ANNUAL_LEAVE: 'Annual leave', SICK: 'Personal leave', TOIL: 'TOIL leave', OTHER: 'Leave' }
-export const LEAVE_ORDER = ['ANNUAL_LEAVE', 'SICK', 'TOIL', 'OTHER']
+/** The Xero leave type this person's special leave comes off, or null. */
+export function specialLeaveTypeFor(email) {
+  return STAFF.find(s => same(s.email, email))?.specialLeaveType || null
+}
+
+export const LEAVE_LABEL = { ANNUAL_LEAVE: 'Annual leave', SICK: 'Personal leave', TOIL: 'TOIL leave', SPECIAL: 'Special leave', OTHER: 'Leave' }
+export const LEAVE_ORDER = ['ANNUAL_LEAVE', 'SICK', 'SPECIAL', 'TOIL', 'OTHER']
 
 /** A Xero leave application's title as one of our types. */
 export function typeFromTitle(title) {
   const t = String(title || '')
+  if (/special/i.test(t)) return 'SPECIAL'
   if (/annual/i.test(t)) return 'ANNUAL_LEAVE'
   if (/personal|sick|carer/i.test(t)) return 'SICK'
   if (/toil|lieu/i.test(t)) return 'TOIL'
@@ -149,9 +160,13 @@ export function leaveForPeriod({ leave = {}, xero = [], xeroRead = true, email, 
   // day still showed on his timesheet. The portal's cancel is the answer for
   // the timesheet; the note says Xero still needs it deleted.
   const cancelledFor = cancelledMatcher(leave, email)
+  // Special leave sent from a timesheet is that timesheet's own row.
+  const specialSent = new Set((leave.approved || [])
+    .filter(a => same(a.email, email) && a.source === 'timesheet' && a.leaveType === 'SPECIAL' && a.xero?.id)
+    .map(a => a.xero.id))
   if (xeroRead) {
     for (const x of xero || []) {
-      if (!x || x.source === 'timesheet') continue
+      if (!x || x.source === 'timesheet' || specialSent.has(x.id)) continue
       const gone = cancelledFor(x)
       if (gone) {
         if (daysBetween(x.start, x.end).some(d => inPeriod.has(d))) {
@@ -260,19 +275,22 @@ export const totalOf = byDay => round2(Object.values(byDay || {}).reduce((s, v) 
  * 2026: "block it"), less TOIL already taken on timesheets waiting for
  * approval — those hours are spoken for.
  */
-export function toilTakenCheck({ taken = 0, balance = null, alreadyClaimed = 0 }) {
+export function toilTakenCheck({ taken = 0, balance = null, alreadyClaimed = 0, what = 'TOIL' }) {
   const want = round2(taken)
   if (!(want > 0)) return { ok: true, available: balance === null ? null : round2(balance - alreadyClaimed) }
   if (balance === null || balance === undefined || !Number.isFinite(Number(balance))) {
-    return { ok: false, available: null, error: 'Your TOIL balance could not be checked, so TOIL cannot be taken on this timesheet yet. Try again shortly.' }
+    return { ok: false, available: null, error: `Your ${what} balance could not be checked, so ${what} cannot be taken on this timesheet yet. Try again shortly.` }
   }
   const available = round2(Number(balance) - Number(alreadyClaimed || 0))
   if (want > available + 0.001) {
     return { ok: false, available,
-      error: `You have ${Math.max(0, available)}h of TOIL available${alreadyClaimed ? ` (after ${round2(alreadyClaimed)}h on a timesheet awaiting approval)` : ''} — this timesheet takes ${want}h.` }
+      error: `You have ${Math.max(0, available)}h of ${what} available${alreadyClaimed ? ` (after ${round2(alreadyClaimed)}h on a timesheet awaiting approval)` : ''} — this timesheet takes ${want}h.` }
   }
   return { ok: true, available }
 }
+
+/** Special leave typed on a timesheet, against its own Xero balance. */
+export const specialTakenCheck = args => toilTakenCheck({ ...args, what: 'special leave' })
 
 /** Runs of consecutive days, for one leave application per run. */
 export function runsOf(byDay) {

@@ -25,7 +25,8 @@ import { mayDoBrainlab } from '../../officeAccess.js'
 const LEAVE_LABELS = {
   'ANNUAL_LEAVE': 'Annual Leave',
   'SICK': 'Personal / Sick Leave',
-  'TOIL': 'Time Off In Lieu (TOIL)'
+  'TOIL': 'Time Off In Lieu (TOIL)',
+  'SPECIAL': 'Special Leave'
 }
 
 function formatDate(d) {

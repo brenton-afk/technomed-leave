@@ -5810,6 +5810,19 @@ only, kept in step on every draft save and submit, map in
 `toilcal:{email}:{periodStart}`); past days never. Admin → Timesheets shows the
 leave block per timesheet (in Xero ✓ / not), TOIL taken and its Xero status,
 and re-reads leave on open to say if it changed since submission.
+**Special leave taken** (Brent, 28 Dec 2026: "so that she can take a special
+leave day on her timesheet"). Erin's contract (2.7) gives 6 extra paid days a
+year in place of public holidays. `specialLeaveType` on her roster row is the
+exact Xero leave type name ("Special Leave (Public Holidays)"); only someone
+with it gets the **Special leave** row. It works as TOIL taken does:
+`special_taken` in the draft, `specialTaken` on the record, never sent in the
+Xero timesheet, blocked over that type's own Xero balance (`specialRoom`), and
+on approval one Xero leave application per run of days (`sendSpecialTaken`,
+result on `specialLeave`, Try again shares `action=toilretry`). Refused on a
+day that already has TOIL or leave. Not written to the leave calendar. The
+type's name has "holiday" in it, so `classifyLeave` tests "special" before
+annual. Renaming it in Xero means changing `specialLeaveType` too.
+`src/pages/Timesheets.special.test.jsx`, `api/timesheetLeave.test.js`.
 **TOIL applied for in advance is TOIL taken, not a leave row** (Brent, 14 Dec
 2026: Mat's 6.6h TOIL showed lumped with annual leave as "TOIL leave"; "staff
 need the ability to put TOIL Taken hours in adhoc as well as apply for them in
