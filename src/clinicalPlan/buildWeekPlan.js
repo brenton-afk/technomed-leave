@@ -22,7 +22,7 @@ import { bySession, placesCollide } from './listPlace.js'
 import { inventoryFor, suggestSupplyOnDay, askBeforeBorrowing } from './inventory.js'
 import { rhhKitUndecided } from './traumaKits.js'
 import { STAFF } from '../staffConfig.js'
-import { whoIsOnCall } from './onCall.js'
+import { whoIsOnCall, blockHours } from './onCall.js'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December']
@@ -179,8 +179,14 @@ export function onCallOn(dayEvents, dayDate) {
       const isMonday = new Date(`${last}T00:00:00Z`).getUTCDay() === 1
       if (dayDate === last && last !== event.startDate && isMonday) continue
     }
-    if (!main) main = person.firstName
+    // A handover day (Brent, 31 Dec 2026: "Mat commenced today at 0700"):
+    // Ben's block ends 0700 Thursday and Mat's starts then, both all-day
+    // entries on the Thursday. The one with more of the day is on call.
+    const share = event.allDay ? blockHours({ title: event.title, date: event.startDate, endDate: event.endDate })?.[dayDate] : null
+    const hours = share ?? 24
+    if (!main || hours > main.hours) main = { name: person.firstName, hours }
   }
+  main = main?.name || null
   const parts = [main, ...covers].filter(Boolean)
   return parts.length ? parts.join(' · ') : null
 }

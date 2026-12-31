@@ -863,6 +863,11 @@ accept/refuse … notify Erin of the swap … notify the rest of the clinical te
   `onCallHoursFor` takes its hours off whoever holds that day (and gives them
   to the coverer when they are paid on-call); `periodEvents` now carries each
   entry's `start` / `end`. `clinicalPlan/onCallCover.test.js`.
+  **A handover day shows who took over** (Brent, 31 Dec 2026: "Mat commenced
+  today at 0700" — Ben's Christmas block ends 0700 Thursday, Mat's starts then,
+  and the chip read Ben). `onCallOn` gives the day to whichever all-day entry
+  holds more of it (`blockHours`); pay already splits it (Ben 7h, Mat 17h).
+  `clinicalPlan/onCallHandover.test.js`.
   `api/onCallSwaps.test.js`.
 
 ### Events and RSVPs (Brent, 25 Nov 2026)
