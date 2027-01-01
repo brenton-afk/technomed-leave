@@ -12,8 +12,13 @@
 // rules. "Cranially" on its own is a direction on the spine ("extend the
 // construct cranially"), never cranial surgery.
 
-const CRANIAL = /\b(?:craniotom\w*|craniectom\w*|cranioplast\w*|craniofacial|cranial\s+(?:vault|base|nerve|registration)|burr\s*holes?|shunts?|ventric\w*|evd|stereotac\w*|sterotac\w*|brain|glioma|meningioma|glioblastoma|gbm|tumou?r|lesion|metastas\w*|aneurysm\w*|avm|arteriovenous|subdural|extradural\s+haem\w*|haematoma|hematoma|pituitar\w*|prolactinoma|trans\s*-?\s*sphenoid\w*|transphenoid\w*|endoscopic\s+endonasal|dbs|deep\s+brain|intracranial|skull|posterior\s+fossa|chiari|biops\w*)\b/i
+const CRANIAL = /\b(?:craniotom\w*|craniectom\w*|cranioplast\w*|craniofacial|cranial\s+(?:vault|base|nerve|registration)|burr\s*holes?|shunts?|ventric\w*|evd|stereotac\w*|sterotac\w*|brain|glioma|meningioma|glioblastoma|gbm|tumou?r|lesion|metastas\w*|aneurysm\w*|avm|arteriovenous|subdural|extradural\s+haem\w*|haematoma|hematoma|pituitar\w*|prolactinoma|trans\s*-?\s*sphenoid\w*|transphenoid\w*|endoscopic\s+endonasal|dbs|deep\s+brain|intracranial|skull|posterior\s+fossa|chiari|biops\w*|cerebr\w*|cerebell\w*|abscess\w*|(?:needle\s+)?aspiration|empyema)\b/i
 const SPINE = /\b(?:[CTLS]\d{1,2}(?:\s*[-\/]\s*[CTLS]?\d{1,2})?|spin\w*|cervical|thoracic|lumbar|sacr\w*|coccyx|pelvi\w*|iliac|acdf|accf|alif|plif|tlif|xlif|olif|llif|psf|pedicle|lateral\s+mass|laminectomy|laminoplasty|discectomy|microdiscectomy|foraminotomy|corpectomy|fusion|fixation|rods?|cages?|kyphoplasty|vertebroplasty|sij|si\s+joint|construct|instrumentation|screws?)\b/i
+
+/** Whether the words name the spine at all (a level, a spinal word or implant). Pure. */
+export function mentionsSpine(text) {
+  return SPINE.test(String(text || ''))
+}
 
 /** Whether an operation is cranial with nothing spinal in it. Pure. */
 export function isCranialCase(operation) {

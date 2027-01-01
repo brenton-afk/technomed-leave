@@ -1,4 +1,4 @@
-import { isCranialCase } from './cranial.js'
+import { isCranialCase, mentionsSpine } from './cranial.js'
 import { normaliseSurgeon } from './parse.js'
 import { findSystems } from './systems.js'
 
@@ -63,12 +63,18 @@ const IN_SITU = [
   ['in situ', /\bin\s*-?\s*situ\b|\binsitu\b/i]
 ]
 
+const NOT_SPINE = /\b(?:knees?|hips?|shoulders?|ankles?|wrists?|hands?|fingers?|thumbs?|carpal|elbows?|femo?r\w*|tibi\w*|fibula\w*|humer\w*|radius|ulna\w*|clavic\w*|scaphoid|patell\w*|acetabul\w*|mandib\w*|maxill\w*|orbit\w*|zygom\w*|tmj|sinus\w*|fess|septo\w*|nasal|tonsil\w*|ears?|mastoid\w*|carpal\s+tunnel)\b/i
+
 /** Why this case needs what is in situ checked ("extension", "revision"…), or null. */
 export function inSituReason(text) {
   const t = String(text || '')
   // Spine hardware only: a redo craniotomy is not a construct to look up
   // (Brent, 27 Nov 2026).
   if (isCranialCase(t)) return null
+  // In situ is only for spine cases (Brent, 2 Jan 2027: "Redo needle
+  // aspiration of cerebral abscess" got In situ?). An operation on a limb,
+  // the face or the sinuses with nothing spinal in it is never asked.
+  if (NOT_SPINE.test(t) && !mentionsSpine(t)) return null
   // Someone has said there is nothing in there (Edit booking, 3 Dec 2026).
   if (NOTHING_IN_SITU.test(t)) return null
   return IN_SITU.find(([, re]) => re.test(t))?.[0] || null

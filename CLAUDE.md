@@ -2318,6 +2318,7 @@ automatic kit rule asks it first: `needsOutrigger`, `suggestSystems` (no
 systems offered or pre-ticked), `assumedKit` (no kit assumed from an email or
 the surgeon's usual), and `inSituReason` (no In situ? tag). A person can still
 add a system by hand through All systems.
+**In situ is only for spine cases** (Brent, 2 Jan 2027: "Redo needle aspiration of cerebral abscess" showed In situ? — "It's a needle biopsy"). `CRANIAL` now also knows cerebral / cerebellar / abscess / aspiration / empyema, and `inSituReason` never asks about an operation on a limb, the face or the sinuses with nothing spinal in it (`NOT_SPINE`, `mentionsSpine` in `cranial.js`). `clinicalPlan/inSituSet.test.js`.
 
 ### A PLIF or TLIF always has its cage (Brent, 2 Dec 2026)
 

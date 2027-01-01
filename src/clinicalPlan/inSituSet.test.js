@@ -58,3 +58,19 @@ describe('a removal says what is in situ from its own kit', () => {
     expect(inSituFor({ operation: 'Rod removal', notes: ['Nothing in situ'], kit: 'Mariner' })).toEqual({ inSitu: null, note: null })
   })
 })
+
+import { inSituReason as reasonForSpineOnly } from './priorImplants.js'
+import { isCranialCase as cranialForAbscess } from './cranial.js'
+describe('in situ is only for spine cases (Brent, 2 Jan 2027)', () => {
+  it('a redo needle aspiration of a cerebral abscess is never asked', () => {
+    expect(reasonForSpineOnly('Redo needle aspiration of cerebral abscess')).toBe(null)
+    expect(cranialForAbscess('Redo needle aspiration of cerebral abscess')).toBe(true)
+  })
+  it('anything not spinal is never asked', () => {
+    expect(reasonForSpineOnly('Redo carpal tunnel release')).toBe(null)
+  })
+  it('a spine revision still is', () => {
+    expect(reasonForSpineOnly('Revision L4/5 PLIF')).toBeTruthy()
+    expect(reasonForSpineOnly('Extension of Diplomat construct')).toBeTruthy()
+  })
+})
