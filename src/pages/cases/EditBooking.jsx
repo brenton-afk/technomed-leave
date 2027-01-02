@@ -29,7 +29,7 @@ import { systemsInKit, findNavigation, findSystems, LOAN_SETS, navigationNotUsed
 import {
   SUPPLY_OPTIONS, parseKitSupplies, setSupply, setLoanImplants, systemsToSupply, drawsOnLocalStock
 } from '../../clinicalPlan/kitSupply.js'
-import { ATTENDING_REPS, ALLOCATABLE_REPS } from '../../staffConfig.js'
+import { ATTENDING_REPS, ALLOCATABLE_REPS, getStaffByEmail } from '../../staffConfig.js'
 import { queueBookingSave, isNetworkFailure } from '../../offlineQueue.js'
 import { attendanceNotRequired } from '../../clinicalPlan/attendance.js'
 import { offerNotices } from '../../notices.js'
@@ -571,6 +571,11 @@ export default function EditBooking({
   // { Ben: true, … } for the people paid call-ins, read from their drafts.
   const [callIns, setCallIns] = useState({})
   const [callInBusy, setCallInBusy] = useState('')
+  // Who the calendar has on call when the case starts (Brent, 2 Jan 2027).
+  // Anyone on call: no after-hours call-in buttons — the on-call person's
+  // call-in is logged when they are ticked as attended, with a thank you.
+  const [onCallNow, setOnCallNow] = useState(null)
+  const [callInThanks, setCallInThanks] = useState('')
   // What else is booked on the day this booking is headed for. Refetched when
   // the date changes, because moving a booking onto a day whose kit is already
   // committed is the same clash as booking a second one there.
@@ -668,7 +673,11 @@ export default function EditBooking({
     let live = true
     fetch(`/api/timesheet/agent?action=case-callin&id=${encodeURIComponent(eventId)}&day=${callInDay}`, { headers: auth })
       .then(r => (r.ok ? r.json() : { people: [] }))
-      .then(d => { if (live) setCallIns(Object.fromEntries((d.people || []).map(p => [p.firstName, Boolean(p.on)]))) })
+      .then(d => {
+        if (!live) return
+        setCallIns(Object.fromEntries((d.people || []).map(p => [p.firstName, Boolean(p.on)])))
+        setOnCallNow(Array.isArray(d.onCall) ? d.onCall : null)
+      })
       .catch(() => {})
     return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -775,6 +784,38 @@ export default function EditBooking({
   const changed = loaded && (
     FIELDS.some(f => (fields[f.key] || '') !== (loaded.fields?.[f.key] || ''))
     || notes !== (loaded.notes || '') || movedTime || recoloured || repsChanged || plannedChanged || etbsChanged || brainlabChanged)
+
+  // Ticking the on-call person as attended logs their call-in, once — the
+  // same booking id the hourly logging uses, so it is never counted twice.
+  async function logOnCallAttendance(name, attended) {
+    if (!callInDay || !eventId || !onCallNow?.includes(name) || !(name in callIns)) return
+    if (Boolean(callIns[name]) === attended) {
+      if (attended) setCallInThanks(thanksFor(name))
+      return
+    }
+    setCallInBusy(name); setError('')
+    try {
+      const res = await fetch('/api/timesheet/agent?action=case-callin', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', ...auth },
+        body: JSON.stringify({ id: eventId, day: callInDay, firstName: name, on: attended })
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || data.error) throw new Error(data.error || 'The call-in was not logged — try again')
+      setCallIns(c => ({ ...c, [name]: Boolean(data.on) }))
+      setCallInThanks(data.on ? thanksFor(name) : '')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setCallInBusy('')
+    }
+  }
+
+  function thanksFor(name) {
+    const me = getStaffByEmail(user?.email || '')?.firstName
+    return me === name
+      ? 'Thank you, your call in has been logged to your timesheet.'
+      : `Thank you — ${name}'s call in has been logged to their timesheet.`
+  }
 
   async function save({ withTitle, base = loaded } = {}) {
     setStatus('saving'); setError('')
@@ -1469,8 +1510,10 @@ export default function EditBooking({
                       const on = reps.includes(name)
                       return (
                         <button key={name} type="button" aria-pressed={on}
-                          onClick={() => setReps(list =>
-                            on ? list.filter(r => r !== name) : [...list, name])}
+                          onClick={() => {
+                            setReps(list => (on ? list.filter(r => r !== name) : [...list, name]))
+                            logOnCallAttendance(name, !on)
+                          }}
                           style={{
                             padding: `6px ${space.md}px`, borderRadius: radius.pill, cursor: 'pointer',
                             ...text('bodyStrong'),
@@ -1490,7 +1533,20 @@ export default function EditBooking({
                       16 Nov 2026). Beside each attending rep who is paid
                       call-ins, once the case has happened or is happening;
                       tapping puts one call-in on their timesheet that day. */}
-                  {when.date && when.date <= todayStr() && Object.keys(callIns).length > 0 && (
+                  {callInThanks && (
+                    <div role="status" data-call-in-thanks style={{
+                      ...text('bodyStrong'), marginTop: space.sm, padding: `${space.sm}px ${space.md}px`,
+                      borderRadius: radius.control, background: colour.accentSoft, color: colour.accentDeep
+                    }}>
+                      {callInThanks}
+                    </div>
+                  )}
+                  {onCallNow?.length > 0 && when.date && when.date <= todayStr() && (
+                    <span data-on-call-note style={{ ...text('caption'), color: colour.inkFainter, display: 'block', marginTop: 2 }}>
+                      {onCallNow.join(' and ')} {onCallNow.length > 1 ? 'were' : 'was'} on call — ticking them as attended logs their call-in
+                    </span>
+                  )}
+                  {when.date && when.date <= todayStr() && Object.keys(callIns).length > 0 && !(onCallNow?.length > 0) && (
                     <div data-call-ins style={{ marginTop: space.sm }}>
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                         {Object.keys(callIns).map(name => {

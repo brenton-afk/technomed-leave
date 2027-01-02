@@ -33,7 +33,7 @@ import { toilOverflow, overtimeOverflow, overtimeToToil, contractFor, toilSplit 
 import {
   onCallHoursFor, totalHours as onCallTotal, paidOnCall, paysCallIns, claimedWeekends, onCallAdHoc, openOnCall, onCallOpenOn
 } from '../../src/clinicalPlan/onCall.js'
-import { callInsFor, christmasDaytimeCases, COVERED_HOURS } from '../../src/clinicalPlan/callIn.js'
+import { callInsFor, christmasDaytimeCases, onCallAt, COVERED_HOURS } from '../../src/clinicalPlan/callIn.js'
 import { periodFor, currentPeriod, recentPeriods, isValidPeriodStart, periodChoices } from '../_fortnight.js'
 import { getGoogleToken, getCalendarId, CALENDAR_SCOPE_READONLY, syncToilCalendar } from '../_googleCalendar.js'
 import { sendTimesheetSubmittedEmail, sendTimesheetDecisionEmail } from '../_email.js'
@@ -908,9 +908,17 @@ export async function setCaseCallIn(staff, { id, day, on }, by) {
   if (!paidCallIns(staff)) throw Object.assign(new Error(`${staff.firstName || staff.name} is not paid call-ins`), { status: 400 })
   const period = periodFor(day)
   const filed = (await getAllTimesheets(100))
-    .some(r => r.email === staff.email && r.periodStart === period.start && r.status !== 'rejected')
+    .find(r => r.email === staff.email && r.periodStart === period.start && r.status !== 'rejected')
   if (filed) {
-    throw Object.assign(new Error(`${staff.firstName}'s timesheet for that fortnight is already submitted — add the call-in there`), { status: 409 })
+    // Submitted and still waiting: a call-in is added to it, once, as the
+    // hourly logging does (Brent, 2 Jan 2027: make it fool proof).
+    if (on && filed.status === 'submitted') {
+      const record = await getTimesheet('submitted', staff.email, period.start)
+      if ((record?.autoCallIns || []).includes(id) && !(record?.offCallIns || []).includes(id)) return { on: true }
+      const added = await addCallInsToSubmitted(staff, period, [{ id, day, title: 'Case', time: '' }])
+      if (added.length) return { on: true }
+    }
+    throw Object.assign(new Error(`${staff.firstName}'s timesheet for that fortnight is already ${filed.status === 'submitted' ? 'submitted' : 'approved'} — ask Erin to change the call-in there`), { status: 409 })
   }
   const draft = await getTimesheetDraft(staff.email, period.start)
   const base = draft?.periodStart === period.start
@@ -942,9 +950,16 @@ async function handleCaseCallIn(req, res, session) {
   const day = String(body.day || '').trim()
   if (!id || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return res.status(400).json({ error: 'The case and its day are needed' })
   const paid = STAFF.filter(s => paidCallIns(s))
+  // Who is on call when the case starts (Brent, 2 Jan 2027). With someone on
+  // call, there is no after-hours call-in button: the on-call person's
+  // call-in is logged when they are ticked as attended, and nobody else's is.
+  const onCall = await onCallForCase(id, day)
   if (req.method === 'POST') {
     const who = paid.find(s => s.firstName === String(body.firstName || '').trim() || s.email === body.email)
     if (!who) return res.status(400).json({ error: 'Not someone who is paid call-ins' })
+    if (onCall?.length && !onCall.includes(who.firstName)) {
+      return res.status(409).json({ error: `${onCall.join(' and ')} ${onCall.length > 1 ? 'were' : 'was'} on call for this case — ${who.firstName} is not logged a call-in for it` })
+    }
     const me = getStaffByEmail(session.email)
     try {
       return res.status(200).json(await setCaseCallIn(who, { id, day, on: Boolean(body.on) }, me?.firstName || session.email))
@@ -953,10 +968,31 @@ async function handleCaseCallIn(req, res, session) {
     }
   }
   const period = periodFor(day)
+  const all = await getAllTimesheets(100)
   const people = await Promise.all(paid.map(async s => ({
-    firstName: s.firstName, on: caseCallInOn(await getTimesheetDraft(s.email, period.start), id, period.start)
+    firstName: s.firstName, on: await callInOnFor(s, id, period, all)
   })))
-  return res.status(200).json({ people })
+  return res.status(200).json({ people, onCall })
+}
+
+/** Whether this case is a call-in on the person's draft, or on the timesheet they have filed. */
+async function callInOnFor(staff, id, period, all) {
+  const draft = await getTimesheetDraft(staff.email, period.start)
+  if (caseCallInOn(draft, id, period.start)) return true
+  const filed = (all || [])
+    .find(r => r.email === staff.email && r.periodStart === period.start && r.status !== 'rejected')
+  return Boolean(filed && (filed.autoCallIns || []).includes(id) && !(filed.offCallIns || []).includes(id))
+}
+
+/** First names of staff on call when this case starts, from the calendar; null if it cannot be read. */
+async function onCallForCase(id, day) {
+  try {
+    const { events, onCallEntries } = await periodEvents(periodFor(day))
+    const event = events.find(e => e.id === id)
+    return onCallAt(onCallEntries, event?.start?.dateTime || null, day).map(p => p.firstName)
+  } catch {
+    return null
+  }
 }
 
 // ─── The TOIL balance ────────────────────────────────────────────────────────

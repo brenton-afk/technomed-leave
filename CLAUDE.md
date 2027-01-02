@@ -6089,6 +6089,7 @@ amber), **Save changes** (`data-save-hours`) → `action=decide` with
 neither adds nor takes back on that record, approval does not re-read on call
 from the calendar, and the TOIL split treats the hours as typed. An approved
 timesheet is not edited here. `src/pages/admin/editHours.test.jsx`.
+**No after-hours call-in button while someone is on call** (Brent, 2 Jan 2027: Mat, on call, tapped "after-hours call-in" on Gibson — "Only offer after hours call in when there is no one on the calendar on call … have a prompt … 'Thank you, your call in has been logged to your timesheet' … make it fool proof"). `onCallAt` in `callIn.js` (pure, `onCallAt.test.js`): who the calendar has on call when the case starts (a block's or weekend's hours, a timed cover's). `action=case-callin` GET returns `onCall`; Edit booking hides the buttons when it has anyone (`data-on-call-note` says who) and ticking the on-call person as attended posts the call-in (`logOnCallAttendance`) with the thank you (`data-call-in-thanks`; unticking takes it off). POST refuses anyone but the on-call person while someone is on call (409). Same booking id as the hourly logging, so never twice; a submitted timesheet gets it added once (`setCaseCallIn` → `addCallInsToSubmitted`).
 **Only people paid call-ins** see either (`paidCallIns`: on timesheets and
 `call_in` among their pay items) — Brent attends cases as a director and is
 not paid them (7 Nov 2026).

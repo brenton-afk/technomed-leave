@@ -191,3 +191,34 @@ export function christmasDaytimeCases(events, person, days) {
   }
   return out
 }
+
+/**
+ * Who the calendar has on call when a case starts (Brent, 2 Jan 2027: "Only
+ * offer after hours call in when there is no one on the calendar on call").
+ * A weekend or Christmas block counts for its own hours (17:00 Friday to
+ * 07:00 Monday, or the block's times); a timed cover for its start to end.
+ * With no start time, anyone on call that day. Pure.
+ */
+export function onCallAt(onCallEntries, startsAt, date) {
+  const day = date || (startsAt ? hobart(startsAt).date : '')
+  const out = []
+  for (const entry of onCallEntries || []) {
+    const who = whoIsOnCall(entry?.title)
+    if (!who || out.some(p => p.email === who.email)) continue
+    if (entry.start && entry.end) {
+      const t = Date.parse(startsAt || '')
+      const inside = startsAt
+        ? t >= Date.parse(entry.start) && t < Date.parse(entry.end)
+        : String(entry.start).slice(0, 10) === day
+      if (inside) out.push(who)
+      continue
+    }
+    const hours = blockHours(entry) || weekendHours(entry.date)
+    const dates = Object.keys(hours).sort()
+    if (!dates.includes(day)) continue
+    const from = day === dates[0] ? 24 - hours[day] : 0
+    const to = day === dates[dates.length - 1] && dates.length > 1 ? hours[day] : 24
+    if (!startsAt || inSpan({ from, to }, startsAt)) out.push(who)
+  }
+  return out
+}

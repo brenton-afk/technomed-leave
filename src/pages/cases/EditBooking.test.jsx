@@ -963,3 +963,74 @@ describe('after-hours call-in beside an attending rep (Brent, 16 Nov 2026)', () 
     await waitFor(() => expect(button).toHaveAttribute('aria-pressed', 'true'))
   })
 })
+
+describe('on call: no after-hours button, and a thank you (Brent, 2 Jan 2027)', () => {
+  function withOnCall(onCall, on = false) {
+    const posts = []
+    global.fetch = vi.fn(async (url, init) => {
+      const u = String(url)
+      if (u.includes('action=booking')) return { status: 200, ok: true, json: async () => ({ ...BOOKING, reps: [] }) }
+      if (u.includes('action=case-callin') && !init?.method) {
+        return { ok: true, status: 200, json: async () => ({ people: [{ firstName: 'Ben', on: false }, { firstName: 'Mat', on }], onCall }) }
+      }
+      if (u.includes('action=case-callin')) { posts.push(JSON.parse(init.body)); return { ok: true, status: 200, json: async () => ({ on: JSON.parse(init.body).on }) } }
+      return { ok: true, status: 200, json: async () => ({}) }
+    })
+    return posts
+  }
+  const tick = name => fireEvent.click(screen.getAllByRole('button', { name }).find(b => b.hasAttribute('aria-pressed')))
+
+  it('shows no after-hours call-in button while someone is on call', async () => {
+    withOnCall(['Mat'])
+    show()
+    await ready()
+    await screen.findByText(/Mat was on call/)
+    expect(screen.queryByRole('button', { name: /After-hours call-in/ })).toBeNull()
+  })
+
+  it('ticking the on-call person logs their call-in once and thanks them', async () => {
+    const posts = withOnCall(['Mat'])
+    show()
+    await ready()
+    await screen.findByText(/Mat was on call/)
+    tick('Mat')
+    await waitFor(() => expect(posts).toEqual([{ id: 'evt-1', day: '2026-09-23', firstName: 'Mat', on: true }]))
+    expect(await screen.findByText(/call in has been logged/)).toBeInTheDocument()
+  })
+
+  it('tells the person themselves “your call in has been logged to your timesheet”', async () => {
+    withOnCall(['Mat'])
+    render(<EditBooking eventId="evt-1" user={{ ...USER, email: 'mat@technomed.com.au' }} onClose={() => {}} />)
+    await ready()
+    await screen.findByText(/Mat was on call/)
+    tick('Mat')
+    expect(await screen.findByText('Thank you, your call in has been logged to your timesheet.')).toBeInTheDocument()
+  })
+
+  it('does not log it again when it is already on their timesheet', async () => {
+    const posts = withOnCall(['Mat'], true)
+    show()
+    await ready()
+    await screen.findByText(/Mat was on call/)
+    tick('Mat')
+    expect(await screen.findByText(/call in has been logged/)).toBeInTheDocument()
+    expect(posts).toEqual([])
+  })
+
+  it('ticking someone not on call logs nothing', async () => {
+    const posts = withOnCall(['Mat'])
+    show()
+    await ready()
+    await screen.findByText(/Mat was on call/)
+    tick('Ben')
+    await new Promise(r => setTimeout(r, 20))
+    expect(posts).toEqual([])
+  })
+
+  it('still offers the button when nobody is on call', async () => {
+    withOnCall([])
+    show()
+    await ready()
+    expect(await screen.findByRole('button', { name: 'After-hours call-in for Mat' })).toBeInTheDocument()
+  })
+})

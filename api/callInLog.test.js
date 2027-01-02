@@ -161,3 +161,21 @@ describe('a casual types her own on-call hours (April, 13 Dec 2026)', () => {
     expect(out.entries.on_call).toBeUndefined()
   })
 })
+
+describe('ticking the on-call person on a submitted timesheet (Brent, 2 Jan 2027)', () => {
+  const P2 = { start: '2026-11-02', end: '2026-11-15' }
+  const MATP = { email: 'mat@technomed.com.au', name: 'Mat Usher', firstName: 'Mat', hasTimesheets: true }
+  it('adds the call-in once, and a second tick changes nothing', async () => {
+    const redisMod = await import('./_redis.js')
+    const days = Array.from({ length: 14 }, (_, i) => `2026-11-${String(2 + i).padStart(2, '0')}`)
+    let record = { email: MATP.email, periodStart: P2.start, status: 'submitted', days, entries: {}, totals: { byCategory: {}, callouts: 0 } }
+    redisMod.getTimesheet.mockImplementation(async () => structuredClone(record))
+    redisMod.saveTimesheet.mockImplementation(async (_k, r) => { record = structuredClone(r) })
+    filed = [{ email: MATP.email, periodStart: P2.start, status: 'submitted' }]
+    const { setCaseCallIn } = await import('./timesheet/agent.js')
+    expect(await setCaseCallIn(MATP, { id: 'evt-9', day: '2026-11-07', on: true }, 'Mat')).toEqual({ on: true })
+    expect(record.entries.call_in['2026-11-07']).toBe(1)
+    expect(await setCaseCallIn(MATP, { id: 'evt-9', day: '2026-11-07', on: true }, 'Mat')).toEqual({ on: true })
+    expect(record.entries.call_in['2026-11-07']).toBe(1)
+  })
+})
